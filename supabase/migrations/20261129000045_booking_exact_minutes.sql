@@ -1,0 +1,88 @@
+-- Minutes are counted to the nearest minute (under 30 extra seconds are not charged), same as the "played 2h 0m" shown.
+-- "Full booking" charges exactly the booked time (a few seconds over no longer becomes an extra minute),
+-- and when the bill is left on its default, stopping up to 2 minutes after the booking ends still charges just the booking.
+create or replace function public.gc_calc(p_session uuid, p_now timestamptz default now()) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare s public.gc_sessions; st public.gc_stations; cf public.gc_settings; rules public.gc_rules[]; endt timestamptz;
+        tot record; act_min numeric; charged int; amount numeric; nowr record; seg record; c record; segs jsonb := '[]'; per jsonb := '{}';
+        tail jsonb := null; played int; auto_amt numeric; last_to timestamptz; n int; p text; items jsonb; items_total numeric; share numeric; segamt numeric; last_id bigint; tail_cost record; fixd numeric := 0; fo jsonb; flat_rate numeric; flat_night boolean;
+begin
+  select * into s from public.gc_sessions where id = p_session; if not found then return null; end if;
+  select * into st from public.gc_stations where id = s.station_id;
+  select * into cf from public.gc_settings where business_id = s.business_id;
+  if cf.business_id is null then cf.round_minutes := 1; cf.min_minutes := 0; cf.charge_booked := true; end if;
+  rules := array(select r from public.gc_rules r where r.business_id = s.business_id and r.active);
+  endt := coalesce(s.end_at, p_now);
+  tot := public.gc_cost(s.id, '-infinity', 'infinity', st, rules, s.players, endt);
+  act_min := tot.ms / 60000.0;
+  charged := case when tot.ms > 0 then greatest(1, round(act_min))::int else 0 end;
+  if cf.min_minutes > 0 and charged > 0 then charged := greatest(charged, cf.min_minutes); end if;
+  if cf.round_minutes > 1 and charged > 0 then charged := ceil(charged::numeric / cf.round_minutes)::int * cf.round_minutes; end if;
+  if s.bill_mode = 'custom' and s.bill_minutes is not null then charged := s.bill_minutes;
+  elsif s.bill_mode = 'booked' then if s.booked_minutes > 0 then charged := s.booked_minutes; end if;
+  elsif s.bill_mode = 'played' then null;
+  elsif s.booked_minutes > 0 and s.status not in ('running','paused') and charged > s.booked_minutes and charged <= s.booked_minutes + 2 then charged := s.booked_minutes;   -- stopped within 2 min of the booking
+  elsif cf.charge_booked and s.booked_minutes > 0 and s.status not in ('running','paused') then charged := greatest(charged, s.booked_minutes); end if;
+  nowr := public.gc_rate_at(st, rules, s.players, least(p_now, endt));
+  amount := round(case when tot.ms > 0 then tot.cost * charged / act_min else charged * nowr.rate / 60 end, 2);
+  played := case when tot.ms > 0 then greatest(1, round(act_min))::int else 0 end;
+  -- flat price options set by Branditude for a club (e.g. per snooker frame, pool per 30 min)
+  if s.bill_mode = 'flat' then
+    select o into fo from jsonb_array_elements(coalesce(cf.flat_opts, '[]')) o where o->>'key' = s.bill_flat;
+    if fo is not null then
+      flat_night := nullif(fo->>'night_amount', '') is not null and ((s.start_at at time zone 'Asia/Kolkata')::time >= coalesce(fo->>'night_from', '00:00')::time
+                    and (s.start_at at time zone 'Asia/Kolkata')::time < coalesce(fo->>'night_to', '06:00')::time);
+      flat_rate := case when flat_night then (fo->>'night_amount')::numeric else (fo->>'amount')::numeric end;
+      amount := round(flat_rate * greatest(coalesce(s.bill_qty, 1), 1), 2);
+      charged := played;
+    end if;
+  end if;
+  auto_amt := amount;
+  if s.bill_amount is not null then amount := s.bill_amount; end if;   -- owner set the price for this bill
+
+  if s.is_lp then
+    last_to := s.start_at;
+    select max(id) into last_id from public.gc_lp_segments where session_id = s.id;
+    if last_id is not null then
+      select to_at into last_to from public.gc_lp_segments where id = last_id;
+      tail_cost := public.gc_cost(s.id, last_to, 'infinity', st, rules, s.players, endt);
+    else
+      tail_cost := tot;
+    end if;
+    for seg in select * from public.gc_lp_segments where session_id = s.id order by to_at loop
+      -- a few seconds played after the last split stay with that game
+      c := public.gc_cost(s.id, seg.from_at, case when seg.id = last_id and tail_cost.ms < 60000 then 'infinity' else seg.to_at end, st, rules, s.players, endt);
+      share := case when tot.cost > 0 then c.cost / tot.cost when tot.ms > 0 then c.ms::numeric / tot.ms else 0 end;
+      segamt := round(amount * share, 2);
+      if seg.price is not null and s.bill_amount is null then fixd := fixd + seg.price - segamt; segamt := seg.price; end if;   -- price changed for this frame
+      segs := segs || jsonb_build_object('id', seg.id, 'from_at', seg.from_at, 'to_at', seg.to_at, 'minutes', round(c.ms / 60000.0, 2), 'amount', segamt,
+                                         'auto_amount', round(amount * share, 2), 'price_set', seg.price is not null,
+                                         'winner', seg.winner, 'payers', to_jsonb(seg.payers), 'open', false);
+      n := cardinality(seg.payers);
+      foreach p in array seg.payers loop per := jsonb_set(per, array[p], to_jsonb(round(coalesce((per->>p)::numeric, 0) + segamt / n, 2))); end loop;
+    end loop;
+    if (last_id is null and tail_cost.ms >= 1000) or (last_id is not null and tail_cost.ms >= 60000) then
+      share := case when tot.cost > 0 then tail_cost.cost / tot.cost when tot.ms > 0 then tail_cost.ms::numeric / tot.ms else 0 end;
+      tail := jsonb_build_object('from_at', last_to, 'to_at', endt, 'minutes', round(tail_cost.ms / 60000.0, 2), 'amount', round(amount * share, 2), 'open', true);
+      segs := segs || tail;
+    end if;
+    amount := round(amount + fixd, 2);
+    foreach p in array s.lp_players loop if not per ? p then per := per || jsonb_build_object(p, 0); end if; end loop;
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name, 'qty', i.qty, 'price', i.price, 'assigned_to', i.assigned_to, 'product_id', i.product_id) order by i.id), '[]'),
+         coalesce(sum(i.qty * i.price), 0)
+    into items, items_total from public.gc_items i where i.session_id = s.id;
+
+  return jsonb_build_object(
+    'active_ms', tot.ms, 'active_minutes', round(act_min, 2), 'charged_minutes', charged, 'amount', amount,
+    'bill_mode', s.bill_mode, 'bill_amount', s.bill_amount, 'auto_amount', auto_amt, 'bill_minutes', s.bill_minutes, 'bill_flat', s.bill_flat, 'bill_qty', s.bill_qty,
+    'flat_label', fo->>'label', 'flat_rate', flat_rate, 'flat_night', flat_night, 'booked_minutes', s.booked_minutes, 'played_minutes', played,
+    'rate_hour', round(case when tot.ms > 0 then tot.cost / act_min * 60 else nowr.rate end, 2),
+    'rate_now', round(nowr.rate, 2), 'rule_now', nowr.rule,
+    'by_rule', (select coalesce(jsonb_agg(jsonb_build_object('rule', k, 'minutes', round((v->>'ms')::numeric / 60000, 1), 'cost', round((v->>'cost')::numeric, 2))), '[]') from jsonb_each(tot.by_rule) x(k, v)),
+    'segments', segs, 'tail', tail, 'per_player', per, 'lp_players', to_jsonb(s.lp_players),
+    'items', items, 'items_total', round(items_total, 2),
+    'remaining_ms', case when s.booked_minutes > 0 then s.booked_minutes * 60000 - tot.ms end,
+    'station', jsonb_build_object('id', st.id, 'name', st.name, 'type', st.type));
+end $$;
