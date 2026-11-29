@@ -173,7 +173,7 @@ function card(st, s, w) {
        ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button>`}
        <button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="stop" data-s="${s.id}" style="background:var(--good);border-color:var(--good)">■ Stop & bill</button>`;
   return `<div class="gc-st ${s.status}" data-gc="${s.id}">
-    <div class="gc-hd"><div><div class="gc-nm">${esc(st.name)}</div><div class="muted small">${esc(st.type)} · ${s.players} player${s.players > 1 ? "s" : ""}</div></div>
+    <div class="gc-hd"><div><div class="gc-nm">${esc(st.name)}</div><div class="muted small">${esc(st.type)} · ${s.game ? `🕹️ <b>${esc(s.game)}</b>` : +st.included_players === 1 && +st.extra_player_rate > 0 && s.players <= 2 && !s.is_lp ? (s.players === 2 ? "Duo" : "Solo") : `${s.players} player${s.players > 1 ? "s" : ""}`}</div></div>
       <div class="row" style="gap:4px">${s.is_lp ? '<span class="pill acc">LP</span>' : ""}<span class="pill ${s.status === "running" ? "good" : s.status === "paused" ? "warn" : "info"}">${s.status === "billing" ? "stopped" : s.status}</span></div></div>
     <div class="muted small">${esc(s.customer_name || "Walk-in")}${s.customer_phone ? " · " + esc(prettyPhone(s.customer_phone)) : ""} · from ${tm(s.start_at)}</div>
     <div class="gc-timer" data-gt="${s.id}">0:00</div>
@@ -303,10 +303,18 @@ async function startFlow(st, booking, skipCheck) {
   if (booking && !skipCheck) { const early = Math.round((Date.parse(booking.start_at) - Date.now()) / 60000);
     if (early > 5) { const ok = await confirmBox(`Start ${booking.customer_name}'s booking early?`, `The booking is for ${bkWhen(booking)}, ${mins(early)} from now. The timer starts now and the booked ${mins(booking.minutes)} count from now.`, "Yes, start now");
       if (!ok) return; booking = { ...booking, _early: early }; } }
-  const m = openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+  const games = st.games || [], duo = +st.included_players === 1 && +st.extra_player_rate > 0;
+  const m = (duo || games.length) ? openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <h3 style="margin-top:4px">What are they playing?</h3>
+    <div class="gc-choice">${duo ? `<button data-pre='{"players":1}'>🎮 Solo<small>${inr(st.rate)}/hr</small></button><button data-pre='{"players":2}'>👥 Duo<small>${inr(+st.rate + +st.extra_player_rate)}/hr</small></button>` : `<button data-pre='{}'>🎮 Normal<small>${inr(st.rate)}/hr</small></button>`}
+      ${games.map((g, i) => `<button data-game="${i}">🕹️ ${esc(g.name)}<small>${inr(g.rate)}/hr</small></button>`).join("")}</div>
+    <p class="muted small" style="margin:8px 0 0">Happy hour and night prices apply on their own. <a href="javascript:void 0" data-lp="1">LP match instead</a></p>`)
+    : openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="muted" style="margin:0">${esc(st.type)} · ${inr(st.rate)}/hr</p><h3 style="margin-top:16px">Is this match an LP?</h3>
     <div class="gc-choice"><button data-lp="1">🏆 Yes, LP<small>Loser pays: split the time game by game and note winners</small></button><button data-lp="0">🎮 No<small>Normal timed session</small></button></div>`);
   $$("[data-lp]", m).forEach((x) => (x.onclick = () => startForm(st, x.dataset.lp === "1", booking)));
+  $$("[data-pre]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, JSON.parse(x.dataset.pre))));
+  $$("[data-game]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, { players: 1, game: games[+x.dataset.game].name })));
   if (booking) $(".modal-head", m).insertAdjacentHTML("afterend", `<div class="card" style="padding:8px 12px;margin:0 0 8px">📅 Booking: <b>${esc(booking.customer_name)}</b> · ${bkWhen(booking)} · ${mins(booking.minutes)} · ${booking.players} player${booking.players === 1 ? "" : "s"}${booking.notes ? ` · ${esc(booking.notes)}` : ""}${booking._early ? ` · <span class="pill warn">${mins(booking._early)} early</span>` : ""}</div>`);
 }
 function durPick(def) {
@@ -324,15 +332,15 @@ function custHint(m, id, onFound) {
     if (c && onFound) onFound(c);
   });
 }
-function startForm(st, lp, booking) {
+function startForm(st, lp, booking, pre = {}) {
   const late = booking ? Math.floor((Date.now() - Date.parse(booking.start_at)) / 60000) : 0;
-  const m = openModal(`<div class="modal-head"><h2>${lp ? "🏆 LP match" : "🎮 New session"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+  const m = openModal(`<div class="modal-head"><h2>${lp ? "🏆 LP match" : pre.game ? `🕹️ ${esc(pre.game)}` : pre.players === 1 ? "🎮 Solo" : pre.players === 2 ? "👥 Duo" : "🎮 New session"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <form id="g-sf"><div class="fields">
     ${lp ? `<div class="field" style="grid-column:1/-1"><label>Player names <b style="color:var(--bad)">· required for LP</b></label><div class="grid" id="g-lpp" style="grid-template-columns:1fr 1fr;gap:8px">
         <input class="g-lpn" placeholder="Player 1" required><input class="g-lpn" placeholder="Player 2" required></div>
         <button type="button" class="btn sm" id="g-addp" style="margin-top:8px;align-self:flex-start">＋ Add player</button></div>`
       : `<div class="field"><label>Customer name</label><input id="g-name" value="${esc(booking?.customer_name || "")}"></div>
-         <div class="field"><label>Players</label><input id="g-pl" type="number" min="1" max="16" value="${booking?.players || 1}"></div>`}
+         <div class="field"><label>Players</label><input id="g-pl" type="number" min="1" max="16" value="${pre.players || booking?.players || 1}"></div>`}
     <div class="field"><label>WhatsApp number (bill & reminders)</label>${phoneInput("g-ph", { value: booking?.customer_phone || "" })}</div>
     ${lp ? `<div class="field"><label>Bill to (optional)</label><input id="g-name" placeholder="Player 1 vs Player 2"></div>` : "<div></div>"}
     <div id="g-cinfo" class="row" style="grid-column:1/-1"></div>
@@ -347,7 +355,7 @@ function startForm(st, lp, booking) {
   if (lp) $("#g-addp", m).onclick = () => { const i = document.createElement("input"); i.className = "g-lpn"; i.placeholder = `Player ${$$(".g-lpn", m).length + 1}`; $("#g-lpp", m).appendChild(i); i.focus(); };
   $("#g-sf", m).onsubmit = (e) => { e.preventDefault(); guard($("button.primary", m), async () => {
     const p = { station_id: st.id, customer_name: $("#g-name", m)?.value.trim() || "", customer_phone: readPhone("g-ph", m) || "", players: +($("#g-pl", m)?.value || 1),
-      booked_minutes: readDur(m), notes: $("#g-notes", m).value, booking_id: booking?.id || null, start_from: late > 0 ? from : "now" };
+      booked_minutes: readDur(m), notes: $("#g-notes", m).value, booking_id: booking?.id || null, start_from: late > 0 ? from : "now", game: pre.game || null };
     if (lp) { p.is_lp = true; p.lp_players = $$(".g-lpn", m).map((i) => i.value.trim()).filter(Boolean); if (p.lp_players.length < 2) throw new Error("Enter at least 2 player names for an LP match"); }
     await rpc("gc_start", { p_business: BID(), p }); closeModal(); toast(`${st.name} started`);
     if (A.isRoute("gboard")) await refresh(); else location.hash = "#gboard";
@@ -1188,6 +1196,7 @@ async function drawReports() {
       <div class="card"><h3>Busy hours</h3><div class="gc-bars">${peak.map((v, h) => `<i style="height:${(v / mp) * 100}%;background:var(--good)" title="${h}:00 · ${v} sessions"></i>`).join("")}</div><div class="row muted small" style="justify-content:space-between"><span>12 am</span><span>12 pm</span><span>11 pm</span></div></div>
       <div class="card"><h3>Cash, UPI, card</h3>${hb(r.by_mode.map((x) => ({ ...x, mode: x.mode.toUpperCase() })), "mode", "amount")}</div>
       <div class="card"><h3>By game type</h3>${hb(r.by_type, "type", "amount")}</div>
+      ${(r.by_game || []).length ? `<div class="card"><h3>Solo, Duo & games</h3>${hb(r.by_game.map((x) => ({ ...x, label: `${x.station} · ${x.kind}` })), "label", "amount")}<p class="muted small" style="margin:6px 0 0">${r.by_game.map((x) => `${esc(x.station)} ${esc(x.kind)}: ${x.n} bill${x.n == 1 ? "" : "s"}, ${x.hours} hr`).join(" · ")}</p></div>` : ""}
       <div class="card" style="grid-column:1/-1"><div class="card-head"><h3 style="margin:0">Sales per station</h3><button class="btn sm" id="gr-csv">⬇︎ CSV</button></div>${stationTable(r)}</div>
       <div class="card"><h3>Top snacks</h3>${hb(r.items, "name", "revenue")}</div></div>
     <p class="muted small" style="margin-top:12px">Expenses, profit & loss and GST returns are in <a href="#accounts">Accounts & GST</a>${A.hasMod("accounting") ? "" : " (add-on)"}.</p>`;
@@ -1244,24 +1253,28 @@ async function drawSetup() {
     const ed = (s = {}) => formModal({ title: s.id ? "Edit station" : "New station", submitLabel: "Save",
       fields: [{ key: "name", label: "Name", required: true, placeholder: "PS5 #1" }, { key: "type", label: "Type", type: "select", options: TYPES.includes(s.type) || !s.type ? TYPES : [s.type, ...TYPES] },
         { key: "rate", label: "Price per hour (₹)", type: "number", required: true, step: "0.01" }, { key: "included_players", label: "Players included in the price", type: "number", min: 1 },
-        { key: "extra_player_rate", label: "Each extra player, per hour (₹)", type: "number", step: "0.01" }, { key: "sort", label: "Order on the board", type: "number" }, { key: "active", label: "Show on the board", type: "checkbox" }],
-      values: { type: "PS5", rate: 100, included_players: 1, extra_player_rate: 0, sort: rows.length + 1, active: true, ...s },
-      onSave: async (v) => { if (s.id) await q(sb.from("gc_stations").update(v).eq("id", s.id)); else await q(sb.from("gc_stations").insert({ ...v, business_id: BID() })); drawSetup(); } });
+        { key: "extra_player_rate", label: "Each extra player, per hour (₹)", type: "number", step: "0.01", help: "Solo / Duo: price per hour = solo price, players included 1, extra player = duo minus solo (₹120 solo, ₹160 duo → 40)." },
+        { key: "games_txt", label: "Games with their own price (optional)", full: true, placeholder: "GTA 6 = 160", help: "One per line or comma-separated: name = price per hour. Staff pick the game when starting. Set its night price in Pricing rules." },
+        { key: "sort", label: "Order on the board", type: "number" }, { key: "active", label: "Show on the board", type: "checkbox" }],
+      values: { type: "PS5", rate: 100, included_players: 1, extra_player_rate: 0, sort: rows.length + 1, active: true, ...s, games_txt: (s.games || []).map((g) => `${g.name} = ${+g.rate}`).join(", ") },
+      onSave: async (v) => { const games = []; for (const part of String(v.games_txt || "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)) {
+          const mm = part.match(/^(.+?)\s*[=:-]\s*₹?\s*(\d+(?:\.\d+)?)$/); if (!mm) throw new Error(`Write each game as name = price, e.g. GTA 6 = 160 (check "${part}")`); games.push({ name: mm[1].trim(), rate: +mm[2] }); }
+        delete v.games_txt; v.games = games; if (s.id) await q(sb.from("gc_stations").update(v).eq("id", s.id)); else await q(sb.from("gc_stations").insert({ ...v, business_id: BID() })); drawSetup(); } });
     $("#gu-new").onclick = () => ed(); body.onclick = (e) => { const b = e.target.closest("[data-e]"), tp = e.target.closest("[data-tp]"); if (b) ed(rows.find((x) => x.id === b.dataset.e)); if (tp) bandModal(rows.find((x) => x.id === tp.dataset.tp)); };
   }
   if (G.setupTab === "rules") {
-    const [rows, st] = await Promise.all([q(sb.from("gc_rules").select("*").eq("business_id", BID()).order("priority", { ascending: false })), q(sb.from("gc_stations").select("id,name,type").eq("business_id", BID()))]);
+    const [rows, st] = await Promise.all([q(sb.from("gc_rules").select("*").eq("business_id", BID()).order("priority", { ascending: false })), q(sb.from("gc_stations").select("id,name,type,games").eq("business_id", BID()))]);
     const price = (r) => (r.mode === "fixed" ? `${inr(r.value)}/hr` : r.mode === "percent" ? `${+r.value}% off` : `+${inr(r.value)}/hr`) + (r.per_extra_player != null ? ` · +${inr(r.per_extra_player)} each extra player` : "");
     const hm = (t) => String(t || "").slice(0, 5).replace("00:00", "00:00");
     body.innerHTML = `<div class="card" style="margin-bottom:12px"><b>How it works</b><p class="muted" style="margin:6px 0 0">Every minute is priced with the matching rule that has the highest priority. A session from 3:30 pm into a 4 pm happy hour is billed at both rates. Use rules for happy hours, weekend or Sunday prices, late nights, or one station type.</p></div>
       <div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn primary" id="gu-new">＋ Pricing rule</button></div>
       <div class="table-wrap"><table><thead><tr><th>Rule</th><th>For</th><th>Days</th><th>Time</th><th>Price</th><th class="num">Priority</th><th></th><th></th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${r.station_type === "*" ? "All stations" : r.station_type.startsWith("#") ? esc(st.find((x) => "#" + x.id === r.station_type)?.name || "One station") : esc(r.station_type)}</td><td>${r.days.length === 7 ? "Every day" : r.days.map((d) => DAYS[d]).join(", ")}</td><td>${hm(r.start_time)}–${hm(r.end_time)}</td><td>${price(r)}</td><td class="num">${r.priority}</td><td>${r.active ? '<span class="pill good">on</span>' : '<span class="pill">off</span>'}</td><td style="text-align:right"><button class="btn sm" data-e="${r.id}">✎</button> <button class="btn sm danger" data-d="${r.id}">✕</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">No rules. Station prices apply all the time.</td></tr>`}</tbody></table></div>`;
+      ${rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${r.station_type === "*" ? "All stations" : r.station_type.startsWith("game:") ? "🕹️ " + esc(r.station_type.slice(5)) : r.station_type.startsWith("#") ? esc(st.find((x) => "#" + x.id === r.station_type)?.name || "One station") : esc(r.station_type)}</td><td>${r.days.length === 7 ? "Every day" : r.days.map((d) => DAYS[d]).join(", ")}</td><td>${hm(r.start_time)}–${hm(r.end_time)}</td><td>${price(r)}</td><td class="num">${r.priority}</td><td>${r.active ? '<span class="pill good">on</span>' : '<span class="pill">off</span>'}</td><td style="text-align:right"><button class="btn sm" data-e="${r.id}">✎</button> <button class="btn sm danger" data-d="${r.id}">✕</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">No rules. Station prices apply all the time.</td></tr>`}</tbody></table></div>`;
     const types = [...new Set(st.map((x) => x.type))];
     const ed = (r = {}) => { const m = formModal({ title: r.id ? "Edit pricing rule" : "New pricing rule", submitLabel: "Save rule",
       fields: [{ key: "name", label: "Name", required: true, placeholder: "Happy hours / Sunday special" }, { key: "days", label: "Days", type: "multiselect", options: DAYS.map((d, i) => [String(i), d]), full: true },
         { key: "start_time", label: "From", type: "time", required: true }, { key: "end_time", label: "To (00:00 = midnight)", type: "time", required: true },
-        { key: "station_type", label: "For", type: "select", options: [["*", "All stations"], ...types.map((t) => [t, "All " + t]), ...st.map((x) => ["#" + x.id, "Only " + x.name])] },
+        { key: "station_type", label: "For", type: "select", options: [["*", "All stations"], ...types.map((t) => [t, "All " + t]), ...st.map((x) => ["#" + x.id, "Only " + x.name]), ...[...new Set(st.flatMap((x) => (x.games || []).map((g) => g.name)))].map((g) => ["game:" + g, "Only " + g + " (game)"])], help: "Rules for a station don't apply to its games (e.g. no happy hour on GTA 6). Make a rule for the game to give it a night price." },
         { key: "mode", label: "Price", type: "select", options: [["percent", "% off the station price"], ["fixed", "Fixed price per hour"], ["add", "Extra per hour"]] },
         { key: "value", label: "Value", type: "number", required: true, step: "0.01" },
         { key: "per_extra_player", label: "Each player after the first, per hour (optional)", type: "number", step: "0.01", help: "Leave empty to use the station's own extra-player price. Example: solo ₹150, duo ₹200 → ₹150 fixed + ₹50 here." }, { key: "priority", label: "Priority (higher wins)", type: "number" }, { key: "active", label: "On", type: "checkbox" }],
