@@ -489,13 +489,25 @@ async function snackModal(sid) {
   const list = () => { const t = $("#g-q", m).value.toLowerCase();
     $("#g-pl", m).innerHTML = prods.filter((p) => p.name.toLowerCase().includes(t) && (!cat || p.category === cat)).map((p) => `<button data-p="${p.id}" ${p.track_stock && p.stock <= 0 ? "disabled" : ""}><b>${esc(p.name)}</b><span class="muted small">${inr(p.price)}${p.track_stock ? ` · ${p.stock} left` : ""}</span></button>`).join("")
       || `<p class="muted">No items yet.${canStock() ? ` Add them in <a href="#gstock">Snacks & stock</a>.` : ""}</p>`; };
-  const cur = (v) => { $("#g-cur", m).innerHTML = v.calc.items.length ? `<div class="table-wrap"><table><tbody>${v.calc.items.map((i) => `<tr><td>${+i.qty}× ${esc(i.name)} ${i.assigned_to ? `<span class="pill acc">${esc(i.assigned_to)}</span>` : ""}</td><td class="num">${inr(i.qty * i.price)}</td><td style="text-align:right"><button class="btn sm" data-del="${i.id}">✕</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nothing yet.</p>`; };
+  // Same item added several times shows as one line with a total; + adds one more, − takes one off.
+  let lines = [];
+  const cur = (v) => { const g = new Map();
+    v.calc.items.forEach((i) => { const k = [i.product_id || "", i.name, +i.price, i.assigned_to || ""].join("|"); const x = g.get(k); if (x) { x.qty += +i.qty; x.ids.push(i.id); } else g.set(k, { ...i, qty: +i.qty, ids: [i.id] }); });
+    lines = [...g.values()];
+    $("#g-cur", m).innerHTML = lines.length ? `<div class="table-wrap"><table><tbody>${lines.map((i, n) => `<tr><td>${i.qty}× ${esc(i.name)} ${i.assigned_to ? `<span class="pill acc">${esc(i.assigned_to)}</span>` : ""}</td><td class="num">${inr(i.qty * i.price)}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" data-dec="${n}" title="Remove one" aria-label="Remove one ${esc(i.name)}">−</button> <button class="btn sm primary" data-inc="${n}" title="Add one more" aria-label="Add one more ${esc(i.name)}">+</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nothing yet.</p>`; };
   list(); cur(s); $("#g-q", m).oninput = list;
   const add = (p) => guard(null, async () => { const v = await rpc("gc_item_add", { p_session: sid, p: { ...p, qty: +($("#g-qty", m).value || 1), assigned_to: who() } }); toast("Added"); cur(v);
     if (p.product_id) { const x = prods.find((y) => y.id === p.product_id); if (x?.track_stock) x.stock -= +($("#g-qty", m).value || 1); list(); } loadBoard().then(() => {}).catch(() => {}); });
   $("#g-pl", m).onclick = (e) => { const b = e.target.closest("[data-p]"); if (b) add({ product_id: b.dataset.p }); };
   $("#g-ca", m).onclick = () => add({ name: $("#g-cn", m).value, price: +($("#g-cp", m).value || 0) });
-  $("#g-cur", m).onclick = (e) => { const b = e.target.closest("[data-del]"); if (b) guard(b, async () => cur(await rpc("gc_item_remove", { p_item: +b.dataset.del }))); };
+  $("#g-cur", m).onclick = (e) => {
+    const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
+    if (inc) { const i = lines[+inc.dataset.inc]; if (!i) return;
+      guard(inc, async () => { const v = await rpc("gc_item_add", { p_session: sid, p: i.product_id ? { product_id: i.product_id, qty: 1, assigned_to: i.assigned_to || null } : { name: i.name, price: +i.price, qty: 1, assigned_to: i.assigned_to || null } }); toast(`+1 ${i.name}`); cur(v);
+        const x = i.product_id && prods.find((y) => y.id === i.product_id); if (x?.track_stock) { x.stock -= 1; list(); } loadBoard().catch(() => {}); }); }
+    if (dec) { const i = lines[+dec.dataset.dec]; if (!i) return;
+      guard(dec, async () => { const v = await rpc("gc_item_remove", { p_item: i.ids[i.ids.length - 1] }); cur(v);
+        const x = i.product_id && prods.find((y) => y.id === i.product_id); if (x?.track_stock) { x.stock = (await products(true)).find((y) => y.id === x.id)?.stock ?? x.stock; list(); } loadBoard().catch(() => {}); }); } };
   m.addEventListener("click", (e) => { if (e.target.closest("[data-close]") && A.isRoute("gboard")) refresh(); });
 }
 
