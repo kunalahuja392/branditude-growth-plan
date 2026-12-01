@@ -985,8 +985,29 @@ async function drawStock() {
   document.addEventListener("click", newCatInForm);
   el.onclick = (e) => { const ed = e.target.closest("[data-se]"), sk = e.target.closest("[data-sk]");
     if (ed) edit(rows.find((x) => x.id === ed.dataset.se));
-    if (sk) { const p = rows.find((x) => x.id === sk.dataset.sk); formModal({ title: `Stock · ${p.name} (now ${p.stock})`, submitLabel: "Update", fields: [{ key: "delta", label: "Add (+) or remove (−)", type: "number", required: true }],
-      onSave: async (v) => { await q(sb.from("gc_products").update({ stock: p.stock + (+v.delta || 0) }).eq("id", p.id)); G.products = null; drawStock(); } }); } };
+    if (sk) stockModal(rows.find((x) => x.id === sk.dataset.sk)); };
+}
+// Add or remove stock: tap ＋ Add or − Remove, then type how many (phone keypads have no minus key)
+function stockModal(p) {
+  const m = openModal(`<div class="modal-head"><h2>Stock · ${esc(p.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="muted" style="margin-top:-4px">In stock now: <b>${p.stock}</b></p>
+    <div class="row" style="gap:8px;margin:6px 0 12px"><button type="button" class="btn primary" data-dir="1" style="flex:1;font-size:1.05rem">＋ Add</button><button type="button" class="btn" data-dir="-1" style="flex:1;font-size:1.05rem">− Remove</button></div>
+    <div class="field"><label id="sk-l">How many to add</label><input id="sk-n" type="number" inputmode="numeric" min="1" step="1" placeholder="0"></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${[1, 6, 12, 24].map((k) => `<button type="button" class="btn sm" data-q="${k}">${k}</button>`).join("")}</div>
+    <p style="margin:12px 0 0">New stock: <b id="sk-new" style="font-size:1.2rem">${p.stock}</b></p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="sk-go">Update</button></div>`);
+  let dir = 1; const inp = $("#sk-n", m);
+  const draw = () => { const n = Math.max(0, Math.round(+inp.value || 0)), nw = p.stock + dir * n;
+    $("#sk-l", m).textContent = dir > 0 ? "How many to add" : "How many to remove";
+    m.querySelectorAll("[data-dir]").forEach((b) => b.classList.toggle("primary", +b.dataset.dir === dir));
+    const el = $("#sk-new", m); el.textContent = nw; el.style.color = nw < 0 ? "var(--bad)" : ""; };
+  m.querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => { dir = +b.dataset.dir; draw(); inp.focus(); }));
+  m.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => { inp.value = b.dataset.q; draw(); }));
+  inp.addEventListener("input", draw); setTimeout(() => inp.focus(), 50);
+  const save = () => guard($("#sk-go", m), async () => { const n = Math.round(+inp.value || 0); if (!(n > 0)) throw new Error("Enter how many");
+    const nw = p.stock + dir * n; if (nw < 0) throw new Error(`Only ${p.stock} in stock`);
+    await q(sb.from("gc_products").update({ stock: nw }).eq("id", p.id)); closeModal(); toast(`${p.name}: ${dir > 0 ? "added" : "removed"} ${n} · now ${nw}`); G.products = null; drawStock(); });
+  $("#sk-go", m).onclick = save; inp.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
 }
 
 // =====================================================================================
