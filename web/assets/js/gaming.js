@@ -109,12 +109,13 @@ function duesHtml(rows) {
   const tot = rows.reduce((t, b) => t + +b.due, 0), w = ctx().canWrite;
   return `<div class="card gc-dues" style="margin-top:14px;border-color:var(--warn);border-width:2px"><div class="row" style="justify-content:space-between"><b>📌 Unpaid bills · ${rows.length} · ${inr(tot)} to collect</b><a href="#gbills" class="small" data-dueall>All bills</a></div>
     <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
-      <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
+      <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 // redraw the pinned list wherever it is on screen (live board, dashboard)
 async function refreshDues() { G.dues = await loadDues().catch(() => G.dues); ["#gb-due", "#gd-due"].forEach((id) => { const el = $(id); if (el) el.innerHTML = duesHtml(G.dues); }); }
 function wireDues(el) {
   el.addEventListener("click", (e) => {
+    const add = e.target.closest("[data-dueadd]"); if (add) return snackModal(null, null, refreshDues, add.dataset.dueadd);
     const pay = e.target.closest("[data-duepay]"), op = e.target.closest("[data-dueopen]"), wa = e.target.closest("[data-duewa]"); if (!pay && !op && !wa) return;
     const b = (G.dues || []).find((x) => x.id === (pay || op || wa).dataset[pay ? "duepay" : op ? "dueopen" : "duewa"]); if (!b) return;
     if (op) return guard(op, async () => billModal((await q(sb.from("gc_bills").select("*").eq("id", b.id)))[0]));
@@ -516,18 +517,19 @@ function reminder(s, key) {
 // ---------- snacks ----------
 async function products(force) { if (!G.products || force) G.products = await q(sb.from("gc_products").select("*").eq("business_id", BID()).eq("active", true).order("category").order("name")); return G.products; }
 // sid = a running game; bk = a booking not started yet (snacks wait on the booking and move onto the game when it starts)
-async function snackModal(sid, bk, onDone) {
-  const [prods, s] = await Promise.all([products(true), bk ? rpc("gc_booking_items", { p_booking: bk.id }) : rpc("gc_session", { p_session: sid })]).catch((e) => (err(e), [])); if (!s) return;
-  const addItem = (p) => (bk ? rpc("gc_booking_item_add", { p_booking: bk.id, p }) : rpc("gc_item_add", { p_session: sid, p }));
-  const delItem = (id) => (bk ? rpc("gc_booking_item_remove", { p_item: id }) : rpc("gc_item_remove", { p_item: id }));
+// billId = a bill already made (e.g. unpaid): snacks are added to it and its total and due go up
+async function snackModal(sid, bk, onDone, billId) {
+  const [prods, s] = await Promise.all([products(true), billId ? rpc("gc_bill_items", { p_bill: billId }) : bk ? rpc("gc_booking_items", { p_booking: bk.id }) : rpc("gc_session", { p_session: sid })]).catch((e) => (err(e), [])); if (!s) return;
+  const addItem = (p) => (billId ? rpc("gc_bill_item_add", { p_bill: billId, p }) : bk ? rpc("gc_booking_item_add", { p_booking: bk.id, p }) : rpc("gc_item_add", { p_session: sid, p }));
+  const delItem = (id) => (billId ? rpc("gc_bill_item_remove", { p_item: id }) : bk ? rpc("gc_booking_item_remove", { p_item: id }) : rpc("gc_item_remove", { p_item: id }));
   const pl = s.is_lp ? s.lp_players : [];
-  const m = openModal(`<div class="modal-head"><h2>🍿 Snacks · ${esc(s.calc.station.name)}${bk ? ` <span class="muted small">before the game</span>` : ""}</h2><button class="btn ghost" data-close>Close</button></div>
+  const m = openModal(`<div class="modal-head"><h2>🍿 Snacks · ${esc(s.calc.station.name)}${bk ? ` <span class="muted small">before the game</span>` : billId ? ` <span class="muted small">add to bill</span>` : ""}</h2><button class="btn ghost" data-close>Close</button></div>
     <div class="row"><input id="g-q" placeholder="Search…" style="flex:1"><span class="muted small">Qty</span><input id="g-qty" type="number" min="1" value="1" style="width:70px"></div>
     ${catBar(prods, G.board?.settings)}
     ${pl.length ? `<div class="field" style="margin-top:10px"><label>Charge to (LP)</label><div class="chips" id="g-who">${chips([["", "Shared"], ...pl.map((p) => [p, p])], [""])}</div></div>` : ""}
     <div class="gc-prods" id="g-pl"></div>
     <details style="margin-top:10px"><summary class="muted">Something not in the list</summary><div class="row" style="margin-top:8px"><input id="g-cn" placeholder="Item" style="flex:1"><input id="g-cp" type="number" placeholder="Price" style="width:100px"><button class="btn" id="g-ca">Add</button></div></details>
-    ${bk ? `<p class="small muted" style="margin:10px 0 0">These go on ${esc(bk.customer_name)}'s bill and show under the timer once the game starts.</p>` : ""}<h3 style="margin-top:14px">${bk ? "On this booking" : "On this session"}</h3><div id="g-cur"></div>`, { wide: true });
+    ${bk ? `<p class="small muted" style="margin:10px 0 0">These go on ${esc(bk.customer_name)}'s bill and show under the timer once the game starts.</p>` : ""}${billId ? `<p class="small" style="margin:10px 0 0" id="g-billtot">Bill total <b>${inr2(s.bill.total)}</b> · to collect <b style="color:var(--bad)">${inr2(s.bill.due)}</b></p>` : ""}<h3 style="margin-top:14px">${billId ? "Added to this bill" : bk ? "On this booking" : "On this session"}</h3><div id="g-cur"></div>`, { wide: true });
   if (pl.length) pick($("#g-who", m));
   const who = () => (pl.length ? picked($("#g-who", m))[0] || null : null);
   let cat = ""; const cb = $("#g-cat", m); if (cb) pick(cb, { onChange: (v) => { cat = v[0] || ""; list(); } });
@@ -539,6 +541,7 @@ async function snackModal(sid, bk, onDone) {
   const cur = (v) => { const g = new Map();
     v.calc.items.forEach((i) => { const k = [i.product_id || "", i.name, +i.price, i.assigned_to || ""].join("|"); const x = g.get(k); if (x) { x.qty += +i.qty; x.ids.push(i.id); } else g.set(k, { ...i, qty: +i.qty, ids: [i.id] }); });
     lines = [...g.values()];
+    if (v.bill && $("#g-billtot", m)) $("#g-billtot", m).innerHTML = `Bill total <b>${inr2(v.bill.total)}</b> · to collect <b style="color:var(--bad)">${inr2(v.bill.due)}</b>`;
     $("#g-cur", m).innerHTML = lines.length ? `<div class="table-wrap"><table style="min-width:0"><tbody>${lines.map((i, n) => `<tr><td>${i.qty}× ${esc(i.name)} ${i.assigned_to ? `<span class="pill acc">${esc(i.assigned_to)}</span>` : ""}</td><td class="num">${inr(i.qty * i.price)}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" style="min-width:38px;font-size:17px" data-dec="${n}" title="Remove one" aria-label="Remove one ${esc(i.name)}">−</button> <button class="btn sm primary" style="min-width:38px;font-size:17px" data-inc="${n}" title="Add one more" aria-label="Add one more ${esc(i.name)}">+</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nothing yet.</p>`; };
   list(); cur(s); $("#g-q", m).oninput = list;
   const add = (p) => guard(null, async () => { const v = await addItem({ ...p, qty: +($("#g-qty", m).value || 1), assigned_to: who() }); toast("Added"); cur(v);
