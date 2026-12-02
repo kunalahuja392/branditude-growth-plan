@@ -164,11 +164,15 @@ function bookingView(k, after) {
       <div class="item"><span class="grow">Players</span><b>${k.players}</b></div>
       <div class="item"><span class="grow">Mobile</span><b>${k.customer_phone ? esc(prettyPhone(k.customer_phone)) : "—"}</b></div>
       <div class="item"><span class="grow">Status</span><span class="pill ${BK[k.status]}">${k.status.replace("_", "-")}</span>${k.source === "online" ? ' <span class="pill">🌐 online</span>' : ""}</div>
-      ${k.notes ? `<div class="item"><span class="grow">Notes</span><span>${esc(k.notes)}</span></div>` : ""}</div>
+      ${k.notes ? `<div class="item"><span class="grow">Notes</span><span>${esc(k.notes)}</span></div>` : ""}
+      ${["pending", "confirmed"].includes(k.status) ? `<div class="item"><span class="grow">🍿 Snacks before the game<div class="muted small" id="bk-sn">…</div></span>${w ? `<button class="btn sm" id="bk-snack">＋ Snacks</button>` : ""}</div>` : ""}</div>
     <div class="modal-foot">${w && ["pending", "confirmed"].includes(k.status) ? `${k.status === "pending" ? `<button class="btn" data-bka="confirmed">✓ Approve</button>` : ""}<button class="btn ghost" data-bka="no_show">No-show</button><button class="btn ghost" data-bka="cancelled">Cancel booking</button><button class="btn primary" id="bk-start">▶ Start</button>` : `<button class="btn primary" data-close>Done</button>`}</div>`);
   $$("[data-bka]", m).forEach((b) => (b.onclick = () => guard(b, async () => { await rpc("gc_booking_save", { p_business: BID(), p: { id: k.id, status: b.dataset.bka } });
     const r = ["confirmed", "cancelled"].includes(b.dataset.bka) ? await viaAddon("booking", k.id) : {}; closeModal(); toast(r.ok ? "Updated · customer told on WhatsApp" : "Updated"); after ? after() : refresh(); })));
   const sb2 = $("#bk-start", m); if (sb2) sb2.onclick = () => startBooking(k);
+  const sn = $("#bk-sn", m);
+  if (sn) rpc("gc_booking_items", { p_booking: k.id }).then((v) => { const g = {}; v.calc.items.forEach((i) => (g[i.name] = (g[i.name] || 0) + +i.qty)); const it = Object.entries(g); sn.innerHTML = it.length ? `${it.map(([n, q]) => `${q}× ${esc(n)}`).join(", ")} · <b>${inr(v.calc.items_total)}</b>` : "None yet. Add what they take while waiting."; }).catch(() => (sn.textContent = ""));
+  const sa = $("#bk-snack", m); if (sa) sa.onclick = () => snackModal(null, k, () => bookingView(k, after));
 }
 // pick a free station for a booking, then the usual start flow
 async function startBooking(k) {
@@ -188,7 +192,8 @@ function card(st, s, w) {
   const lp = s.is_lp ? `<div class="gc-lp"><div class="row" style="justify-content:space-between"><b>🏆 LP: ${s.lp_players.map(esc).join(" vs ")}</b><span>${games} game${games === 1 ? "" : "s"}</span></div>
     <div class="muted">Since last split: <b data-gl="${s.id}">—</b></div>
     <div>${Object.entries(c.per_player).map(([p, a]) => `${esc(p)}: <b>${inr(a)}</b>`).join(" · ")}</div></div>` : "";
-  const items = c.items.length ? `<div class="muted small">🍿 ${c.items.map((i) => `${+i.qty}× ${esc(i.name)}`).join(", ")} · ${inr(c.items_total)}</div>` : "";
+  const ig = {}; c.items.forEach((i) => (ig[i.name] = (ig[i.name] || 0) + +i.qty));
+  const items = c.items.length ? `<div class="muted small">🍿 ${Object.entries(ig).map(([n, q]) => `${q}× ${esc(n)}`).join(", ")} · ${inr(c.items_total)}</div>` : "";
   const acts = !w ? "" : s.status === "billing"
     ? `<button class="btn sm" data-g="resume" data-s="${s.id}">↺ Resume</button><button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="bill" data-s="${s.id}">🧾 Bill</button>`
     : `${s.status === "paused" ? `<button class="btn sm primary" data-g="resume" data-s="${s.id}">▶ Resume</button>` : `<button class="btn sm" data-g="pause" data-s="${s.id}">⏸ Pause</button>`}
@@ -504,16 +509,19 @@ function reminder(s, key) {
 
 // ---------- snacks ----------
 async function products(force) { if (!G.products || force) G.products = await q(sb.from("gc_products").select("*").eq("business_id", BID()).eq("active", true).order("category").order("name")); return G.products; }
-async function snackModal(sid) {
-  const [prods, s] = await Promise.all([products(true), rpc("gc_session", { p_session: sid })]).catch((e) => (err(e), [])); if (!s) return;
+// sid = a running game; bk = a booking not started yet (snacks wait on the booking and move onto the game when it starts)
+async function snackModal(sid, bk, onDone) {
+  const [prods, s] = await Promise.all([products(true), bk ? rpc("gc_booking_items", { p_booking: bk.id }) : rpc("gc_session", { p_session: sid })]).catch((e) => (err(e), [])); if (!s) return;
+  const addItem = (p) => (bk ? rpc("gc_booking_item_add", { p_booking: bk.id, p }) : rpc("gc_item_add", { p_session: sid, p }));
+  const delItem = (id) => (bk ? rpc("gc_booking_item_remove", { p_item: id }) : rpc("gc_item_remove", { p_item: id }));
   const pl = s.is_lp ? s.lp_players : [];
-  const m = openModal(`<div class="modal-head"><h2>🍿 Snacks · ${esc(s.calc.station.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+  const m = openModal(`<div class="modal-head"><h2>🍿 Snacks · ${esc(s.calc.station.name)}${bk ? ` <span class="muted small">before the game</span>` : ""}</h2><button class="btn ghost" data-close>Close</button></div>
     <div class="row"><input id="g-q" placeholder="Search…" style="flex:1"><span class="muted small">Qty</span><input id="g-qty" type="number" min="1" value="1" style="width:70px"></div>
     ${catBar(prods, G.board?.settings)}
     ${pl.length ? `<div class="field" style="margin-top:10px"><label>Charge to (LP)</label><div class="chips" id="g-who">${chips([["", "Shared"], ...pl.map((p) => [p, p])], [""])}</div></div>` : ""}
     <div class="gc-prods" id="g-pl"></div>
     <details style="margin-top:10px"><summary class="muted">Something not in the list</summary><div class="row" style="margin-top:8px"><input id="g-cn" placeholder="Item" style="flex:1"><input id="g-cp" type="number" placeholder="Price" style="width:100px"><button class="btn" id="g-ca">Add</button></div></details>
-    <h3 style="margin-top:14px">On this session</h3><div id="g-cur"></div>`, { wide: true });
+    ${bk ? `<p class="small muted" style="margin:10px 0 0">These go on ${esc(bk.customer_name)}'s bill and show under the timer once the game starts.</p>` : ""}<h3 style="margin-top:14px">${bk ? "On this booking" : "On this session"}</h3><div id="g-cur"></div>`, { wide: true });
   if (pl.length) pick($("#g-who", m));
   const who = () => (pl.length ? picked($("#g-who", m))[0] || null : null);
   let cat = ""; const cb = $("#g-cat", m); if (cb) pick(cb, { onChange: (v) => { cat = v[0] || ""; list(); } });
@@ -527,19 +535,19 @@ async function snackModal(sid) {
     lines = [...g.values()];
     $("#g-cur", m).innerHTML = lines.length ? `<div class="table-wrap"><table style="min-width:0"><tbody>${lines.map((i, n) => `<tr><td>${i.qty}× ${esc(i.name)} ${i.assigned_to ? `<span class="pill acc">${esc(i.assigned_to)}</span>` : ""}</td><td class="num">${inr(i.qty * i.price)}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" style="min-width:38px;font-size:17px" data-dec="${n}" title="Remove one" aria-label="Remove one ${esc(i.name)}">−</button> <button class="btn sm primary" style="min-width:38px;font-size:17px" data-inc="${n}" title="Add one more" aria-label="Add one more ${esc(i.name)}">+</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nothing yet.</p>`; };
   list(); cur(s); $("#g-q", m).oninput = list;
-  const add = (p) => guard(null, async () => { const v = await rpc("gc_item_add", { p_session: sid, p: { ...p, qty: +($("#g-qty", m).value || 1), assigned_to: who() } }); toast("Added"); cur(v);
+  const add = (p) => guard(null, async () => { const v = await addItem({ ...p, qty: +($("#g-qty", m).value || 1), assigned_to: who() }); toast("Added"); cur(v);
     if (p.product_id) { const x = prods.find((y) => y.id === p.product_id); if (x?.track_stock) x.stock -= +($("#g-qty", m).value || 1); list(); } loadBoard().then(() => {}).catch(() => {}); });
   $("#g-pl", m).onclick = (e) => { const b = e.target.closest("[data-p]"); if (b) add({ product_id: b.dataset.p }); };
   $("#g-ca", m).onclick = () => add({ name: $("#g-cn", m).value, price: +($("#g-cp", m).value || 0) });
   $("#g-cur", m).onclick = (e) => {
     const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
     if (inc) { const i = lines[+inc.dataset.inc]; if (!i) return;
-      guard(inc, async () => { const v = await rpc("gc_item_add", { p_session: sid, p: i.product_id ? { product_id: i.product_id, qty: 1, assigned_to: i.assigned_to || null } : { name: i.name, price: +i.price, qty: 1, assigned_to: i.assigned_to || null } }); toast(`+1 ${i.name}`); cur(v);
+      guard(inc, async () => { const v = await addItem(i.product_id ? { product_id: i.product_id, qty: 1, assigned_to: i.assigned_to || null } : { name: i.name, price: +i.price, qty: 1, assigned_to: i.assigned_to || null }); toast(`+1 ${i.name}`); cur(v);
         const x = i.product_id && prods.find((y) => y.id === i.product_id); if (x?.track_stock) { x.stock -= 1; list(); } loadBoard().catch(() => {}); }); }
     if (dec) { const i = lines[+dec.dataset.dec]; if (!i) return;
-      guard(dec, async () => { const v = await rpc("gc_item_remove", { p_item: i.ids[i.ids.length - 1] }); cur(v);
+      guard(dec, async () => { const v = await delItem(i.ids[i.ids.length - 1]); cur(v);
         const x = i.product_id && prods.find((y) => y.id === i.product_id); if (x?.track_stock) { x.stock = (await products(true)).find((y) => y.id === x.id)?.stock ?? x.stock; list(); } loadBoard().catch(() => {}); }); } };
-  m.addEventListener("click", (e) => { if (e.target.closest("[data-close]") && A.isRoute("gboard")) refresh(); });
+  m.addEventListener("click", (e) => { if (!e.target.closest("[data-close]")) return; if (onDone) return setTimeout(onDone, 60); if (A.isRoute("gboard")) refresh(); });
 }
 
 // ---------- billing ----------
