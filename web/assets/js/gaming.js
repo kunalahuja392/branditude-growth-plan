@@ -332,7 +332,7 @@ async function startFlow(st, booking, skipCheck) {
     if (early > 5) { const ok = await confirmBox(`Start ${booking.customer_name}'s booking early?`, `The booking is for ${bkWhen(booking)}, ${mins(early)} from now. The timer starts now and the booked ${mins(booking.minutes)} count from now.`, "Yes, start now");
       if (!ok) return; booking = { ...booking, _early: early }; } }
   const games = st.games || [], duo = +st.included_players === 1 && +st.extra_player_rate > 0;
-  const m = (duo || games.length) ? openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+  const m = duo ? openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <h3 style="margin-top:4px">What are they playing?</h3>
     <div class="gc-choice">${duo ? `<button data-pre='{"players":1}'>🎮 Solo<small>${inr(st.rate)}/hr</small></button><button data-pre='{"players":2}'>👥 Duo<small>${inr(+st.rate + +st.extra_player_rate)}/hr</small></button>` : `<button data-pre='{}'>🎮 Normal<small>${inr(st.rate)}/hr</small></button>`}
       ${games.map((g, i) => `<button data-game="${i}">🕹️ ${esc(g.name)}<small>${inr(g.rate)}/hr</small></button>`).join("")}</div>
@@ -340,7 +340,13 @@ async function startFlow(st, booking, skipCheck) {
     : openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="muted" style="margin:0">${esc(st.type)} · ${inr(st.rate)}/hr</p><h3 style="margin-top:16px">Is this match an LP?</h3>
     <div class="gc-choice"><button data-lp="1">🏆 Yes, LP<small>Loser pays: split the time game by game and note winners</small></button><button data-lp="0">🎮 No<small>Normal timed session</small></button></div>`);
-  $$("[data-lp]", m).forEach((x) => (x.onclick = () => startForm(st, x.dataset.lp === "1", booking)));
+  // stations with offers but no Solo/Duo (e.g. snooker winter offer): LP or not first, then which price
+  const offerStep = (lp) => { const m2 = openModal(`<div class="modal-head"><h2>${lp ? "🏆 LP match" : "🎮 Normal"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+      <h3 style="margin-top:4px">Which price?</h3>
+      <div class="gc-choice"><button data-off="">🎮 Normal<small>${inr(st.rate)}/hr · happy hour and night prices apply</small></button>
+        ${games.map((g, i) => `<button data-off="${i}">🕹️ ${esc(g.name)}<small>${inr(g.rate)}/hr</small></button>`).join("")}</div>`);
+    $$("[data-off]", m2).forEach((x) => (x.onclick = () => startForm(st, lp, booking, x.dataset.off === "" ? {} : { game: games[+x.dataset.off].name }))); };
+  $$("[data-lp]", m).forEach((x) => (x.onclick = () => (!duo && games.length ? offerStep(x.dataset.lp === "1") : startForm(st, x.dataset.lp === "1", booking))));
   $$("[data-pre]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, JSON.parse(x.dataset.pre))));
   $$("[data-game]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, { players: 1, game: games[+x.dataset.game].name })));
   if (booking) $(".modal-head", m).insertAdjacentHTML("afterend", `<div class="card" style="padding:8px 12px;margin:0 0 8px">📅 Booking: <b>${esc(booking.customer_name)}</b> · ${bkWhen(booking)} · ${mins(booking.minutes)} · ${booking.players} player${booking.players === 1 ? "" : "s"}${booking.notes ? ` · ${esc(booking.notes)}` : ""}${booking._early ? ` · <span class="pill warn">${mins(booking._early)} early</span>` : ""}</div>`);
@@ -362,7 +368,7 @@ function custHint(m, id, onFound) {
 }
 function startForm(st, lp, booking, pre = {}) {
   const late = booking ? Math.floor((Date.now() - Date.parse(booking.start_at)) / 60000) : 0;
-  const m = openModal(`<div class="modal-head"><h2>${lp ? "🏆 LP match" : pre.game ? `🕹️ ${esc(pre.game)}` : pre.players === 1 ? "🎮 Solo" : pre.players === 2 ? "👥 Duo" : "🎮 New session"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+  const m = openModal(`<div class="modal-head"><h2>${lp ? `🏆 LP match${pre.game ? ` · ${esc(pre.game)}` : ""}` : pre.game ? `🕹️ ${esc(pre.game)}` : pre.players === 1 ? "🎮 Solo" : pre.players === 2 ? "👥 Duo" : "🎮 New session"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <form id="g-sf"><div class="fields">
     ${lp ? `<div class="field" style="grid-column:1/-1"><label>Player names <b style="color:var(--bad)">· required for LP</b></label><div class="grid" id="g-lpp" style="grid-template-columns:1fr 1fr;gap:8px">
         <input class="g-lpn" placeholder="Player 1" required><input class="g-lpn" placeholder="Player 2" required></div>
