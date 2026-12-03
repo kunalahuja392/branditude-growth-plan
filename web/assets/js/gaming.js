@@ -226,7 +226,7 @@ function card(st, s, w) {
     ? `<button class="btn sm" data-g="resume" data-s="${s.id}">↺ Resume</button><button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="bill" data-s="${s.id}">🧾 Bill</button>`
     : `${s.status === "paused" ? `<button class="btn sm primary" data-g="resume" data-s="${s.id}">▶ Resume</button>` : `<button class="btn sm" data-g="pause" data-s="${s.id}">⏸ Pause</button>`}
        <button class="btn sm" data-g="extend" data-s="${s.id}">＋ Time</button><button class="btn sm" data-g="snack" data-s="${s.id}">🍿 Snack</button>
-       ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button>`}
+       ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button><button class="btn sm" data-g="mklp" data-s="${s.id}" title="Customer says it's an LP match">🏆 Make LP</button>`}
        <button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="stop" data-s="${s.id}" style="background:var(--good);border-color:var(--good)">■ Stop & bill</button>`;
   return `<div class="gc-st ${s.status}" data-gc="${s.id}">
     <div class="gc-hd"><div><div class="gc-nm">${esc(st.name)}</div><div class="muted small">${esc(st.type)} · ${s.game ? `🕹️ <b>${esc(s.game)}</b>` : +st.included_players === 1 && +st.extra_player_rate > 0 && s.players <= 2 && !s.is_lp ? (s.players === 2 ? "Duo" : "Solo") : `${s.players} player${s.players > 1 ? "s" : ""}`}</div></div>
@@ -285,6 +285,7 @@ document.addEventListener("click", async (e) => {
   if (a === "extend") return extendModal(s);
   if (a === "snack") return snackModal(s.id);
   if (a === "split") return splitModal(s.id);
+  if (a === "mklp") return makeLP(s);
   if (a === "edit") return editModal(s);
   if (a === "more") return moreModal(s);
   if (a === "stop" || a === "bill") return checkout(s.id, b);
@@ -471,16 +472,30 @@ function editModal(s) {
     values: { customer_name: s.customer_name, customer_phone: s.customer_phone || "", players: s.players, booked_minutes: s.booked_minutes, notes: s.notes },
     onSave: async (v) => { await rpc("gc_action", { p_session: s.id, p_action: "update", p: v }); toast("Saved"); refresh(); } });
 }
+// normal game → LP match (the customer tells after starting); time so far is the first game, split it with ✂ LP split
+function makeLP(s) {
+  const first = (s.customer_name || "").split(/\s+vs\s+/i)[0].trim();
+  const m = openModal(`<div class="modal-head"><h2>🏆 Make LP · ${esc(s.calc.station.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="muted small" style="margin-top:-4px">Started ${tm(s.start_at)}. The time played so far becomes the first game. Use ✂ LP split to say who lost it.</p>
+    <div class="field"><label>Player names</label><div id="ml-p" class="fields" style="grid-template-columns:1fr 1fr">${[first, ""].map((v, i) => `<input class="ml-n" placeholder="Player ${i + 1}" value="${esc(v)}">`).join("")}</div>
+      <button type="button" class="btn sm" id="ml-add" style="margin-top:6px">＋ Add player</button></div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="ml-go">🏆 Make LP</button></div>`);
+  $("#ml-add", m).onclick = () => { const i = m.querySelectorAll(".ml-n").length; $("#ml-p", m).insertAdjacentHTML("beforeend", `<input class="ml-n" placeholder="Player ${i + 1}">`); m.querySelectorAll(".ml-n")[i].focus(); };
+  setTimeout(() => (first ? m.querySelectorAll(".ml-n")[1] : m.querySelector(".ml-n")).focus(), 50);
+  $("#ml-go", m).onclick = () => guard($("#ml-go", m), async () => { const pl = [...m.querySelectorAll(".ml-n")].map((x) => x.value.trim()).filter(Boolean);
+    if (pl.length < 2) throw new Error("Enter at least 2 player names");
+    await rpc("gc_make_lp", { p_session: s.id, p_players: pl }); closeModal(); toast("Now an LP match 🏆"); await refresh(); });
+}
 function moreModal(s) {
   const free = G.board.stations.filter((st) => !G.board.sessions.some((x) => x.station_id === st.id));
   const m = openModal(`<div class="modal-head"><h2>${esc(s.calc.station.name)}</h2><button class="btn ghost" data-close>Close</button></div><div class="grid" style="gap:8px">
-    <button class="btn" data-m="edit">✎ Customer, players, booked time</button>${s.is_lp ? `<button class="btn" data-m="split">✂ LP games so far</button>` : ""}
+    <button class="btn" data-m="edit">✎ Customer, players, booked time</button>${s.is_lp ? `<button class="btn" data-m="split">✂ LP games so far</button>` : `<button class="btn" data-m="mklp">🏆 Make it an LP match</button>`}
     <button class="btn" data-m="snack">🍿 Snacks on this session</button>${s.customer_phone ? `<button class="btn wa" data-m="wa">💬 Time reminder on WhatsApp</button>` : ""}
     <div class="row"><select id="g-to" style="flex:1"><option value="">Move to another station…</option>${free.map((st) => `<option value="${st.id}">${esc(st.name)} (${esc(st.type)})</option>`).join("")}</select><button class="btn" data-m="move">Move</button></div>
     <button class="btn danger" data-m="cancel">✕ Cancel session (no bill)</button></div>`);
   m.onclick = async (e) => { const x = e.target.closest("[data-m]")?.dataset.m; if (!x) return;
     if (x === "edit") return editModal(s); if (x === "split") return splitModal(s.id); if (x === "snack") return snackModal(s.id);
-    if (x === "wa") return remindWA(s);
+    if (x === "wa") return remindWA(s); if (x === "mklp") return makeLP(s);
     if (x === "move") return guard(null, async () => { const v = $("#g-to", m).value; if (!v) throw new Error("Pick a station"); await rpc("gc_action", { p_session: s.id, p_action: "transfer", p: { station_id: v } }); closeModal(); toast("Moved"); await refresh(); });
     if (x === "cancel") formModal({ title: "Cancel session", submitLabel: "Cancel session", fields: [{ key: "reason", label: "Reason", required: true, full: true }],
       onSave: async (v) => { await rpc("gc_action", { p_session: s.id, p_action: "cancel", p: v }); toast("Session cancelled"); refresh(); } });
