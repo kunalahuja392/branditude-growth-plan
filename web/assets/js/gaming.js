@@ -102,13 +102,17 @@ const styles = `<style id="gc-css">
 // =====================================================================================
 async function loadBoard() { const [b, d] = await Promise.all([rpc("gc_board", { p_business: BID() }), loadDues().catch(() => G.dues)]); G.board = b; G.dues = d; G.at = Date.now(); }
 // ---------- unpaid bills: pinned on the live board and dashboard until they are paid ----------
-const loadDues = () => q(sb.from("gc_bills").select("id,number,created_at,customer_name,customer_phone,station_name,total,paid,due,status").eq("business_id", BID()).in("status", ["partial", "unpaid"]).gte("due", 0.01).order("created_at"));
+const loadDues = () => q(sb.from("gc_bills").select("id,number,created_at,customer_name,customer_phone,station_name,total,paid,due,status,game_amount,items_amount,discount,lp").eq("business_id", BID()).in("status", ["partial", "unpaid"]).gte("due", 0.01).order("created_at"));
 const ago = (t) => { const h = (Date.now() - Date.parse(t)) / 36e5; return h < 1 ? "just now" : h < 24 ? `${Math.floor(h)} hr ago` : `${Math.floor(h / 24)} day${h < 48 ? "" : "s"} ago`; };
+// what a pending bill is for: game time and snacks shown separately (LP: per player)
+const dueSplit = (b) => { const g = +b.game_amount, it = +b.items_amount;
+  if (b.lp?.players?.length) return `<div class="small" style="margin-top:2px">${b.lp.players.map((p) => `${esc(p.player)}: 🎮 ${inr(p.game)}${+p.items ? ` + 🍿 ${inr(p.items)}` : ""} = <b>${inr(p.payable)}</b>`).join(" · ")}</div>`;
+  return g || it ? `<span class="small">${g ? `🎮 ${inr(g)}` : ""}${g && it ? " + " : ""}${it ? `🍿 ${inr(it)}` : ""}</span>` : ""; };
 function duesHtml(rows) {
   if (!rows?.length) return "";
   const tot = rows.reduce((t, b) => t + +b.due, 0), w = ctx().canWrite;
   return `<div class="card gc-dues" style="margin-top:14px;border-color:var(--warn);border-width:2px"><div class="row" style="justify-content:space-between"><b>📌 Unpaid bills · ${rows.length} · ${inr(tot)} to collect</b><a href="#gbills" class="small" data-dueall>All bills</a></div>
-    <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
+    <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> ${dueSplit(b)} <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
       <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 // collect a pending bill: cash, UPI and card in any mix (e.g. ₹100 cash + ₹55 UPI)
@@ -219,7 +223,9 @@ function card(st, s, w) {
   const c = s.calc, games = c.segments.filter((x) => !x.open).length;
   const lp = s.is_lp ? `<div class="gc-lp"><div class="row" style="justify-content:space-between"><b>🏆 LP: ${s.lp_players.map(esc).join(" vs ")}</b><span>${games} game${games === 1 ? "" : "s"}</span></div>
     <div class="muted">Since last split: <b data-gl="${s.id}">—</b></div>
-    <div>${Object.entries(c.per_player).map(([p, a]) => `${esc(p)}: <b>${inr(a)}</b>`).join(" · ")}</div></div>` : "";
+    <div>${(() => { const pl = s.lp_players, common = c.items.filter((i) => !i.assigned_to).reduce((t, i) => t + i.qty * i.price, 0) / (pl.length || 1);
+      return pl.map((p) => { const g = +(c.per_player[p] || 0), sn = c.items.filter((i) => i.assigned_to === p).reduce((t, i) => t + i.qty * i.price, 0) + common;
+        return `${esc(p)}: 🎮 ${inr(g)}${sn ? ` + 🍿 ${inr(sn)}` : ""}${sn ? ` = <b>${inr(g + sn)}</b>` : ""}`; }).join(" · "); })()}</div></div>` : "";
   const ig = {}; c.items.forEach((i) => (ig[i.name] = (ig[i.name] || 0) + +i.qty));
   const items = c.items.length ? `<div class="muted small">🍿 ${Object.entries(ig).map(([n, q]) => `${q}× ${esc(n)}`).join(", ")} · ${inr(c.items_total)}</div>` : "";
   const acts = !w ? "" : s.status === "billing"
@@ -1348,14 +1354,38 @@ function bandModal(st) {
     await q(sb.from("gc_stations").update({ time_rates: out }).eq("id", st.id)); closeModal(); toast("Prices saved"); G.board = null; drawSetup(); });
 }
 
+// ---------- backups: the club's full history in one file (download any time; a copy saved + emailed every Monday) ----------
+const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function saveJSON(data, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+const backupName = (d) => `${String(d.business?.name || "club").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-backup-${new Date(Date.parse(d.exported_at) + 5.5 * 36e5).toISOString().slice(0, 10)}.json`;
+async function drawBackups(body, cf) {
+  if (!owner()) { body.innerHTML = `<div class="card empty">Only the owner can see backups.</div>`; return; }
+  const list = await rpc("gc_backup_list", { p_business: BID() }).catch(() => []);
+  const kindTxt = { weekly: "Weekly", manual: "Saved by you", before_restore: "Before a restore" };
+  body.innerHTML = `<div class="card" style="max-width:760px"><h3 style="margin-top:0">💾 Backup of everything</h3>
+      <p class="muted" style="margin-top:-4px">One file with your club's full history from the first day: bills, payments, games, LP matches, snacks and stock, bookings, memberships, customers, cash book and settings. Branditude can restore your club exactly to any backup.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" id="bk-dl">⬇ Download backup now</button><button class="btn" id="bk-mail">📧 Save &amp; email a copy now</button></div>
+      <div class="field" style="margin-top:14px;max-width:420px"><label>Email backups to</label><div class="row" style="flex-wrap:nowrap;gap:6px"><input id="bk-em" type="email" value="${esc(cf.backup_email || "")}" placeholder="Your login email" style="flex:1"><button class="btn" id="bk-ems">Save</button></div>
+        <div class="muted small">Every Monday early morning a copy is saved here and emailed. Empty = your login email.</div></div></div>
+    <h3 style="margin-top:18px">Saved backups</h3>
+    ${list.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Type</th><th class="num">Records</th><th class="num">Size</th><th>Email</th><th></th></tr></thead><tbody>${list.map((k) => `<tr><td>${fmtDT(k.created_at)}</td><td>${kindTxt[k.kind] || k.kind}</td><td class="num">${k.rows}</td><td class="num">${kb(k.bytes)}</td>
+      <td class="small">${k.email_status === "sent" ? `✓ ${esc(k.emailed_to || "")}` : esc(k.email_status || "—")}</td><td style="text-align:right"><button class="btn sm" data-bkg="${k.id}">⬇ Download</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">The first weekly backup is saved next Monday. Tap “Save &amp; email a copy now” to make one today.</p>`}`;
+  $("#bk-dl", body).onclick = () => guard($("#bk-dl", body), async () => { const d = await rpc("gc_backup", { p_business: BID() }); saveJSON(d, backupName(d)); toast(`Backup downloaded · ${d.rows} records`); });
+  $("#bk-mail", body).onclick = () => guard($("#bk-mail", body), async () => { const r = await rpc("gc_backup_save", { p_business: BID(), p_email: true });
+    toast(r.email === "sent" ? "Backup saved and emailed" : r.email === "no key" ? "Backup saved. Email isn't switched on yet: ask Branditude" : "Backup saved"); drawBackups(body, cf); });
+  $("#bk-ems", body).onclick = () => guard($("#bk-ems", body), async () => { const v = $("#bk-em", body).value.trim(); if (v && !/^\S+@\S+\.\S+$/.test(v)) throw new Error("Check the email address");
+    await q(sb.from("gc_settings").update({ backup_email: v || null }).eq("business_id", BID())); cf.backup_email = v; toast("Saved"); });
+  body.querySelectorAll("[data-bkg]").forEach((b) => (b.onclick = () => guard(b, async () => { const d = await rpc("gc_backup_get", { p_id: +b.dataset.bkg }); saveJSON(d, backupName(d)); })));
+}
 async function drawSetup() {
   const el = $("#gu-view"); if (!el) return;
   if (location.hash.includes("?wa")) G.setupTab = "wa";
-  const tabs = [["stations", "Stations"], ["rules", "Pricing rules"], ["bills", "Bill & timer settings"], ["wa", "WhatsApp bills"]];
+  const tabs = [["stations", "Stations"], ["rules", "Pricing rules"], ["bills", "Bill & timer settings"], ["wa", "WhatsApp bills"], ["backup", "💾 Backups"]];
   const cf = await rpc("gc_board", { p_business: BID() }).then((b) => b.settings).catch(() => ({}));
   el.innerHTML = `<div class="tabs" style="margin-bottom:14px">${tabs.map(([k, l]) => `<button class="chip" data-tab="${k}" aria-pressed="${G.setupTab === k}">${l}</button>`).join(" ")}</div><div id="gu-body">${spin}</div>`;
   $$("[data-tab]", el).forEach((b) => (b.onclick = () => { G.setupTab = b.dataset.tab; drawSetup(); }));
   const body = $("#gu-body");
+  if (G.setupTab === "backup") return drawBackups(body, cf);
   if (G.setupTab === "stations") {
     const rows = await q(sb.from("gc_stations").select("*").eq("business_id", BID()).order("sort").order("name"));
     body.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><p class="muted" style="margin:0">Price per hour. Tap ⏰ to set different prices by time of day (optional). Happy hours and day offers go in <b>Pricing rules</b>.</p><button class="btn primary" id="gu-new">＋ Station</button></div>

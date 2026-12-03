@@ -142,6 +142,29 @@ after.businesses = () => {
   $("#bf-q").oninput = draw; $("#bf-cat").onchange = draw; $("#bf-st").onchange = draw; draw();
 };
 const fmtShort = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—");
+// restore a club exactly to a backup (saved copy or a file the club emailed/downloaded). The club's current data is saved first, so it can be undone.
+async function drawBizBackups(m, id, name) {
+  const el = m.querySelector("#bz-bk"); if (!el) return;
+  let list; try { list = await q(sb.rpc("gc_backup_list", { p_business: id })); } catch (e) { el.textContent = "No gaming data for this business."; return; }
+  const kindTxt = { weekly: "Weekly", manual: "Saved by club", before_restore: "Before a restore (undo)" };
+  el.className = "";
+  el.innerHTML = `${list.length ? `<div class="list">${list.slice(0, 15).map((k) => `<div class="item small"><div class="grow"><b>${fmtDT(k.created_at)}</b><span class="muted">${kindTxt[k.kind] || k.kind} · ${k.rows} records</span></div>
+      <button class="btn sm" data-bkd="${k.id}">⬇</button> <button class="btn sm danger" data-bkr="${k.id}" data-when="${esc(fmtDT(k.created_at))}" data-rows="${k.rows}">Restore</button></div>`).join("")}</div>` : `<p class="muted">No saved backups yet.</p>`}
+    <div class="row" style="margin-top:8px;gap:8px;align-items:center"><label class="btn sm" style="cursor:pointer">📂 Restore from a backup file<input type="file" id="bz-bkf" accept=".json,application/json" hidden></label><button class="btn sm" id="bz-bkn">💾 Save a backup now</button></div>`;
+  const doRestore = async (label, run) => {
+    const v = prompt(`Restore ${name} to ${label}?\n\nEverything the club has now is replaced with this backup. (Its current data is saved first, so you can undo.)\n\nType RESTORE to continue.`);
+    if (v !== "RESTORE") return toast("Restore cancelled");
+    try { const r = await run(); toast(`Restored · ${r.restored} records${r.skipped_customers ? ` · ${r.skipped_customers} customers skipped (phone already used)` : ""}`); drawBizBackups(m, id, name); } catch (e) { toast(e.message, "error"); } };
+  el.querySelectorAll("[data-bkd]").forEach((b) => (b.onclick = async () => { try { const d = await q(sb.rpc("gc_backup_get", { p_id: +b.dataset.bkd }));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: "application/json" })); a.download = `${String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-backup-${String(d.exported_at).slice(0, 10)}.json`; a.click(); } catch (e) { toast(e.message, "error"); } }));
+  el.querySelectorAll("[data-bkr]").forEach((b) => (b.onclick = () => doRestore(`the backup of ${b.dataset.when} (${b.dataset.rows} records)`, () => q(sb.rpc("gc_restore_saved", { p_id: +b.dataset.bkr, p_confirm: "RESTORE" })))));
+  el.querySelector("#bz-bkn").onclick = async () => { try { await q(sb.rpc("gc_backup_save", { p_business: id, p_email: false })); toast("Backup saved"); drawBizBackups(m, id, name); } catch (e) { toast(e.message, "error"); } };
+  el.querySelector("#bz-bkf").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; let d;
+    try { d = JSON.parse(await f.text()); } catch { return toast("That file isn't a backup", "error"); }
+    if (d.format !== "branditude-gaming-backup") return toast("That file isn't a Branditude club backup", "error");
+    if (d.business?.id !== id) return toast(`That backup is for ${d.business?.name || "another club"}, not ${name}`, "error");
+    doRestore(`the file from ${fmtDT(d.exported_at)} (${d.rows} records)`, () => q(sb.rpc("gc_restore", { p_business: id, p_data: d, p_confirm: "RESTORE" }))); };
+}
 async function openBiz(id) {
   await mods();
   const b = D.biz.find((x) => x.id === id); if (!b) return;
@@ -176,8 +199,10 @@ async function openBiz(id) {
     <h3 style="margin:18px 0 8px">WhatsApp credits · balance ${nfmt(rep.wa_balance ?? 0)}</h3>
     <div class="row"><select id="bz-crk" style="max-width:160px" aria-label="Credit type"><option value="marketing">Promotional</option><option value="utility">Utility</option></select><input id="bz-cr" type="number" placeholder="+500 or -100" style="max-width:160px" aria-label="Credits to add or remove"><input id="bz-crr" placeholder="Reason" style="flex:1;min-width:160px" aria-label="Reason"><button class="btn" id="bz-crb">Adjust</button></div>
     ${ledger.length ? `<div class="list" style="margin-top:8px">${ledger.map((x) => `<div class="item small"><div class="grow">${esc(x.reason)} <span class="muted">${x.kind === "utility" ? "utility" : "promotional"} · ${fmtDT(x.created_at)}</span></div><b class="num" style="color:${x.delta > 0 ? "var(--good)" : "var(--ink-2)"}">${x.delta > 0 ? "+" : ""}${x.delta}</b></div>`).join("")}</div>` : ""}
+    <h3 style="margin:18px 0 8px">💾 Gaming backups &amp; restore</h3><div id="bz-bk" class="small muted">Loading…</div>
     <h3 style="margin:18px 0 8px">Payments</h3>
     ${pays.length ? `<div class="list">${pays.map((p) => `<div class="item small"><div class="grow"><b>${esc(p.description)}</b><span class="muted">${fmtDT(p.created_at)}${p.utr ? " · UTR " + esc(p.utr) : ""}</span></div><span class="num">${inr2(p.total)}</span>${statusPill(p.status)}</div>`).join("")}</div>` : `<div class="empty">No payments.</div>`}`, { wide: true });
+  drawBizBackups(m, id, b.name);
   m.querySelector("#bz-save").onclick = async () => {
     try { await q(sb.rpc("admin_update_business", { p_business: id, p: { status: $("#bz-status").value, package_id: $("#bz-pkg").value, billing: $("#bz-bill").value, subscription_ends: $("#bz-ends").value, category_id: $("#bz-cat").value, wa_enabled: $("#bz-wa").checked, lifetime: $("#bz-life").checked, wa_phone_number_id: $("#bz-waid").value.trim(),
       addon_modules: [...m.querySelectorAll("[data-addon]:checked")].map((x) => x.dataset.addon) } }));
@@ -554,9 +579,17 @@ VIEWS.settings = async () => {
     <div class="fields">${f("s-gh", "Headline", D.settings.gaming.headline, "Run your gaming club on autopilot.")}${f("s-gurl", "Gaming site address", D.settings.gaming.site_url, "https://gamingclubs.branditudeglobal.com")}</div>
     <div class="field" style="margin-top:14px"><label for="s-gsub">Line under the headline</label><input id="s-gsub" value="${esc(D.settings.gaming.subline || "")}"></div>
     <div class="modal-foot" style="justify-content:flex-start"><button class="btn primary">Save settings</button></div>
-  </form>`;
+  </form>
+  <div class="card" style="max-width:860px;margin-top:16px" id="em-card"><h2 style="margin-bottom:6px">📧 Email for club backups</h2>
+    <p class="small muted">Weekly backups are emailed through Resend (resend.com). Paste an API key from Resend; it's stored on the server and never shown again.</p>
+    <p><span class="pill" id="em-state">Checking…</span></p>
+    <div class="fields"><div class="field"><label for="em-key">Resend API key</label><input id="em-key" type="password" autocomplete="off" placeholder="re_..."></div>
+      <div class="field"><label for="em-from">Send from</label><input id="em-from" placeholder="Branditude Backups &lt;backups@branditudeglobal.com&gt;"></div></div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="em-save">Save email settings</button></div></div>`;
 };
 after.settings = () => {
+  sb.rpc("admin_email_status").then(({ data }) => { const el = $("#em-state"); if (!el || !data) return; el.className = "pill " + (data.key_set ? "good" : "bad"); el.textContent = data.key_set ? `Email on · from ${data.from}` : "Email not set up: backups are saved but not emailed"; if ($("#em-from")) $("#em-from").placeholder = data.from; });
+  const es = $("#em-save"); if (es) es.onclick = async () => { try { await q(sb.rpc("admin_set_email_key", { p_key: $("#em-key").value, p_from: $("#em-from").value })); $("#em-key").value = ""; toast("Email settings saved"); after.settings(); } catch (e) { toast(e.message, "error"); } };
   const host = $("#main"); if (host && !$("#pl-card")) { host.insertAdjacentHTML("beforeend", phoneLinkHTML(C.user)); bindPhoneLink(async () => { const { data } = await sb.auth.getUser(); if (data?.user) C.user = data.user; render(); }); }
   const f = $("#set-form"); if (!f) return;
   sb.functions.invoke("razorpay", { body: { action: "status" } }).then(({ data }) => { const el = $("#rzp-state"); if (!el) return;
