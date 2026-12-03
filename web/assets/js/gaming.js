@@ -102,12 +102,13 @@ const styles = `<style id="gc-css">
 // =====================================================================================
 async function loadBoard() { const [b, d] = await Promise.all([rpc("gc_board", { p_business: BID() }), loadDues().catch(() => G.dues)]); G.board = b; G.dues = d; G.at = Date.now(); }
 // ---------- unpaid bills: pinned on the live board and dashboard until they are paid ----------
-const loadDues = () => q(sb.from("gc_bills").select("id,number,created_at,customer_name,customer_phone,station_name,total,paid,due,status,game_amount,items_amount,discount,lp").eq("business_id", BID()).in("status", ["partial", "unpaid"]).gte("due", 0.01).order("created_at"));
+const loadDues = () => q(sb.from("gc_bills").select("id,number,created_at,customer_name,customer_phone,station_name,station_type,total,paid,due,status,game_amount,items_amount,discount,lp,lines").eq("business_id", BID()).in("status", ["partial", "unpaid"]).gte("due", 0.01).order("created_at"));
 const ago = (t) => { const h = (Date.now() - Date.parse(t)) / 36e5; return h < 1 ? "just now" : h < 24 ? `${Math.floor(h)} hr ago` : `${Math.floor(h / 24)} day${h < 48 ? "" : "s"} ago`; };
 // what a pending bill is for: game time and snacks shown separately (LP: per player)
-const dueSplit = (b) => { const g = +b.game_amount, it = +b.items_amount;
+const dueSplit = (b) => { const g = +b.game_amount > 0 ? +b.total - +b.items_amount : 0, it = +b.total - g;
+  const gl = (b.lines || []).some((l) => l.kind === "game" && /frame/i.test(l.desc || "")) ? "🎱 Frame" : /snooker|pool/i.test(b.station_type || "") ? "🎱 Table" : "🎮 Game";
   if (b.lp?.players?.length) return `<div class="small" style="margin-top:2px">${b.lp.players.map((p) => `${esc(p.player)}: 🎮 ${inr(p.game)}${+p.items ? ` + 🍿 ${inr(p.items)}` : ""} = <b>${inr(p.payable)}</b>`).join(" · ")}</div>`;
-  return g || it ? `<span class="small">${g ? `🎮 ${inr(g)}` : ""}${g && it ? " + " : ""}${it ? `🍿 ${inr(it)}` : ""}</span>` : ""; };
+  return g || it ? `<div class="small" style="margin-top:2px">${g ? `${gl} <b>${inr(g)}</b>` : ""}${g && it ? " · " : ""}${it ? `🍿 Snacks <b>${inr(it)}</b>` : ""}</div>` : ""; };
 function duesHtml(rows) {
   if (!rows?.length) return "";
   const tot = rows.reduce((t, b) => t + +b.due, 0), w = ctx().canWrite;
