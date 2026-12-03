@@ -111,6 +111,34 @@ function duesHtml(rows) {
     <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
       <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
+// collect a pending bill: cash, UPI and card in any mix (e.g. ₹100 cash + ₹55 UPI)
+function payModal(b, after) {
+  const due = +b.due;
+  const m = openModal(`<div class="modal-head"><h2>Collect · ${esc(b.number)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p style="margin-top:-4px">Pending <b style="color:var(--bad)">${inr2(due)}</b>${b.station_name ? ` · ${esc(b.station_name)}` : ""} · ${esc(b.customer_name || "Walk-in")}</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0 12px"><button class="btn sm" data-all="cash">All cash</button><button class="btn sm" data-all="upi">All UPI</button><button class="btn sm" data-all="split">Cash + UPI</button></div>
+    <div class="fields"><div class="field"><label>💵 Cash (₹)</label><input id="py-cash" type="number" inputmode="decimal" min="0" step="1" value="${due}"></div>
+      <div class="field"><label>📱 UPI / online (₹)</label><input id="py-upi" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></div>
+      <div class="field"><label>💳 Card (₹)</label><input id="py-card" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></div></div>
+    <p id="py-sum" style="margin:10px 0 0"></p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="py-go">✓ Save payment</button></div>`);
+  const v = (id) => Math.max(0, +$(id, m).value || 0), tot = () => v("#py-cash") + v("#py-upi") + v("#py-card");
+  let upiTouched = false;
+  const draw = () => { const t = tot(), left = Math.round((due - t) * 100) / 100;
+    $("#py-sum", m).innerHTML = `Received <b>${inr2(t)}</b> · ${left > 0 ? `<span style="color:var(--bad)">still pending ${inr2(left)}</span>` : left < 0 ? `<span style="color:var(--bad)">${inr2(-left)} more than pending</span>` : '<span style="color:var(--good)">✓ fully paid</span>'}`; };
+  $("#py-cash", m).addEventListener("input", () => { if (!upiTouched) $("#py-upi", m).value = Math.max(0, Math.round((due - v("#py-cash") - v("#py-card")) * 100) / 100) || ""; draw(); });
+  $("#py-upi", m).addEventListener("input", () => { upiTouched = true; draw(); }); $("#py-card", m).addEventListener("input", draw);
+  m.querySelectorAll("[data-all]").forEach((x) => (x.onclick = () => { const k = x.dataset.all; upiTouched = false; $("#py-card", m).value = "";
+    if (k === "cash") { $("#py-cash", m).value = due; $("#py-upi", m).value = ""; } else if (k === "upi") { $("#py-cash", m).value = ""; $("#py-upi", m).value = due; upiTouched = true; }
+    else { $("#py-cash", m).value = ""; $("#py-upi", m).value = ""; $("#py-cash", m).focus(); } draw(); }));
+  draw();
+  $("#py-go", m).onclick = () => guard($("#py-go", m), async () => {
+    const parts = [["cash", v("#py-cash")], ["upi", v("#py-upi")], ["card", v("#py-card")]].filter(([, a]) => a > 0), t = tot();
+    if (!parts.length) throw new Error("Enter the amount received");
+    if (t > due + 0.001) throw new Error(`That's ${inr2(t - due)} more than pending`);
+    for (const [mode, a] of parts) await rpc("gc_bill_pay", { p_bill: b.id, p_mode: mode, p_amount: a });
+    closeModal(); toast(t >= due - 0.001 ? `${b.number} paid ✓ (${parts.map(([k, a]) => `${k === "upi" ? "UPI" : k} ${inr(a)}`).join(" + ")})` : "Payment saved"); after && after(); });
+}
 // redraw the pinned list wherever it is on screen (live board, dashboard)
 async function refreshDues() { G.dues = await loadDues().catch(() => G.dues); ["#gb-due", "#gd-due"].forEach((id) => { const el = $(id); if (el) el.innerHTML = duesHtml(G.dues); }); }
 function wireDues(el) {
@@ -120,8 +148,7 @@ function wireDues(el) {
     const b = (G.dues || []).find((x) => x.id === (pay || op || wa).dataset[pay ? "duepay" : op ? "dueopen" : "duewa"]); if (!b) return;
     if (op) return guard(op, async () => billModal((await q(sb.from("gc_bills").select("*").eq("id", b.id)))[0]));
     if (wa) return guard(wa, async () => sendWA("due", b.id, b.customer_phone, await dueText(b)));
-    formModal({ title: `Mark paid · ${b.number}`, submitLabel: "Save payment", fields: [{ key: "amount", label: `Amount received (pending ${inr2(b.due)})`, type: "number", required: true, step: "0.01" }, { key: "mode", label: "Paid by", type: "select", options: [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]] }],
-      values: { amount: b.due, mode: "cash" }, onSave: async (v) => { await rpc("gc_bill_pay", { p_bill: b.id, p_mode: v.mode, p_amount: v.amount }); toast(+v.amount >= +b.due ? `${b.number} paid ✓` : "Payment saved"); await refreshDues(); } });
+    payModal(b, refreshDues);
   });
 }
 const liveOf = (s) => { const d = s.status === "running" ? Date.now() - G.at : 0, active = s.calc.active_ms + d;
@@ -333,7 +360,8 @@ async function startFlow(st, booking, skipCheck) {
     if (early > 5) { const ok = await confirmBox(`Start ${booking.customer_name}'s booking early?`, `The booking is for ${bkWhen(booking)}, ${mins(early)} from now. The timer starts now and the booked ${mins(booking.minutes)} count from now.`, "Yes, start now");
       if (!ok) return; booking = { ...booking, _early: early }; } }
   const nowT = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(11, 16);
-  const games = (st.games || []).filter((g) => (!g.from || nowT >= g.from) && (!g.until || nowT < g.until)), duo = +st.included_players === 1 && +st.extra_player_rate > 0;
+  const dow = new Date(Date.now() + 5.5 * 36e5).getUTCDay() || 7;   // 1 = Monday … 7 = Sunday (India time)
+  const games = (st.games || []).filter((g) => (!g.from || nowT >= g.from) && (!g.until || nowT < g.until) && (!g.days || g.days.includes(dow))), duo = +st.included_players === 1 && +st.extra_player_rate > 0;
   const m = duo ? openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <h3 style="margin-top:4px">What are they playing?</h3>
     <div class="gc-choice">${duo ? `<button data-pre='{"players":1}'>🎮 Solo<small>${inr(st.rate)}/hr</small></button><button data-pre='{"players":2}'>👥 Duo<small>${inr(+st.rate + +st.extra_player_rate)}/hr</small></button>` : `<button data-pre='{}'>🎮 Normal<small>${inr(st.rate)}/hr</small></button>`}
@@ -892,8 +920,7 @@ async function billModal(b) {
   const on = (id, fn) => { const x = $(id, m); if (x) x.onclick = () => guard(x, fn); };
   on("#g-wb", async () => sendWA("bill", b.id, b.customer_phone, await billText(b)));
   on("#g-wd", async () => sendWA("due", b.id, b.customer_phone, await dueText(b)));
-  on("#g-pay", async () => formModal({ title: `Collect · ${b.number}`, submitLabel: "Collect", fields: [{ key: "amount", label: "Amount", type: "number", required: true, step: "0.01" }, { key: "mode", label: "Paid by", type: "select", options: [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]] }],
-    values: { amount: b.due, mode: "cash" }, onSave: async (v) => { await rpc("gc_bill_pay", { p_bill: b.id, p_mode: v.mode, p_amount: v.amount }); toast("Payment saved"); drawBills(); refreshDues(); } }));
+  on("#g-pay", async () => payModal(b, () => { drawBills(); refreshDues(); }));
   on("#g-void", async () => formModal({ title: `Cancel ${b.number}`, submitLabel: "Cancel bill", fields: [{ key: "reason", label: "Reason", required: true, full: true }],
     onSave: async (v) => { await rpc("gc_bill_void", { p_bill: b.id, p_reason: v.reason }); toast("Bill cancelled, stock returned"); drawBills(); refreshDues(); } }));
 }
