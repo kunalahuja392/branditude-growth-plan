@@ -102,13 +102,13 @@ const styles = `<style id="gc-css">
 // =====================================================================================
 async function loadBoard() { const [b, d] = await Promise.all([rpc("gc_board", { p_business: BID() }), loadDues().catch(() => G.dues)]); G.board = b; G.dues = d; G.at = Date.now(); }
 // ---------- unpaid bills: pinned on the live board and dashboard until they are paid ----------
-const loadDues = () => q(sb.from("gc_bills").select("id,number,created_at,customer_name,customer_phone,total,paid,due,status").eq("business_id", BID()).in("status", ["partial", "unpaid"]).gte("due", 0.01).order("created_at"));
+const loadDues = () => q(sb.from("gc_bills").select("id,number,created_at,customer_name,customer_phone,station_name,total,paid,due,status").eq("business_id", BID()).in("status", ["partial", "unpaid"]).gte("due", 0.01).order("created_at"));
 const ago = (t) => { const h = (Date.now() - Date.parse(t)) / 36e5; return h < 1 ? "just now" : h < 24 ? `${Math.floor(h)} hr ago` : `${Math.floor(h / 24)} day${h < 48 ? "" : "s"} ago`; };
 function duesHtml(rows) {
   if (!rows?.length) return "";
   const tot = rows.reduce((t, b) => t + +b.due, 0), w = ctx().canWrite;
   return `<div class="card gc-dues" style="margin-top:14px;border-color:var(--warn);border-width:2px"><div class="row" style="justify-content:space-between"><b>📌 Unpaid bills · ${rows.length} · ${inr(tot)} to collect</b><a href="#gbills" class="small" data-dueall>All bills</a></div>
-    <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
+    <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
       <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 // redraw the pinned list wherever it is on screen (live board, dashboard)
@@ -332,7 +332,8 @@ async function startFlow(st, booking, skipCheck) {
   if (booking && !skipCheck) { const early = Math.round((Date.parse(booking.start_at) - Date.now()) / 60000);
     if (early > 5) { const ok = await confirmBox(`Start ${booking.customer_name}'s booking early?`, `The booking is for ${bkWhen(booking)}, ${mins(early)} from now. The timer starts now and the booked ${mins(booking.minutes)} count from now.`, "Yes, start now");
       if (!ok) return; booking = { ...booking, _early: early }; } }
-  const games = st.games || [], duo = +st.included_players === 1 && +st.extra_player_rate > 0;
+  const nowT = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(11, 16);
+  const games = (st.games || []).filter((g) => (!g.from || nowT >= g.from) && (!g.until || nowT < g.until)), duo = +st.included_players === 1 && +st.extra_player_rate > 0;
   const m = duo ? openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <h3 style="margin-top:4px">What are they playing?</h3>
     <div class="gc-choice">${duo ? `<button data-pre='{"players":1}'>🎮 Solo<small>${inr(st.rate)}/hr</small></button><button data-pre='{"players":2}'>👥 Duo<small>${inr(+st.rate + +st.extra_player_rate)}/hr</small></button>` : `<button data-pre='{}'>🎮 Normal<small>${inr(st.rate)}/hr</small></button>`}
@@ -860,14 +861,14 @@ async function drawBills() {
   if (f.status === "due") qy = qy.in("status", ["partial", "unpaid"]); else if (f.status) qy = qy.eq("status", f.status);
   const rows = await q(qy), live = rows.filter((r) => r.status !== "void");
   const pend = await q(sb.from("gc_bills").select("customer_id,customer_name,customer_phone,due").eq("business_id", BID()).gte("due", 0.01).in("status", ["partial", "unpaid"])).catch(() => []);
-  el.innerHTML = `${owner() ? `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn" data-g="past">＋ Add past entry</button></div>` : ""}<div class="grid g4">${A.kpi("Bills", live.length, "in these dates")}${canSales() ? A.kpi("Sales", inr(live.reduce((t, r) => t + +r.total, 0))) : ""}${A.kpi("Pending (all time)", inr(pend.reduce((t, r) => t + +r.due, 0)), `${new Set(pend.map((p) => p.customer_id)).size} customers`)}
+  el.innerHTML = `${owner() ? `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn" data-g="past">＋ Add past entry</button></div>` : ""}<div class="grid g4">${A.kpi("Bills", live.length, "in these dates")}${canSales() ? A.kpi("Sales", inr(live.reduce((t, r) => t + +r.total, 0)), rows.length > live.length ? `${rows.length - live.length} cancelled not counted (${inr(rows.filter((r) => r.status === "void").reduce((t, r) => t + +r.total, 0))})` : "") : ""}${A.kpi("Pending (all time)", inr(pend.reduce((t, r) => t + +r.due, 0)), `${new Set(pend.map((p) => p.customer_id)).size} customers`)}
       ${A.kpi("WhatsApp follow-ups", hasWA() ? (G.board?.settings?.wa_followup !== false ? "Automatic" : "Off") : "Add-on", hasWA() ? "every few days until paid" : `<a href="#gsetup?wa">Turn on</a>`)}</div>
     <div class="row" style="justify-content:space-between;margin:14px 0 10px"><div class="row"><input type="date" id="gi-f" value="${f.from}"><input type="date" id="gi-t" value="${f.to}">
       <select id="gi-s"><option value="">All</option><option value="due" ${f.status === "due" ? "selected" : ""}>Pending</option><option value="paid" ${f.status === "paid" ? "selected" : ""}>Paid</option><option value="void" ${f.status === "void" ? "selected" : ""}>Cancelled</option></select></div>
       <button class="btn" id="gi-x">Download CSV</button></div>
     ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Bill</th><th>When</th><th>Customer</th><th>Station</th><th class="num">Total</th><th class="num">Pending</th><th></th></tr></thead><tbody>
-    ${rows.map((b) => `<tr data-bill="${b.id}" style="cursor:pointer"><td><b>${esc(b.number)}</b>${b.lp ? ' <span class="pill acc">LP</span>' : ""}</td><td>${fmtDT(b.created_at)}</td><td>${esc(b.customer_name || "Walk-in")}<div class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</div></td>
-      <td>${esc(b.station_name || "Counter")}</td><td class="num"><b>${inr(b.total)}</b></td><td class="num" style="${b.due > 0 ? "color:var(--bad);font-weight:700" : ""}">${b.due > 0 ? inr(b.due) : "—"}</td>
+    ${rows.map((b) => `<tr data-bill="${b.id}" style="cursor:pointer${b.status === "void" ? ";opacity:.55" : ""}"><td><b>${esc(b.number)}</b>${b.lp ? ' <span class="pill acc">LP</span>' : ""}</td><td>${fmtDT(b.created_at)}</td><td>${esc(b.customer_name || "Walk-in")}<div class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</div></td>
+      <td>${esc(b.station_name || "Counter")}</td><td class="num">${b.status === "void" ? `<s>${inr(b.total)}</s><div class="muted small">not in sales</div>` : `<b>${inr(b.total)}</b>`}</td><td class="num" style="${b.due > 0 ? "color:var(--bad);font-weight:700" : ""}">${b.due > 0 ? inr(b.due) : "—"}</td>
       <td><span class="pill ${{ paid: "good", partial: "warn", unpaid: "warn", void: "bad" }[b.status]}">${b.status === "void" ? "cancelled" : b.status}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="card empty">No bills in these dates.</div>`}`;
   ["#gi-f", "#gi-t", "#gi-s"].forEach((x) => ($(x).onchange = drawBills));
   $("#gi-x").onclick = () => { const head = "Bill,Date,Customer,Phone,Station,Total,Paid,Pending,Status\n";
@@ -1326,7 +1327,7 @@ async function drawSetup() {
         { key: "sort", label: "Order on the board", type: "number" }, { key: "active", label: "Show on the board", type: "checkbox" }],
       values: { type: "PS5", rate: 100, included_players: 1, extra_player_rate: 0, sort: rows.length + 1, active: true, ...s, games_txt: (s.games || []).map((g) => `${g.name} = ${+g.rate}`).join(", ") },
       onSave: async (v) => { const games = []; for (const part of String(v.games_txt || "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)) {
-          const mm = part.match(/^(.+?)\s*[=:-]\s*₹?\s*(\d+(?:\.\d+)?)$/); if (!mm) throw new Error(`Write each game as name = price, e.g. GTA 6 = 160 (check "${part}")`); games.push({ name: mm[1].trim(), rate: +mm[2] }); }
+          const mm = part.match(/^(.+?)\s*[=:-]\s*₹?\s*(\d+(?:\.\d+)?)$/); if (!mm) throw new Error(`Write each game as name = price, e.g. GTA 6 = 160 (check "${part}")`); const old = (s.games || []).find((g) => g.name.toLowerCase() === mm[1].trim().toLowerCase()); games.push({ ...(old || {}), name: mm[1].trim(), rate: +mm[2] }); }
         delete v.games_txt; v.games = games; if (s.id) await q(sb.from("gc_stations").update(v).eq("id", s.id)); else await q(sb.from("gc_stations").insert({ ...v, business_id: BID() })); drawSetup(); } });
     $("#gu-new").onclick = () => ed(); body.onclick = (e) => { const b = e.target.closest("[data-e]"), tp = e.target.closest("[data-tp]"); if (b) ed(rows.find((x) => x.id === b.dataset.e)); if (tp) bandModal(rows.find((x) => x.id === tp.dataset.tp)); };
   }
