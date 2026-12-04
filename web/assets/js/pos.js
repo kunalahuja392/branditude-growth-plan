@@ -5,6 +5,7 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 // Note: modals don't stack here, so confirmations inside the order screen are "tap again" buttons.
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
+import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected } from "./btprint.js";
 
 let A;
 const P = { d: null, tab: "tables", cat: "", search: "", cart: [], open: null, timer: null };
@@ -41,7 +42,7 @@ function draw() {
   const due = [...live, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0), running = [...g.values()].reduce((t, x) => t + x.total, 0);
   const tabs = [["tables", "Tables"], ["bills", `Bills today (${live.length})`]];
   el.innerHTML = A.head("POS & billing", "Tap a table, add items, send the KOT to the kitchen, then make the bill. Takeaway and delivery too.",
-    `<button class="btn" data-p="new" data-kind="takeaway" ${can() ? "" : "disabled"}>${ico("plus")} Takeaway</button><button class="btn" data-p="new" data-kind="delivery" ${can() ? "" : "disabled"}>${ico("plus")} Delivery</button><button class="btn ghost" data-p="settings">${ico("cog")} Bill settings</button>`)
+    `<button class="btn" data-p="new" data-kind="takeaway" ${can() ? "" : "disabled"}>${ico("plus")} Takeaway</button><button class="btn" data-p="new" data-kind="delivery" ${can() ? "" : "disabled"}>${ico("plus")} Delivery</button><button class="btn ghost" data-p="printer">🖨️ Printer${printerCfg().mode === "browser" ? "" : printerCfg().mode === "rawbt" ? " · RawBT" : bleConnected() ? " · connected" : " · connect"}</button><button class="btn ghost" data-p="settings">${ico("cog")} Bill settings</button>`)
     + `<div class="grid g4" style="margin-bottom:16px">${A.kpi("Sales today", inr(sales), `${live.length} bills`)}${A.kpi("Cash · UPI · Card", `${inr(byMode.cash)} · ${inr(byMode.upi)} · ${inr(byMode.card)}`, "")}${A.kpi("Running tables", inr(running), `${g.size} open`)}${A.kpi("To collect", inr(due), "unpaid bills")}</div>
     <div class="tabs" role="tablist" style="margin-bottom:16px;max-width:420px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${P.tab === k}" data-p="tab" data-id="${k}">${l}</button>`).join("")}</div>`
     + (P.tab === "bills" ? billsTab(live) : tablesTab(g));
@@ -105,9 +106,12 @@ function openOrder(key, fresh) {
 async function refreshOpen(x) { await load(); const g = groups().get(x.table_id ? "t:" + x.table_id : "r:" + x.ref); x.orders = g ? g.orders : []; x.total = g ? g.total : 0; if (g) x.label = g.label; draw(); }
 const reload = async () => { await load(); draw(); };
 
+const tryPrint = (lines, html) => printReceipt(lines, html).catch((err) => { toast(`Printer: ${err.message}. Opening the normal print window.`, "error"); html(); });
 function printKot(r, cart, x) {
-  printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:15px"><b style="font-size:20px">KOT ${r.order_no}</b><br><b style="font-size:18px">${esc(r.label)}</b>${x.kind !== "dine_in" ? ` · ${x.kind}` : ""}<br>${new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}<hr>
-    ${cart.map((c) => `<div><b>${c.qty} × ${esc(c.name)}</b>${c.note ? `<br>&nbsp;&nbsp;→ ${esc(c.note)}` : ""}</div>`).join("")}<hr></div>`, `KOT ${r.order_no}`);
+  const when = new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
+  return tryPrint([{ text: `KOT ${r.order_no}`, big: true, bold: true }, { text: `${r.label}${x.kind !== "dine_in" ? " - " + x.kind : ""}`, bold: true, big: true }, { text: when }, { rule: true },
+    ...cart.flatMap((c) => [{ text: `${c.qty} x ${c.name}`, bold: true, big: true }, ...(c.note ? [{ text: `  -> ${c.note}` }] : [])]), { rule: true }], () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:15px"><b style="font-size:20px">KOT ${r.order_no}</b><br><b style="font-size:18px">${esc(r.label)}</b>${x.kind !== "dine_in" ? ` · ${x.kind}` : ""}<br>${new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}<hr>
+    ${cart.map((c) => `<div><b>${c.qty} × ${esc(c.name)}</b>${c.note ? `<br>&nbsp;&nbsp;→ ${esc(c.note)}` : ""}</div>`).join("")}<hr></div>`, `KOT ${r.order_no}`));
 }
 
 // ---------- bill ----------
@@ -145,12 +149,41 @@ function billModal(x) {
 }
 function printBill(b) {
   const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
-  printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b>${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
+  const R = (n) => "Rs." + (+n).toFixed(2), when = new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const lines = [{ text: biz.name, big: true, bold: true, center: true }, ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true },
+    { left: `Bill ${b.bill_no}`, right: b.table_label }, { text: when }, ...(b.customer_name ? [{ text: b.customer_name }] : []), { rule: true },
+    ...(b.items || []).map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.amount) })), { rule: true }, { left: "Subtotal", right: R(b.subtotal) },
+    ...(+b.discount ? [{ left: "Discount", right: "-" + R(b.discount) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
+    ...(+b.tax ? [{ left: `CGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
+    { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
+    { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
+  return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b>${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
     ${row("Subtotal", inr2(b.subtotal))}${+b.discount ? row("Discount", "−" + inr2(b.discount)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${row(`CGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
     ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}<hr>
-    <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`);
+    <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`));
+}
+function printerForm() {
+  const c = printerCfg();
+  const m = openModal(`<div class="modal-head"><h2>🖨️ Printer for KOTs and bills</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="small muted" style="margin-top:0">Saved on this phone / computer only. Each device can use its own printer.</p>
+    <div class="list">${[["browser", "Normal print window", "Any printer this device can already print to (Wi-Fi, USB, or Android's print service)."],
+      ["bluetooth", "Bluetooth printer (direct)", bleSupported() ? "For Bluetooth Low Energy thermal printers. Chrome on Android, Windows or Mac. Connect once each time you open the POS." : "This browser can't use Bluetooth. Use Chrome on Android or a computer."],
+      ["rawbt", "Bluetooth printer via RawBT app (Android)", "Works with almost every Bluetooth thermal printer, including older ones. Install the free RawBT app, pair the printer in RawBT once, then print from here."]]
+      .map(([k, t, d]) => `<label class="item" style="cursor:pointer;align-items:flex-start"><input type="radio" name="pr-mode" value="${k}" ${c.mode === k ? "checked" : ""} ${k === "bluetooth" && !bleSupported() ? "disabled" : ""} style="margin-top:4px;width:auto;flex:none;min-height:0"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
+    <div class="field" style="margin-top:12px"><label for="pr-w">Paper width</label><select id="pr-w"><option value="32" ${+c.width === 32 ? "selected" : ""}>58 mm (2 inch)</option><option value="48" ${+c.width === 48 ? "selected" : ""}>80 mm (3 inch)</option></select></div>
+    <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
+    <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
+  const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "browser";
+  const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; };
+  const save = () => savePrinterCfg({ ...printerCfg(), mode: mode(), width: +$("#pr-w", m).value });
+  sync(); m.querySelectorAll('[name="pr-mode"]').forEach((r) => (r.onchange = () => { save(); sync(); }));
+  $("#pr-w", m).onchange = save;
+  $("#pr-con", m).onclick = async () => { try { save(); const n = await connectBle(); $("#pr-st", m).textContent = `✓ Connected to ${n}`; toast("Printer connected"); } catch (err) { if (err.name !== "NotFoundError") toast(err.message, "error"); } };
+  $("#pr-test", m).onclick = () => { save(); tryPrint([{ text: ctx().D.biz.name, big: true, bold: true, center: true }, { text: "Printer test", center: true }, { rule: true }, { left: "1 x Test item", right: "Rs.99.00" }, { left: "TOTAL", right: "Rs.99", bold: true }, { rule: true }, { text: "If you can read this, the printer works.", center: true }],
+    () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm"><b>${esc(ctx().D.biz.name)}</b><br>Printer test<hr>If you can read this, the printer works.</div>`, "Printer test")); };
+  $("#pr-save", m).onclick = () => { save(); closeModal(); toast("Printer saved"); draw(); };
 }
 function settingsForm() {
   const s = P.d.settings;
@@ -171,6 +204,7 @@ document.addEventListener("click", async (e) => {
     if (a === "open") return openOrder(id);
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
+    if (a === "printer") return printerForm();
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
     if (a === "reprint") return printBill(b);
     if (a === "collect") return formModal({ title: `Collect · Bill ${b.bill_no}`, submitLabel: "Save payment", values: { amount: +b.due, mode: "cash" },

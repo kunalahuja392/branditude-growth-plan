@@ -1,0 +1,62 @@
+// Receipt printers for KOTs and bills. Three ways, chosen per device (saved in this browser):
+//   "browser"   – normal print window (any printer the phone/PC can print to)          [default]
+//   "bluetooth" – Bluetooth Low Energy thermal printer, straight from Chrome (Android / Windows / Mac Chrome; not iPhone)
+//   "rawbt"     – any Bluetooth thermal printer through the free RawBT app on Android (works with older "classic" Bluetooth printers)
+// KOTs and bills are sent as plain ESC/POS text, 32 characters wide (58 mm) or 48 (80 mm).
+
+const KEY = "bgp_printer";
+const SERVICES = [0x18f0, 0xff00, 0xffe0, 0xae30, "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "49535343-fe7d-4ae5-8fa9-9fafd205e455", "000018f0-0000-1000-8000-00805f9b34fb"];
+let dev = null, ch = null;
+
+export const printerCfg = () => { try { return { mode: "browser", width: 32, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { mode: "browser", width: 32 }; } };
+export const savePrinterCfg = (c) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch {} };
+export const bleSupported = () => !!navigator.bluetooth;
+export const printerName = () => dev?.name || printerCfg().name || "";
+export const bleConnected = () => !!(ch && dev?.gatt?.connected);
+
+// ---------- ESC/POS text ----------
+const ESC = 0x1b, GS = 0x1d;
+const plain = (s) => String(s ?? "").replace(/₹/g, "Rs.").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/×/g, "x").replace(/→/g, "->").normalize("NFKD").replace(/[^\x0a\x20-\x7e]/g, "");
+const wrap = (s, w) => { const out = []; let line = ""; for (const word of plain(s).split(" ")) { if ((line + " " + word).trim().length > w) { if (line) out.push(line); line = word.slice(0, w); } else line = (line + " " + word).trim(); } if (line) out.push(line); return out.length ? out : [""]; };
+// lines: [{text, bold?, big?, center?} | {left, right, bold?} | {rule:true}]
+export function escpos(lines, width = 32) {
+  const bytes = [ESC, 0x40]; const push = (s) => { for (const c of plain(s)) bytes.push(c.charCodeAt(0)); };
+  for (const l of lines) {
+    if (l.rule) { push("-".repeat(width)); bytes.push(0x0a); continue; }
+    bytes.push(ESC, 0x61, l.center ? 1 : 0, ESC, 0x45, l.bold ? 1 : 0, GS, 0x21, l.big ? 0x11 : 0x00);
+    const w = l.big ? Math.floor(width / 2) : width;
+    if (l.left != null) { const r = plain(l.right ?? ""), left = wrap(l.left, w - r.length - 1); left.forEach((t, i) => { push(i === left.length - 1 ? t.padEnd(w - r.length) + r : t); bytes.push(0x0a); }); }
+    else for (const t of wrap(l.text, w)) { push(t); bytes.push(0x0a); }
+  }
+  bytes.push(ESC, 0x45, 0, GS, 0x21, 0, ESC, 0x61, 0, 0x0a, 0x0a, 0x0a, GS, 0x56, 0x42, 0x00); // feed + cut (printers without a cutter ignore it)
+  return new Uint8Array(bytes);
+}
+
+// ---------- Bluetooth Low Energy ----------
+async function findWritable(server) {
+  for (const svc of await server.getPrimaryServices()) for (const c of await svc.getCharacteristics()) if (c.properties.writeWithoutResponse || c.properties.write) return c;
+  throw new Error("This printer doesn't accept print jobs over Bluetooth Low Energy. Use the RawBT app instead.");
+}
+export async function connectBle() {
+  if (!bleSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android or a computer, or the RawBT app.");
+  dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+  dev.addEventListener("gattserverdisconnected", () => { ch = null; });
+  ch = await findWritable(await dev.gatt.connect());
+  savePrinterCfg({ ...printerCfg(), mode: "bluetooth", name: dev.name || "Bluetooth printer" });
+  return dev.name || "Bluetooth printer";
+}
+async function sendBle(data) {
+  if (!dev) throw new Error("Connect the printer first (Printer → Connect). After reloading the page, connect again.");
+  if (!ch || !dev.gatt.connected) ch = await findWritable(await dev.gatt.connect());
+  for (let i = 0; i < data.length; i += 180) { const part = data.slice(i, i + 180); if (ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(part); else await ch.writeValue(part); await new Promise((r) => setTimeout(r, 25)); }
+}
+// ---------- RawBT (Android app) ----------
+function sendRawBT(data) { let s = ""; data.forEach((b) => (s += String.fromCharCode(b))); location.href = "rawbt:base64," + btoa(s); }
+
+// Print lines on the chosen printer. fallbackHtml() is used for the normal print window.
+export async function printReceipt(lines, fallbackHtml) {
+  const c = printerCfg();
+  if (c.mode === "bluetooth") return sendBle(escpos(lines, c.width));
+  if (c.mode === "rawbt") return sendRawBT(escpos(lines, c.width));
+  return fallbackHtml();
+}
