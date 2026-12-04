@@ -165,7 +165,7 @@ def head(title, desc, theme="#ffffff", path="/", crumbs=None, extra=None):
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Branditude">
 <script src="/assets/js/pwa.js" defer></script>
 {FONTS}
-<link rel="stylesheet" href="/assets/css/store.css?v=8">
+<link rel="stylesheet" href="/assets/css/store.css?v=9">
 </head>'''
 
 def header(cur=""):
@@ -185,7 +185,8 @@ def footer():
     return f'''<footer><div class="wrap">
   <div><img class="flogo" src="/assets/img/branditude-logo-light.png" alt="Branditude, correct attitude for your brand" width="150" height="101"><p>Simple growth tools for cafés, salons, clinics, gyms and shops across India.</p><p data-year style="margin-top:14px"></p></div>
   <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
-  <div><b>Company</b><a href="/#plans">Plans & prices</a><a href="/#faq">FAQ</a><a href="/#contact">Contact</a><a href="/privacy">Privacy policy</a></div>
+  <div><b>Who it's for</b><a href="/for/restaurants">Restaurants</a><a href="/for/cafes">Cafés</a><a href="/for/salons">Salons & spas</a><a href="/for/clinics">Clinics & dentists</a><a href="/for/gyms">Gyms</a><a href="/for/retail-shops">Retail shops</a><a href="/nagpur">Nagpur</a></div>
+  <div><b>Company</b><a href="/#plans">Plans & prices</a><a href="/#faq">FAQ</a><a href="/#contact">Contact</a><a href="/guides/">Guides</a><a href="/privacy">Privacy policy</a></div>
   <div><b>Already a client?</b><a href="/login" data-signin>Login to dashboard</a><a href="#" data-install>Install the app</a><a href="/download/BranditudeGrowth-Windows.zip">Windows app</a></div>
 </div></footer>
 <a class="wa-float" id="wa-float" data-wa="Hi Branditude! I'd like to know more and book a free demo." href="https://wa.me/918855837148?text=Hi%20Branditude!%20I%27d%20like%20to%20know%20more%20and%20book%20a%20free%20demo." target="_blank" rel="noopener" aria-label="Chat with Branditude on WhatsApp"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.7 6.6 1.7 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.9-1.7l-.4-.3-3.8 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 10 9.9 5.2 16 5.2S27 10 27 15.9 22.1 26.4 16 26.4zm6-7.8c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.2l-1 1.3c-.2.2-.4.3-.7.1-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.5c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.2 3.4 1.4 3.6c.2.2 2.4 3.7 5.9 5.1 2.9 1.1 3.5.9 4.1.8.6-.1 2-.8 2.3-1.6.3-.8.3-1.5.2-1.6-.1-.2-.3-.3-.6-.4z"/></svg><span>WhatsApp us</span></a>
@@ -259,6 +260,10 @@ def home():
   <div class="plans" data-plans="gaming"></div>
   <div class="row-cta"><a class="btn line" style="background:transparent;color:#fff;box-shadow:inset 0 0 0 1.5px #4a5577" href="/gaming">See everything for gaming clubs</a></div>
 </div></section>
+
+<section style="padding-bottom:0"><div class="wrap"><div class="sec-head"><h2>Built for your kind of business</h2></div>
+  <div class="ind-links"><a class="ind-link" href="/for/restaurants">Restaurants</a><a class="ind-link" href="/for/cafes">Cafés</a><a class="ind-link" href="/for/salons">Salons & spas</a><a class="ind-link" href="/for/clinics">Clinics & dentists</a><a class="ind-link" href="/for/gyms">Gyms</a><a class="ind-link" href="/for/retail-shops">Retail shops</a></div>
+  <p style="margin-top:16px">New to reviews? Read <a href="/guides/how-to-get-more-google-reviews">how to get more Google reviews</a>.</p></div></section>
 
 <section id="faq"><div class="wrap">
   <div class="sec-head"><h2>Questions owners ask us</h2></div>
@@ -487,11 +492,140 @@ def demo():
 {footer()}'''
     return head("Book a Free Demo | Branditude", "Book a free 15-minute demo of Branditude's review, loyalty, staff attendance, QR menu, restaurant app or gaming club software.", path="/demo", crumbs=[("Book a demo","/demo")]) + "\n" + body
 
+
+# ---------- Industry, city and guide pages (SEO landing pages) ----------
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from landing_content import INDUSTRIES, CITY, GUIDES
+PRICE_N = {"rev":299,"loy":199,"stf":299,"qr":249}
+
+def tool_cards(items):
+    return "".join(f'<a class="pick {P[k]["cls"]}" href="/{P[k]["file"][:-5]}"><span class="dot">{ICON[k]}</span><b>{P[k]["name"]}</b><span>{html.escape(why)}</span><i>From <span data-price="{P[k]["slug"]}">{PRICE[P[k]["slug"]]}</span>/month</i></a>' for k, why in items)
+
+def ind_links(skip=None):
+    return "".join(f'<a class="ind-link" href="/for/{s}">{html.escape(d["name"])}</a>' for s, d in INDUSTRIES.items() if s != skip)
+
+def hero(colors, crumbs, h1, lede, cta=True):
+    soft, c, cd = colors
+    cr = " / ".join([f'<a href="{u}">{html.escape(n)}</a>' for n, u in crumbs[:-1]] + [html.escape(crumbs[-1][0])])
+    btns = '<div class="cta" style="margin-top:26px"><a class="btn primary" href="/demo">Book a free demo</a><a class="btn line" href="/#plans">See prices</a></div>' if cta else ""
+    return f'''<section class="phero" style="--soft:{soft};--c:{c};--cd:{cd}"><div class="wrap" style="grid-template-columns:1fr">
+  <div class="txt" style="padding-bottom:56px"><p class="crumbs">{cr}</p>
+  <h1 style="font-size:clamp(34px,4.8vw,56px);max-width:22ch">{html.escape(h1)}</h1>
+  <p class="lede" style="margin-top:18px;max-width:60ch">{html.escape(lede)}</p>{btns}</div>
+</div></section>'''
+
+def page_end(wa):
+    return f'''{CONTACT}
+</main>
+<div class="mbar" id="mbar" aria-hidden="true"><a class="btn line" href="/demo">Free demo</a><a class="btn wa" data-wa="{html.escape(wa)}" href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp us</a></div>
+{footer()}'''
+
+def industry(slug):
+    d = INDUSTRIES[slug]; path = f"/for/{slug}"
+    pains = "".join(f'<div class="feat"><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></div>' for a, b in d["pains"])
+    body = f'''<body data-page="industry">
+{header()}
+<main id="main">
+{hero(d["color"], [("Home","/"),("Industries","/for/"),(d["name"], path)], d["h1"], d["lede"])}
+<section><div class="wrap">
+  <div class="sec-head"><h2>Problems we solve for {html.escape(d["name"].lower())}</h2></div>
+  <div class="feat-grid">{pains}</div>
+</div></section>
+<section style="padding-top:0"><div class="wrap">
+  <div class="sec-head"><h2>The tools that fit a {html.escape(d["single"])}</h2><p class="lede">Buy only what you need. Each works on its own, on any phone.</p></div>
+  <div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">{tool_cards(d["tools"])}</div>
+  <div class="bundle" style="margin-top:32px"><div><h2 style="font-size:clamp(24px,2.8vw,32px)">Which plan?</h2><p>{html.escape(d["plan"])}</p></div>
+  <div class="row-cta" style="margin:0"><a class="btn primary" href="/#plans">Compare plans</a></div></div>
+  <p style="margin-top:24px"><a href="{d["also"][0]}">{html.escape(d["also"][1])}</a></p>
+</div></section>
+<section style="padding-top:0"><div class="wrap">
+  <div class="sec-head"><h2>Setup takes 48 hours</h2></div>
+  <ol class="timeline">
+    <li><b>Today</b><span>Book a demo or sign up. Your dashboard opens straight away.</span></li>
+    <li><b>Within 48 hours</b><span>We add your logo, menu or services, staff and rewards, and send QR codes to print.</span></li>
+    <li><b>From day 2</b><span>Put the QR codes up and start. Everything runs from your phone.</span></li>
+  </ol>
+</div></section>
+<section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Questions from {html.escape(d["name"].lower())}</h2></div><div class="faq">{faq(d["faq"])}</div></div></section>
+<section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Other businesses we help</h2></div><div class="ind-links">{ind_links(slug)}</div>
+  <p style="margin-top:18px">Read: <a href="/guides/how-to-get-more-google-reviews">How to get more Google reviews</a> · <a href="/guides/google-review-qr-code">How to make a Google review QR code</a></p></div></section>
+{page_end("Hi Branditude, I run a " + d["single"] + " and want to know more.")}'''
+    offers = [offer(P[k]["name"], why, "/"+P[k]["file"][:-5], PRICE_N[k]) for k, why in d["tools"]]
+    return head(d["title"], d["desc"], path=path, crumbs=[("Industries","/for/"),(d["name"], path)], extra=offers) + "\n" + body
+
+def industries_hub():
+    cards = "".join(f'<a class="pick p-gen" href="/for/{s}"><b>{html.escape(d["name"])}</b><span>{html.escape(d["h1"])}</span><i>See tools for {html.escape(d["name"].lower())} →</i></a>' for s, d in INDUSTRIES.items())
+    body = f'''<body data-page="industry">
+{header()}
+<main id="main">
+{hero(("#eef3fb","#2f6bc4","#1f4f97"), [("Home","/"),("Industries","/for/")], "Growth tools for every kind of local business", "Pick your type of business to see the problems we solve, the tools that fit and the plan most owners choose.")}
+<section><div class="wrap"><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">{cards}</div>
+<p style="margin-top:24px">Run a gaming café? See <a href="/gaming">gaming club software</a>. Want your own delivery app? See the <a href="/restaurant-app">restaurant ordering app</a>. In Nagpur? See <a href="/nagpur">Branditude in Nagpur</a>.</p></div></section>
+{page_end("Hi Branditude, which tools fit my business?")}'''
+    return head("Tools for Restaurants, Cafés, Salons, Clinics & Gyms | Branditude", "Google reviews, loyalty cards, staff attendance and QR menus for restaurants, cafés, salons, clinics, gyms and retail shops in India.", path="/for/", crumbs=[("Industries","/for/")]) + "\n" + body
+
+def city():
+    c = CITY; path = "/" + c["slug"]
+    pts = "".join(f'<div class="feat"><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></div>' for a, b in c["points"])
+    tiles = tool_cards([(k, P[k]["tile"]) for k in ORDER])
+    inds = "".join(f'<a class="ind-link" href="/for/{s}">{html.escape(d["name"])} in {c["name"]}</a>' for s, d in INDUSTRIES.items())
+    body = f'''<body data-page="city">
+{header()}
+<main id="main">
+{hero(("#fff6e5","#d98a00","#8f5b00"), [("Home","/"),(c["name"], path)], c["h1"], c["lede"])}
+<section><div class="wrap"><div class="sec-head"><h2>Why Nagpur owners work with us</h2></div><div class="feat-grid">{pts}</div></div></section>
+<section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Our tools</h2></div><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">{tiles}</div></div></section>
+<section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>By type of business</h2></div><div class="ind-links">{inds}</div></div></section>
+<section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Questions</h2></div><div class="faq">{faq(c["faq"])}</div></div></section>
+{page_end("Hi Branditude, I have a business in Nagpur and want to know more.")}'''
+    lb = {"@type":"LocalBusiness","@id":SITE+"/nagpur#lb","name":"Branditude","url":SITE+path,"telephone":PHONE,"image":SITE+"/assets/img/branditude-logo.png","priceRange":"₹₹",
+          "address":{"@type":"PostalAddress","addressLocality":"Nagpur","addressRegion":"Maharashtra","addressCountry":"IN"},"areaServed":{"@type":"City","name":"Nagpur"},"parentOrganization":{"@id":SITE+"/#org"}}
+    return head(c["title"], c["desc"], path=path, crumbs=[(c["name"], path)], extra=[lb]) + "\n" + body
+
+def guide(slug):
+    g = GUIDES[slug]; path = f"/guides/{slug}"
+    secs = "".join(f'<h2>{html.escape(h)}</h2>' + "".join(f"<p>{html.escape(t)}</p>" for t in ps) for h, ps in g["sections"])
+    secs = secs.replace("See our guide to making a Google review QR code.", '<a href="/guides/google-review-qr-code">See our guide to making a Google review QR code.</a>').replace("our guide to making a Google review QR code.</a>", "our guide to making a Google review QR code.</a>")
+    k, cta = g["cta"]
+    other = [s for s in GUIDES if s != slug][0]
+    body = f'''<body data-page="guide">
+{header()}
+<main id="main">
+{hero(("#eef3fb","#2f6bc4","#1f4f97"), [("Home","/"),("Guides","/guides/"),(g["h1"], path)], g["h1"], g["lede"], cta=False)}
+<section><div class="wrap"><article class="prose">
+{secs}
+<div class="bundle" style="margin:40px 0"><div><h2 style="font-size:clamp(22px,2.6vw,30px);margin:0">Want this done for you?</h2><p>{html.escape(cta)}</p></div>
+<div class="row-cta" style="margin:0"><a class="btn primary" href="/{P[k]["file"][:-5]}">See {P[k]["name"]}</a><a class="btn line" href="/demo">Free demo</a></div></div>
+<h2>Questions</h2><div class="faq">{faq(g["faq"])}</div>
+<p style="margin-top:28px">Next: <a href="/guides/{other}">{html.escape(GUIDES[other]["h1"])}</a>. Tools by business: {" · ".join(f'<a href="/for/{s}">{html.escape(d["name"])}</a>' for s, d in INDUSTRIES.items())}</p>
+</article></div></section>
+{page_end("Hi Branditude, I read your guide and want more Google reviews.")}'''
+    art = {"@type":"Article","headline":g["h1"],"description":g["desc"],"inLanguage":"en-IN","mainEntityOfPage":SITE+path,
+           "author":{"@id":SITE+"/#org"},"publisher":{"@id":SITE+"/#org"},"image":SITE+"/assets/img/branditude-logo.png",
+           "datePublished":"2026-12-05","dateModified":"2026-12-05"}
+    return head(g["title"], g["desc"], path=path, crumbs=[("Guides","/guides/"),(g["h1"], path)], extra=[art]) + "\n" + body
+
+def guides_hub():
+    cards = "".join(f'<a class="pick p-gen" href="/guides/{s}"><b>{html.escape(g["h1"])}</b><span>{html.escape(g["lede"])}</span><i>Read the guide →</i></a>' for s, g in GUIDES.items())
+    body = f'''<body data-page="guide">
+{header()}
+<main id="main">
+{hero(("#eef3fb","#2f6bc4","#1f4f97"), [("Home","/"),("Guides","/guides/")], "Guides for local business owners", "Plain, practical guides on Google reviews, loyalty and running a shop in India.", cta=False)}
+<section><div class="wrap"><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">{cards}</div></div></section>
+{page_end("Hi Branditude, I want more Google reviews.")}'''
+    return head("Guides: Google Reviews & Growth for Local Business | Branditude", "Practical guides for Indian local business owners on getting more Google reviews, review QR codes and bringing customers back.", path="/guides/", crumbs=[("Guides","/guides/")]) + "\n" + body
+
 open(os.path.join(OUT, "index.html"), "w").write(home())
 for k in ORDER: open(os.path.join(OUT, P[k]["file"]), "w").write(product(k))
 open(os.path.join(OUT, "gaming.html"), "w").write(gaming())
 open(os.path.join(OUT, "restaurant-app.html"), "w").write(restaurant())
 open(os.path.join(OUT, "demo.html"), "w").write(demo())
+os.makedirs(os.path.join(OUT, "for"), exist_ok=True); os.makedirs(os.path.join(OUT, "guides"), exist_ok=True)
+open(os.path.join(OUT, "for", "index.html"), "w").write(industries_hub())
+for sl in INDUSTRIES: open(os.path.join(OUT, "for", sl + ".html"), "w").write(industry(sl))
+open(os.path.join(OUT, CITY["slug"] + ".html"), "w").write(city())
+open(os.path.join(OUT, "guides", "index.html"), "w").write(guides_hub())
+for sl in GUIDES: open(os.path.join(OUT, "guides", sl + ".html"), "w").write(guide(sl))
 import datetime
 today = datetime.date.today().isoformat()
 PAGES.append("/privacy")
