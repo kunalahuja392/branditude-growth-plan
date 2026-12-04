@@ -3,7 +3,7 @@ import { sb, q } from "./sb.js";
 import { $, esc, inr, inr2, fmtDate, toast, openModal, closeModal, confirmBox, formModal, ico, normPhone, prettyPhone, phoneOk, phoneHint, copy } from "./ui.js";
 import { computeStaffMonth, DEFAULT_SETTINGS, CODES, ist, todayIST, monthDates } from "./payroll.js";
 
-const STAFF_COLS = "id,business_id,name,phone,designation,pay_type,pay_rate,shift_start,shift_end,break_minutes,weekly_off,joined_on,active,sort,created_at";
+const STAFF_COLS = "id,business_id,name,phone,designation,pay_type,pay_rate,shift_start,shift_end,break_minutes,weekly_off,joined_on,active,sort,created_at,rules";
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PAY = { monthly: "per month", daily: "per day", hourly: "per hour" };
 const MARKS = [["", "Auto (from check-in times)"], ["present", "Present"], ["half_day", "Half day"], ["absent", "Absent"], ["leave", "Leave (uses paid leave allowance)"],
@@ -43,7 +43,8 @@ async function load(ym = S.ym) {
   const adv = await q(sb.rpc("advance_list", { p_business: BID })).catch(() => []);
   S.d = { staff, settings: st, att, hol, adj, slips, adv, pins: Object.fromEntries((pins || []).map((p) => [p.staff_id, p])), ym };
 }
-const monthCalc = (s) => { const [y, m] = ymParts(S.d.ym); return computeStaffMonth({ settings: settings(), staff: s, records: S.d.att, holidays: S.d.hol, adjustments: S.d.adj, year: y, month: m, today: todayIST() }); };
+const ownRules = (s) => Object.fromEntries(Object.entries(s.rules || {}).filter(([k, v]) => k !== "geo_exempt" && v !== null && v !== ""));
+const monthCalc = (s) => { const [y, m] = ymParts(S.d.ym); return computeStaffMonth({ settings: { ...settings(), ...ownRules(s) }, staff: s, records: S.d.att, holidays: S.d.hol, adjustments: S.d.adj, year: y, month: m, today: todayIST() }); };
 const recOf = (staffId, day) => S.d.att.find((r) => r.staff_id === staffId && r.day === day);
 
 /* =================== Staff & attendance =================== */
@@ -128,7 +129,9 @@ const RULE_GROUPS = [
     { key: "overtime_multiplier", label: "Overtime rate (× hourly pay)", type: "number", min: 0, step: "0.25", help: "1 = normal hourly rate, 1.5 = time and a half" },
     { key: "offday_work_pay", label: "Pay an extra day when someone works on a weekly off or holiday", type: "checkbox" },
   ]],
-  ["Check-in location", "Only allow check-in when the phone is near the shop. Open this page at the shop and tap 'Use my location'.", [
+  ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
+    { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
+    { key: "staff_view", label: "Staff can see their own attendance and salary after entering their PIN", type: "checkbox" },
     { key: "geo_on", label: "Staff must be at the shop to check in", type: "checkbox" },
     { key: "geo_lat", label: "Shop latitude", type: "number", step: "any" }, { key: "geo_lng", label: "Shop longitude", type: "number", step: "any" },
     { key: "geo_radius", label: "Allowed distance (metres)", type: "number", min: 30 },
@@ -190,7 +193,7 @@ function staffForm(s = {}) {
   const isNew = !s.id;
   formModal({ title: isNew ? "Add staff" : `Edit ${s.name}`, submitLabel: isNew ? "Add staff" : "Save",
     values: { pay_type: "monthly", shift_start: "10:00", shift_end: "19:00", break_minutes: 0, weekly_off: ["0"], joined_on: todayIST(), active: true, ...s,
-      phone: s.phone || "", shift_start: (s.shift_start || "10:00").slice(0, 5), shift_end: (s.shift_end || "19:00").slice(0, 5), weekly_off: (s.weekly_off ?? [0]).map(String) },
+      phone: s.phone || "", ...Object.fromEntries(Object.entries(s.rules || {}).map(([k, x]) => ["r_" + k, k === "overtime_on" ? (x ? "1" : "0") : x])), shift_start: (s.shift_start || "10:00").slice(0, 5), shift_end: (s.shift_end || "19:00").slice(0, 5), weekly_off: (s.weekly_off ?? [0]).map(String) },
     fields: [
       { key: "name", label: "Name", required: true }, { key: "phone", label: "Mobile number", type: "phone", cc: ctx().D.biz.country_code || "91", required: true, help: "They check in with this number + their PIN" },
       { key: "designation", label: "Role", placeholder: "Chef, Stylist, Helper…" }, { key: "joined_on", label: "Joined on", type: "date" },
@@ -201,13 +204,23 @@ function staffForm(s = {}) {
       { key: "weekly_off", label: "Weekly off", type: "multiselect", options: DOW.map((d, i) => [String(i), d]), full: true },
       { key: "pin", label: isNew ? "Check-in PIN (4–6 digits)" : "New PIN (leave blank to keep)", type: "password", placeholder: "e.g. 2468" },
       ...(isNew ? [] : [{ key: "active", label: "Still working here", type: "checkbox" }]),
+      // this person's own rules; blank = the shop's rule
+      { key: "r_geo_exempt", label: "Can check in from anywhere (field / delivery staff): skips the location check", type: "checkbox", full: true },
+      { key: "r_grace_minutes", label: `Own grace minutes (blank = shop: ${settings().grace_minutes})`, type: "number", min: 0, max: 240 },
+      { key: "r_late_allowed", label: `Own late marks allowed / month (blank = shop: ${settings().late_allowed})`, type: "number", min: 0, max: 31 },
+      { key: "r_half_day_below_hours", label: `Own half day if less than … hours (blank = shop: ${settings().half_day_below_hours})`, type: "number", min: 0, max: 24, step: "0.5" },
+      { key: "r_paid_leaves", label: `Own paid leaves / month (blank = shop: ${settings().paid_leaves})`, type: "number", min: 0, max: 31, step: "0.5" },
+      { key: "r_overtime_on", label: "Overtime pay", type: "select", options: [["", `Shop rule (${settings().overtime_on ? "on" : "off"})`], ["1", "Yes, pay overtime"], ["0", "No overtime"]] },
     ],
     onSave: async (v) => {
       const phone = v.phone; if (!phoneOk(phone)) throw new Error(phoneHint(phone));
       if (v.pin && !/^\d{4,6}$/.test(v.pin)) throw new Error("PIN must be 4 to 6 digits");
       if (isNew && !v.pin) throw new Error("Set a PIN so they can check in");
       const row = { name: v.name, phone, designation: v.designation, pay_type: v.pay_type, pay_rate: v.pay_rate || 0, shift_start: v.shift_start, shift_end: v.shift_end,
-        break_minutes: v.break_minutes || 0, weekly_off: v.weekly_off.map(Number), joined_on: v.joined_on || todayIST(), ...(isNew ? {} : { active: v.active }) };
+        break_minutes: v.break_minutes || 0, weekly_off: v.weekly_off.map(Number), joined_on: v.joined_on || todayIST(), ...(isNew ? {} : { active: v.active }),
+        rules: Object.fromEntries([["geo_exempt", v.r_geo_exempt || null], ...["grace_minutes", "late_allowed", "half_day_below_hours", "paid_leaves"].map((k) => [k, v["r_" + k] === "" || v["r_" + k] == null ? null : +v["r_" + k]]),
+          ["overtime_on", v.r_overtime_on === "" || v.r_overtime_on == null ? null : v.r_overtime_on === "1"]].filter(([, x]) => x !== null && x !== false || (x === false))) };
+      if (row.rules.geo_exempt === false) delete row.rules.geo_exempt;
       let id = s.id;
       try {
         if (isNew) id = (await q(sb.from("staff").insert({ ...row, business_id: ctx().BID }).select("id").single())).id;
@@ -242,7 +255,32 @@ function dayForm(s, day) {
   };
   const c = m.querySelector("#d-clear"); if (c) c.onclick = async () => { await q(sb.from("attendance").delete().eq("id", r.id)); closeModal(); toast("Cleared"); await load(); A.isRoute("salary") ? drawSalary() : drawStaff(); };
 }
+// Shop screen for the changing QR: keep it open on a tablet or laptop at the counter.
+async function liveQr() {
+  const slug = ctx().D.biz.slug, root = document.createElement("div");
+  root.className = "kiosk"; root.style.zIndex = 1000;
+  root.innerHTML = `<button class="btn sm ghost k-exit" data-x>Close</button><div class="k-inner"><p class="k-biz">${esc(ctx().D.biz.name)}</p><h1 class="k-q" style="margin:0 0 6px">Staff check-in</h1>
+    <div id="lq" style="background:#fff;padding:16px;border-radius:16px;display:inline-block"></div><p class="k-sub" id="lq-t">Loading…</p>
+    <p class="k-quiet">Scan with your phone camera, enter your mobile number and PIN, tap once. The code changes every 30 seconds, so a photo of it won't work later.</p></div>`;
+  document.body.appendChild(root);
+  let stop = false, left = 0, tick;
+  const draw = async () => { if (stop) return;
+    try { const r = await q(sb.rpc("att_qr_token", { p_business: ctx().BID })); left = r.expires_in;
+      const url = new URL(`a.html?b=${encodeURIComponent(slug)}&t=${r.token}`, location.href).href, box = root.querySelector("#lq"); box.innerHTML = "";
+      if (window.QRCode) new QRCode(box, { text: url, width: 280, height: 280, colorDark: "#16203a", colorLight: "#ffffff" }); }
+    catch (e) { root.querySelector("#lq-t").textContent = e.message; left = 10; } };
+  await draw();
+  tick = setInterval(() => { if (stop) return clearInterval(tick); left--; const t = root.querySelector("#lq-t"); if (t) t.textContent = `New code in ${Math.max(0, left)} s`; if (left <= 0) draw(); }, 1000);
+  root.querySelector("[data-x]").onclick = () => { stop = true; clearInterval(tick); root.remove(); };
+}
 function qrModal() {
+  if (settings().qr_dynamic) {
+    const m = openModal(`<div class="modal-head"><h2>Staff check-in</h2><button class="btn ghost" data-close>Close</button></div>
+      <p>The <b>changing QR</b> is on: staff must scan the code on your shop screen, which changes every 30 seconds. A printed or photographed code stops working after about 2 minutes, so nobody can check in from home.</p>
+      <p class="small muted">Keep the shop screen open on a tablet, phone or laptop at the counter. ${settings().geo_on ? "The location check is on too." : ""}</p>
+      <div class="row"><button class="btn primary" data-live>${ico("grid")} Open shop screen</button></div>`);
+    m.querySelector("[data-live]").onclick = () => { closeModal(); liveQr(); }; return;
+  }
   const link = new URL("a.html?b=" + ctx().D.biz.slug, location.href).href;
   const m = openModal(`<div class="modal-head"><h2>Staff check-in</h2><button class="btn ghost" data-close>Close</button></div>
     <div class="grid g2"><div style="text-align:center"><div id="att-qr" class="qr" style="display:inline-block;padding:12px;background:#fff;border-radius:12px"></div></div>

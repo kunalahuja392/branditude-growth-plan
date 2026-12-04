@@ -23,7 +23,8 @@
 // Staff check-in / check-out: a.html?b=<business-slug>. Phone + PIN, optional location check (enforced on the server).
 import { sb, friendly } from "./assets/js/sb.js";
 import { $, esc, phoneInput, readPhone, phoneOk, phoneHint } from "./assets/js/ui.js";
-const slug = new URLSearchParams(location.search).get("b") || "";
+import { computeStaffMonth, DEFAULT_SETTINGS, CODES, todayIST } from "./assets/js/payroll.js";
+const QS = new URLSearchParams(location.search), slug = QS.get("b") || "", tok = QS.get("t") || "";
 const k = $("#k");
 let B, timer;
 const remembered = () => { try { return localStorage.getItem("bgp_staff_phone_" + slug) || ""; } catch { return ""; } };
@@ -35,7 +36,8 @@ function form(msg = "") {
       <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN" aria-label="PIN" required>
       <label class="check" style="justify-content:center"><input type="checkbox" id="rem" ${remembered() ? "checked" : ""}> Remember my number on this phone</label>
       <p class="err" id="err" role="alert">${esc(msg)}</p>
-      <button class="btn primary k-btn" id="go">Check in / Check out</button></form>
+      <button class="btn primary k-btn" id="go">Check in / Check out</button>
+      <button type="button" class="btn ghost" id="mine">📅 My attendance &amp; salary</button></form>
     <p class="k-quiet">Tap once when you arrive and once when you leave. Forgot your PIN? Ask the owner to reset it.</p>`;
   const tick = setInterval(() => { const c = $("#clk"); if (!c) return clearInterval(tick); c.textContent = clock(); }, 15000);
   $(remembered() ? "#pin" : "#ph").focus();
@@ -46,10 +48,40 @@ function form(msg = "") {
     try { if ($("#rem").checked) localStorage.setItem("bgp_staff_phone_" + slug, phone); else localStorage.removeItem("bgp_staff_phone_" + slug); } catch {}
     const pos = await new Promise((res) => { if (!navigator.geolocation) return res(null);
       navigator.geolocation.getCurrentPosition((p) => res(p.coords), () => res(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }); });
-    const { data, error } = await sb.rpc("staff_punch", { p_slug: slug, p_phone: "+" + phone, p_pin: pin, p_lat: pos?.latitude ?? null, p_lng: pos?.longitude ?? null });
+    const { data, error } = await sb.rpc("staff_punch", { p_slug: slug, p_phone: "+" + phone, p_pin: pin, p_lat: pos?.latitude ?? null, p_lng: pos?.longitude ?? null, p_token: tok || null });
     if (error || data?.error) { btn.disabled = false; btn.textContent = "Check in / Check out"; $("#pin").value = ""; $("#err").textContent = data?.error || friendly(error); return; }
-    done(data);
+    last = { phone, pin }; done(data);
   };
+  $("#mine").onclick = () => { const phone = readPhone("ph"), pin = $("#pin").value.trim();
+    if (!phoneOk(phone)) { $("#err").textContent = phoneHint(phone); return; } if (!pin) { $("#err").textContent = "Enter your PIN"; $("#pin").focus(); return; }
+    last = { phone, pin }; mine(); };
+}
+// ---------- My attendance & salary (same phone + PIN) ----------
+let last = null, mm = null;
+const hm = (m) => m == null ? "–" : new Date(Date.UTC(2000, 0, 1, Math.floor(m / 60), m % 60)).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+const rs = (n) => "₹" + Math.round(+n || 0).toLocaleString("en-IN");
+async function mine(month) {
+  clearTimeout(timer); k.innerHTML = `<div class="loading"><span class="spinner"></span></div>`;
+  const { data, error } = await sb.rpc("staff_me", { p_slug: slug, p_phone: "+" + last.phone, p_pin: last.pin, p_month: month || null });
+  if (error || data?.error) return form(data?.error || friendly(error));
+  mm = data.month; const [y, m] = data.month.split("-").map(Number), st = data.staff;
+  const settings = { ...DEFAULT_SETTINGS, ...data.settings, ...Object.fromEntries(Object.entries(st.rules || {}).filter(([k2, v]) => k2 !== "geo_exempt" && v != null && v !== "")) };
+  const c = computeStaffMonth({ settings, staff: st, records: data.attendance, holidays: data.holidays, adjustments: data.adjustments, year: y, month: m, today: todayIST() });
+  const days = c.days.filter((d) => d.code !== "F" || d.pending).reverse(), name = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+  const prev = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, "0")}-01`, next = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}-01`, thisM = todayIST().slice(0, 7) + "-01";
+  k.innerHTML = `<p class="k-biz">${esc(data.business)}</p><h1 class="k-q" style="margin-bottom:4px">${esc(st.name)}</h1>
+    <div class="row" style="justify-content:center;gap:8px;margin:6px 0 12px"><button class="btn sm" id="mp">‹</button><b>${name}</b><button class="btn sm" id="mn" ${next > thisM ? "disabled" : ""}>›</button></div>
+    <div style="width:100%;max-width:520px;text-align:left;display:grid;gap:12px">
+      <div class="card" style="padding:14px"><div class="row" style="justify-content:space-between"><span>${c.inProgress ? "Salary so far" : "Salary for the month"}</span><b style="font-size:24px">${rs(c.net)}</b></div>
+        ${data.slip ? `<p class="small" style="margin:6px 0 0">${data.slip.paid ? `✅ Paid ${rs(data.slip.net)}${data.slip.paid_on ? " on " + new Date(data.slip.paid_on).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""}${data.slip.paid_mode ? " · " + esc(data.slip.paid_mode) : ""}` : `Payslip ready: ${rs(data.slip.net)} (not paid yet)`}</p>` : ""}
+        <p class="small muted" style="margin:6px 0 0">Present ${c.counts.P || 0} · Half days ${c.counts.H || 0} · Absent ${(c.counts.A || 0) + (c.counts.UL || 0)} · Leave ${(c.counts.L || 0) + (c.counts.PL || 0)} · Late ${c.lateCount} (${c.lateAllowed} allowed)${c.otHours ? ` · Overtime ${c.otHours} h` : ""}</p></div>
+      <details class="card" style="padding:14px"><summary style="cursor:pointer;font-weight:600">How it's worked out</summary><div style="margin-top:8px">${c.lines.map((l) => `<div class="row small" style="justify-content:space-between;gap:10px;padding:3px 0"><span>${esc(l.label)}</span><b>${l.amount < 0 ? "−" : ""}${rs(Math.abs(l.amount))}</b></div>`).join("")}</div></details>
+      <div class="card" style="padding:6px 14px">${days.map((d) => `<div class="row small" style="justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line, #eee)"><span>${new Date(d.date + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", timeZone: "UTC" })}</span>
+        <span>${d.pending ? "Not in yet" : esc(CODES[d.code] || d.code)}${d.late ? ` · <span style="color:var(--warn)">late ${d.late} min</span>` : ""}</span><span class="muted">${d.inTime != null ? hm(d.inTime) + " – " + (d.outTime != null ? hm(d.outTime) : d.inProgress ? "working" : "no check-out") : ""}</span></div>`).join("") || `<p class="muted small">No days yet.</p>`}</div>
+      <p class="small muted" style="text-align:center">Something wrong? Tell the owner; they can correct any day.</p>
+      <button class="btn k-btn" id="back">Done</button></div>`;
+  $("#mp").onclick = () => mine(prev); $("#mn").onclick = () => mine(next); $("#back").onclick = () => { last = null; form(); };
+  timer = setTimeout(() => { last = null; form(); }, 120000);
 }
 function done(r) {
   const first = (r.name || "").split(" ")[0];
@@ -57,7 +89,9 @@ function done(r) {
     ? `<div class="res">✅</div><h1 class="k-q">Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(first)}!</h1><p class="k-sub">Checked in at <b>${esc(r.time)}</b>${r.late_minutes ? ` · <span style="color:var(--warn)">${r.late_minutes} min late</span>` : " · on time"}</p>`
     : `<div class="res">👋</div><h1 class="k-q">Bye, ${esc(first)}!</h1><p class="k-sub">Checked out at <b>${esc(r.time)}</b>. See you tomorrow.</p>`;
   k.insertAdjacentHTML("beforeend", `<div class="k-actions"><button class="btn k-btn" id="again">Done</button></div>`);
-  $("#again").onclick = () => form(); timer = setTimeout(() => form(), 8000);
+  if (r.staff_view !== false) $(".k-actions").insertAdjacentHTML("afterbegin", `<button class="btn k-btn" id="mymonth">📅 My attendance &amp; salary</button>`);
+  if ($("#mymonth")) $("#mymonth").onclick = () => mine();
+  $("#again").onclick = () => { last = null; form(); }; timer = setTimeout(() => { last = null; form(); }, 8000);
 }
 (async () => {
   const { data } = await sb.rpc("public_business", { p_slug: slug });
