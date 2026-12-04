@@ -184,7 +184,7 @@ function segments() {
   const c = D.customers || [];
   return { all: ["All customers", c], birthday: ["Birthday in next 30 days", c.filter((x) => daysToBirthday(x.birthday) <= 30)], recent: ["Visited in the last 30 days", c.filter((x) => x.last_visit && daysSince(x.last_visit) < 30)], inactive: ["Not visited in 30+ days", c.filter((x) => daysSince(x.last_visit) >= 30)], lapsed60: ["Not visited in 60+ days", c.filter((x) => daysSince(x.last_visit) >= 60)],
     noreview: ["Haven't reviewed yet", c.filter((x) => x.review_status !== "reviewed")], newbies: ["New (1 visit)", c.filter((x) => (x.visits || 0) <= 1)], loyal: ["Regulars (5+ visits)", c.filter((x) => (x.visits || 0) >= 5)],
-    nearreward: ["One visit from final reward", c.filter((x) => loyOn() && (x.stamps || 0) === D.prog.stamps - 1)] };
+    holders: ["Loyalty card holders", c.filter((x) => (x.stamps || 0) > 0 || x.cards_completed)], nearreward: ["One visit from final reward", c.filter((x) => loyOn() && (x.stamps || 0) === D.prog.stamps - 1)] };
 }
 const allTags = () => [...new Set((D.customers || []).flatMap((c) => c.tags || []))].filter((t) => t !== "New").sort();
 const GROUP_IDEAS = ["VIP", "Regular", "Corporate", "Family", "Students"];
@@ -403,8 +403,16 @@ const valLabel = (t) => (t === "percent" ? "Percent" : t === "flat" ? "Amount �
 VIEWS.loyalty = () => {
   if (!LD) LD = draftFrom(); const d = LD, N = d.stamps, L = compiled(), used = new Set(d.mids.map((r) => r.visit_no));
   const holders = D.customers.filter((c) => c.stamps > 0 || c.cards_completed).sort((a, b) => b.stamps - a.stamps);
-  return head("Loyalty card", "Choose how many visits fill a card, rewards on any visit along the way, and the big reward at the end. Rewards apply automatically when you log a visit. Customers can see their card in the customer app.") + `
+  const tabs = [["counter", "Counter"], ["settings", "Card settings"], ["msgs", "Messages & offers"]];
+  const top = head("Loyalty card", "Give cards, add stamps and rewards at the counter, and set up the messages customers get, all from here.",
+    `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} New customer card</button>`) + `
   <div class="grid g4" style="margin-bottom:16px">${kpi("Card holders", holders.length, `of ${D.customers.length} customers`)}${kpi("Rewards given · 30 days", D.visits.filter((v) => v.loyalty_reward && daysSince(v.created_at) < 30).length, "")}${kpi("Cards completed", D.customers.reduce((a, c) => a + c.cards_completed, 0), "")}${kpi("One visit from final reward", D.customers.filter((c) => c.stamps === (D.prog?.stamps || 0) - 1).length, "")}</div>
+  <div class="tabs" role="tablist" style="margin-bottom:16px;max-width:620px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${LYT === k}" data-lyt="${k}">${l}</button>`).join("")}</div>`;
+  if (LYT === "msgs") return top + `<div id="ly-msgs"><div class="loading"><span class="spinner"></span></div></div>`;
+  if (LYT === "counter") return top + lyCounter() + `
+  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Card holders</h2></div>${holders.length ? `<div class="list">${holders.slice(0, 50).map((c) => { const st = Math.min(c.stamps, D.prog.stamps), nx = nextReward(st, D.prog, D.rewards);
+    return `<div class="item"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${nx ? (nx.visit === st + 1 ? "Next visit: " : `Visit ${nx.visit}: `) + esc(rwLabel(nx.r)) : "Card complete"}${c.cards_completed ? ` · ${c.cards_completed} completed` : ""}</span><div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / D.prog.stamps) * 100)}%"></i></div></div><span class="num small">${st}/${D.prog.stamps}</span><button class="btn sm" data-a="card" data-id="${c.id}">View card</button></div>`; }).join("")}</div>` : `<div class="empty">Stamps appear as you log visits.</div>`}</div>`;
+  return top + `
   <div class="grid g2">
     <form class="card" id="ly-form" onsubmit="return false">
       <div class="card-head"><h2>Card settings</h2><label class="check" style="margin:0"><input type="checkbox" id="ly-on" ${d.enabled ? "checked" : ""}> Program on</label></div>
@@ -423,9 +431,37 @@ VIEWS.loyalty = () => {
     </form>
     <div class="card"><div class="card-head"><h2>What customers see</h2><span class="muted small">example: 3 visits</span></div><div id="ly-preview" style="display:flex;justify-content:center">${loyaltyCard({ bizName: D.biz.name, prog: L, rewards: L.rewards, customer: sample(N) })}</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Card holders</h2></div>${holders.length ? `<div class="list">${holders.slice(0, 50).map((c) => { const st = Math.min(c.stamps, D.prog.stamps), nx = nextReward(st, D.prog, D.rewards);
-    return `<div class="item"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${nx ? (nx.visit === st + 1 ? "Next visit: " : `Visit ${nx.visit}: `) + esc(rwLabel(nx.r)) : "Card complete"}${c.cards_completed ? ` · ${c.cards_completed} completed` : ""}</span><div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / D.prog.stamps) * 100)}%"></i></div></div><span class="num small">${st}/${D.prog.stamps}</span><button class="btn sm" data-a="card" data-id="${c.id}">View card</button></div>`; }).join("")}</div>` : `<div class="empty">Stamps appear as you log visits.</div>`}</div>`;
+`;
 };
+// Counter: find a customer by mobile, name or last digits, then add a stamp (log a visit, rewards apply on their own) or send their card.
+let LYT = "counter", LQ = "";
+const lyFind = (qs) => { const t = qs.trim().toLowerCase(), d = t.replace(/\D/g, ""); if (!t) return [];
+  return D.customers.filter((c) => (d.length >= 3 && String(c.phone || "").replace(/\D/g, "").includes(d)) || (!d && (c.name || "").toLowerCase().includes(t))).slice(0, 12); };
+const lyRow = (c) => { const N = D.prog.stamps, st = Math.min(c.stamps || 0, N), nx = nextReward(st, D.prog, D.rewards);
+  return `<div class="item"><div class="grow"><b>${esc(c.name)}</b> <span class="muted small num">${esc(prettyPhone(c.phone || ""))}</span><div class="muted small">${st}/${N} stamps · ${nx ? (nx.visit === st + 1 ? "<b>Reward on this visit: " + esc(rwLabel(nx.r)) + "</b>" : `Visit ${nx.visit}: ` + esc(rwLabel(nx.r))) : "Card complete"} · ${c.visits || 0} visits</div>
+    <div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / N) * 100)}%"></i></div></div>
+    <button class="btn sm primary" data-a="cust-visit" data-id="${c.id}" ${canWrite() ? "" : "disabled"}>+ Stamp / use reward</button><button class="btn sm" data-a="card" data-id="${c.id}">Card & link</button></div>`; };
+function lyCounter() {
+  const found = lyFind(LQ), d = LQ.replace(/\D/g, "");
+  return `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Find a customer</h2></div>
+    <input id="ly-q" type="search" value="${esc(LQ)}" placeholder="Mobile number, last 4 digits or name" autocomplete="off" style="width:100%;font-size:17px" aria-label="Search customers">
+    <div id="ly-res" style="margin-top:10px">${lyResults(found, d)}</div>
+    <p class="small muted" style="margin:10px 0 0">Adding a stamp logs the visit: the card fills up and any reward due is applied automatically. New customer? Use <b>New customer card</b> or just log a visit with their number.</p></div>`;
+}
+const lyResults = (found, d) => !LQ.trim() ? "" : found.length ? `<div class="list">${found.map(lyRow).join("")}</div>`
+  : `<div class="empty" style="padding:12px">No customer found.${d.length >= 10 ? ` <button class="btn sm primary" data-a="ly-newvisit" data-id="${esc(d)}">Give a card to ${esc(d)}</button>` : ""}</div>`;
+async function lyMsgs() {
+  const el = $("#ly-msgs"); if (!el) return;
+  [D.autoRules, D.autoPrev, D.autoLog, D.waRates] = await Promise.all([q(sb.from("auto_msgs").select("*").eq("business_id", BID)).catch(() => []), q(sb.rpc("auto_msgs_preview", { p_business: BID })).catch(() => ({})),
+    q(sb.from("auto_msg_log").select("kind,status,created_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(200)).catch(() => []), D.waRates ? D.waRates : q(sb.rpc("wa_custom_rates")).catch(() => null)]);
+  const live = (D.coupons || []).filter((k) => k.active && couponStatus(k)[1] !== "bad"), holders = (D.customers || []).filter((c) => c.stamps > 0 || c.cards_completed).length;
+  el.innerHTML = `${waOn() ? "" : `<p class="note" style="margin-bottom:12px">WhatsApp messages need credits. Set them up now; nothing is sent until you have credits (WhatsApp → Credits).</p>`}
+    ${remindersCard(["visit_update", "reward_used", "loyalty", "win_back", "birthday", "offer_expiry"], "Messages to card holders", "Tick the ones you want. Welcome / thank-you and reward messages go right after a visit; the others go out every morning around 10 am to customers who are due.").replace('style="margin-top:16px"', "")}
+    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Offers for your customers</h2><div class="row" style="gap:8px"><button class="btn sm" data-a="coupon-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} New offer</button>
+      <button class="btn sm primary" data-a="wa-compose" data-aud="holders">${ico("send")} Send an offer to ${holders} card holders</button></div></div>
+      ${live.length ? `<div class="list">${live.map((k) => `<div class="item"><div class="grow"><b>${esc(k.code)}</b> · ${esc(couponDeal(k))}<span class="muted small">${k.expiry ? "till " + fmtShort(k.expiry) : "no end date"}${+k.used ? ` · used ${k.used} times` : ""}${k.show_to_customers ? " · shown in customer app" : ""}</span></div><button class="btn sm" data-a="coupon-edit" data-id="${k.id}">Edit</button></div>`).join("")}</div>`
+        : `<div class="empty">No live offers. Create one, then send it to card holders or let the "Offer ending" reminder do it.</div>`}</div>`;
+}
 function lyRead() {
   if (!$("#ly-form")) return; const d = LD;
   d.enabled = $("#ly-on").checked; d.name = $("#ly-name").value; d.stamps = Math.max(2, Math.min(20, parseInt($("#ly-n").value, 10) || d.stamps));
@@ -434,7 +470,12 @@ function lyRead() {
 }
 const lyPreview = () => { const L = compiled(); $("#ly-preview").innerHTML = loyaltyCard({ bizName: D.biz.name, prog: L, rewards: L.rewards, customer: sample(L.stamps) }); };
 after.loyalty = () => {
-  const f = $("#ly-form");
+  $$("[data-lyt]").forEach((b) => (b.onclick = () => { LYT = b.dataset.lyt; render(); }));
+  if (LYT === "msgs") { lyMsgs(); $("#ly-msgs").addEventListener("change", (e) => { if (e.target.matches('[data-am="enabled"]')) e.target.closest("[data-auto]").querySelector('[data-a="am-save"]').click(); }); return; }
+  const qi = $("#ly-q"); if (qi) { qi.focus(); const n = qi.value.length; qi.setSelectionRange(n, n);
+    qi.oninput = () => { LQ = qi.value; $("#ly-res").innerHTML = lyResults(lyFind(LQ), LQ.replace(/\D/g, "")); };
+    qi.onkeydown = (e) => { if (e.key === "Enter") { const f = lyFind(LQ); if (f.length === 1) $("#ly-res [data-a=cust-visit]")?.click(); } }; }
+  const f = $("#ly-form"); if (!f) return;
   f.addEventListener("input", (e) => { if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.id !== "ly-n") { lyRead(); lyPreview(); } });
   f.addEventListener("change", (e) => { lyRead(); if (e.target.tagName === "SELECT" || e.target.id === "ly-n") render(); else lyPreview(); });
 };
@@ -530,7 +571,7 @@ after.whatsapp = async () => {
 /* ---------- Automatic reminders (every plan, optional, charged per message) ---------- */
 const AUTO = {
   birthday: { t: "Birthday wish", when: "days before their birthday", d: 3, times: false, offer: "Birthday treat in the message", ex: "Happy birthday Priya! 🎂 Everyone at {biz} wishes you a wonderful year. Enjoy {offer} this week." },
-  visit_update: { t: "Thank-you after each visit", instant: true, util: true, ex: "Hi Priya, thank you for visiting {biz} today. Bill paid: ₹450. Your loyalty card at this store now has {stamps} stamps, and your next reward is {next}. You can see your card any time here: (card link)", help: "Sent straight after you save a visit. Needs the loyalty card." },
+  visit_update: { t: "Welcome / thank-you after each visit", instant: true, util: true, ex: "Hi Priya, thank you for visiting {biz} today. Bill paid: ₹450. Your loyalty card at this store now has {stamps} stamps, and your next reward is {next}. You can see your card any time here: (card link)", help: "Sent straight after you save a visit. Needs the loyalty card." },
   reward_used: { t: "Reward or coupon used", instant: true, util: true, ex: "Hi Priya, you have used your loyalty reward ({used}) at {biz} today and saved ₹(amount). Your loyalty card at this store now has {after} stamps. You can see your card any time here: (card link)", help: "Sent instead of the thank-you when a reward or coupon was used on the visit." },
   loyalty: { t: "Loyalty reward reminder", util: true, when: "days after their last visit", d: 7, times: true, ex: "Hi Priya, thank you for your visit! Your {biz} loyalty card now has {stamps} stamps. Your next reward: {next}." },
   offer_expiry: { t: "Offer ending reminder", when: "days before an offer ends", d: 3, times: true, ex: "Hi Priya! 🎉 {biz} has a treat for you: {coupon}. Valid till {till}.", help: "Goes to customers who visited in the last 120 days, for offers marked 'show to customers'." },
@@ -542,13 +583,13 @@ function loyEx() {
   const r1 = (D.rewards || []).find((r) => +r.visit_no < N) || (D.rewards || [])[0];
   return { stamps: `${at} of ${N}`, next: nx ? `${rwLabel(nx.r)} on visit ${nx.visit}` : "a reward on your next visits", used: r1 ? rwLabel(r1) : "10% off", after: `0 of ${N}` };
 }
-function remindersCard() {
+function remindersCard(only, title = "Automatic reminders", intro) {
   const rule = (k) => (D.autoRules || []).find((r) => r.kind === k) || { kind: k, enabled: false, days: AUTO[k].d, times: 1, gap_days: 3, offer: "", daily_cap: 50 };
   const sentMonth = (k) => (D.autoLog || []).filter((l) => l.kind === k && l.status === "sent" && l.created_at >= new Date(Date.now() - 30 * 864e5).toISOString()).length;
   const pm = D.perMsg ? ` (about ${inr2(D.perMsg[0])}–${inr2(D.perMsg[1])})` : "";
-  return `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Automatic reminders</h2><span class="pill">Optional</span></div>
-    <p class="small muted" style="margin-top:-6px">Flip a switch to turn a reminder on or off. Reminders go out every morning around 10 am to the customers who are due. <b>Charges apply:</b> each message uses 1 credit of the type shown on the reminder. Nothing is sent while a reminder is off or you have no credits of that type.</p>
-    <div class="auto-grid">${Object.keys(AUTO).map((k) => { const r = rule(k), a = AUTO[k], loyOff = (k === "loyalty" || a.instant) && !hasMod("loyalty");
+  return `<div class="card" style="margin-top:16px"><div class="card-head"><h2>${title}</h2><span class="pill">Optional</span></div>
+    <p class="small muted" style="margin-top:-6px">${intro ? intro + " " : "Flip a switch to turn a reminder on or off. Reminders go out every morning around 10 am to the customers who are due. "}<b>Charges apply:</b> each message uses 1 credit of the type shown on the reminder. Nothing is sent while a reminder is off or you have no credits of that type.</p>
+    <div class="auto-grid">${(only || Object.keys(AUTO)).map((k) => { const r = rule(k), a = AUTO[k], loyOff = (k === "loyalty" || a.instant) && !hasMod("loyalty");
       const L = loyEx(), ex = a.ex.replace("{biz}", D.biz.name).replace("{card}", D.prog?.name || "Loyalty").replace("{offer}", r.offer || "a special treat")
         .replace("{coupon}", (() => { const k = (D.coupons || []).find((x) => couponStatus(x)[1] !== "bad" && x.active); return k ? `${couponDeal(k)} with code ${k.code}` : "20% off with code DIWALI20"; })())
         .replace("{till}", (() => { const k = (D.coupons || []).find((x) => x.active && x.expiry); return k ? fmtShort(k.expiry) : fmtShort(new Date(Date.now() + 7 * 864e5)); })())
@@ -1226,7 +1267,8 @@ document.addEventListener("click", async (e) => {
       case "seo-save": { const body = $("#seo-out").value.trim(); if (!body) { toast("Nothing to save yet", "error"); break; }
         await q(sb.from("business_content").insert({ business_id: BID, kind: SEO.kind, title: (SEO.input.topic || SEO.input.reviewer || "").slice(0, 80), body })); await seoLoad(); drawSeo(); toast("Saved to your library"); break; }
       case "seo-del": await q(sb.from("business_content").delete().eq("id", id)); await seoLoad(); drawSeo(); break;
-      case "wa-compose": WA.aud = el.dataset.aud || "all"; location.hash = "whatsapp"; break;
+      case "wa-compose": WA.aud = el.dataset.aud || "all"; if (el.dataset.aud) WA.tab = "broadcast"; location.hash = "whatsapp"; break;
+      case "ly-newvisit": visitModal({ phone: id }); break;
       case "wa-buy": location.hash = "whatsapp"; document.querySelector("#wa-view") && openModal(`<div class="modal-head"><h2>Buy WhatsApp credits</h2><button class="btn ghost" data-close>Close</button></div><p class="small">You have ${balText()}.</p>${customBuy()}${packGroups(D.packs || [], true)}`, { wide: true }); break;
       case "buy-pack": closeModal(); await order("wa_credits", id); break;
       case "kw-auto": el.disabled = true; await autoKeywords(false); el.disabled = false; break;
@@ -1280,7 +1322,7 @@ document.addEventListener("click", async (e) => {
           gap_days: v("gap_days") ? Math.min(60, Math.max(1, +v("gap_days").value || 3)) : 3, offer: v("offer") ? v("offer").value.trim() : "", daily_cap: v("daily_cap") ? Math.min(1000, Math.max(1, +v("daily_cap").value || 50)) : 1000, updated_at: new Date().toISOString() };
         if (row.enabled && !(await confirmBox("Turn this reminder on?", `Charges apply: each message uses 1 ${AUTO[id].util ? "utility" : "promotional"} credit${AUTO[id].util ? (D.waRates ? ` (about ${inr2(+D.waRates.utility)})` : "") : D.perMsg ? ` (about ${inr2(D.perMsg[0])}–${inr2(D.perMsg[1])})` : ""}. ${AUTO[id].instant ? "One message per visit, using a utility credit." : `Up to ${row.daily_cap} messages a day.`} You can turn it off any time.`, "Turn on")))
           { v("enabled").checked = false; box.classList.remove("on"); break; }
-        await q(sb.from("auto_msgs").upsert(row, { onConflict: "business_id,kind" })); toast(row.enabled ? (AUTO[id].instant ? "On. Customers get it right after each visit." : "Reminder on. It runs every morning.") : "Reminder saved (off)"); after.whatsapp(); break; }
+        await q(sb.from("auto_msgs").upsert(row, { onConflict: "business_id,kind" })); toast(row.enabled ? (AUTO[id].instant ? "On. Customers get it right after each visit." : "Reminder on. It runs every morning.") : "Reminder saved (off)"); if ($("#ly-msgs")) lyMsgs(); else after.whatsapp(); break; }
       case "tpl-submit": { const v = (x) => $("#" + x).value.trim(), t = tplBlanks(v("nt-body"));
         if (!t.body.includes("{{1}}")) { $("#nt-err").textContent = "Add [Customer name] so the message greets each customer by name."; break; }
         const ex = Object.fromEntries([...$$("[data-nts]")].map((i) => [i.dataset.nts.toLowerCase(), i.value.trim()]));
