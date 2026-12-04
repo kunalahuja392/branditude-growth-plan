@@ -6,7 +6,7 @@ import { $, $$, esc, toast, copy, openModal, closeModal, confirmBox, fmtDate } f
 export const AREA_OF = {
   dashboard: "customers", customers: "customers", feedback: "customers", offers: "customers", loyalty: "customers", alerts: "customers",
   reviews: "reviews", seo: "reviews", replies: "reviews", whatsapp: "whatsapp", templates: "whatsapp",
-  orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounts",
+  orders: "menu", pos: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounts",
   plan: "settings", profile: "settings", team: "settings",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "g_reports", gsetup: "settings",
 };

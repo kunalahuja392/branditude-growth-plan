@@ -5,6 +5,7 @@ import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtShort, fmtDT, ago, daysSince, 
 import { registerStaff } from "./staff.js";
 import { phoneLinkHTML, bindPhoneLink } from "./phone-link.js";
 import { registerMenu, newOrderCount } from "./menu-admin.js";
+import { registerPos } from "./pos.js";
 import { rzpOn, payOnline } from "./razorpay.js";
 import { registerTeam, AREA_OF } from "./team.js";
 import { registerAccounts } from "./accounts.js";
@@ -23,7 +24,7 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
@@ -35,7 +36,7 @@ const ROUTES = () => [
   ...((modInfo("gaming")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Gaming", items: [item("gboard", "Live board", "grid"), item("gbookings", "Bookings", "clock"), item("gbills", "Bills", "receipt"),
     item("gstock", "Snacks & stock", "box"), item("gmembers", "Memberships", "card"), item("gcash", "Cash & day close", "rupee"), item("greports", "Gaming reports", "chart"), item("gsetup", "Stations & pricing", "cog")] }] : []),
   { label: "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
-    ...(fitsBiz("menu") ? [item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food")] : []), item("staff", "Staff & attendance", "clock")] },
+    ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food")] : []), item("staff", "Staff & attendance", "clock")] },
   { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
@@ -1371,6 +1372,7 @@ document.addEventListener("click", async (e) => {
 const moduleApi = { VIEWS, after, head, kpi, can, hasMod, reload, render, ctx: () => ({ D, BID, canWrite: canWrite() }), isRoute: (r) => route() === r, setOrderBadge: (n) => { if (D.newOrders !== n) { D.newOrders = n; nav(); } } };
 registerStaff(moduleApi);
 registerMenu(moduleApi);
+registerPos(moduleApi);
 registerTeam(moduleApi);
 registerAccounts(moduleApi);
 registerGaming(moduleApi);
