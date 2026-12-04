@@ -36,7 +36,7 @@ const ROUTES = () => [
     item("gstock", "Snacks & stock", "box"), item("gmembers", "Memberships", "card"), item("gcash", "Cash & day close", "rupee"), item("greports", "Gaming reports", "chart"), item("gsetup", "Stations & pricing", "cog")] }] : []),
   { label: "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
     ...(fitsBiz("menu") ? [item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food")] : []), item("staff", "Staff & attendance", "clock")] },
-  { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("seo", "Keywords & SEO", "spark")] },
+  { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
 ].map((g) => ({ ...g, items: g.items.filter((i) => allowed(i[0])) })).filter((g) => g.items.length);
@@ -1032,20 +1032,27 @@ after.replies = async () => {
   const hq = new URLSearchParams(location.hash.split("?")[1] || "");
   if (hq.get("gbp")) { toast(hq.get("gbp") === "ok" ? "Google Business Profile connected ✓" : hq.get("msg") || "Couldn't connect Google", hq.get("gbp") === "ok" ? "" : "error"); history.replaceState(null, "", "#replies"); }
   try { await gbpLoad(); } catch (e) { toast(e.message, "error"); D.gbp = { connected: false }; D.gbpReviews = []; }
-  drawGbp();
+  await gbpKwLoad(); drawGbp();
 };
+const gbpKwLoad = async () => { D.gbpKw = await q(sb.from("business_keywords").select("id,keyword").eq("business_id", BID).order("created_at")).catch(() => D.gbpKw || []); };
 function drawGbp() {
   const el = $("#gbp-view"); if (!el) return;
   const g = D.gbp, rv = D.gbpReviews || [], mode = D.biz.gbp_reply_mode || "positive", stars = (n) => `<span class="stars-txt">${"★".repeat(n || 0)}${"☆".repeat(5 - (n || 0))}</span>`;
   const todo = rv.filter((r) => ["draft", "error", "new"].includes(r.status)), done = rv.filter((r) => ["posted", "skipped"].includes(r.status));
   const intro = head("Google auto-reply", "Reply to every Google review, automatically. Replies show you care, and Google treats an active, responsive profile as a good sign.",
     g.connected ? `<button class="btn" data-g="sync" ${canWrite() ? "" : "disabled"}>${ico("spark")} Check for new reviews</button>` : "");
+  const kwCard = `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Keywords used in replies</h2><button class="btn sm" data-g="kw-auto" ${canWrite() ? "" : "disabled"}>${ico("spark")} Suggest from my profile</button></div>
+      <p class="small muted" style="margin-top:-6px">Happy replies mention one of these, a different one each time, e.g. "best cold coffee in Nagpur". Short phrases people search on Google work best. Never used on complaints.</p>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin:8px 0 12px">${(D.gbpKw || []).map((k) => `<span class="tag">${esc(k.keyword)} <a href="javascript:void 0" data-g="kw-del" data-id="${k.id}" aria-label="Remove ${esc(k.keyword)}" style="margin-left:4px">✕</a></span>`).join("") || `<span class="muted small">No keywords yet. Add a few or tap Suggest.</span>`}</div>
+      <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="gbp-kw" maxlength="60" placeholder="e.g. gaming cafe in Nagpur" style="flex:1" ${canWrite() ? "" : "disabled"}><button class="btn primary" data-g="kw-add" ${canWrite() ? "" : "disabled"}>Add</button></div></div>`;
+  const wireKw = () => { const ki = $("#gbp-kw"); if (ki) ki.onkeydown = (e) => { if (e.key === "Enter") el.querySelector('[data-g="kw-add"]').click(); }; };
   if (!g.connected) { el.innerHTML = intro + `<div class="card" style="max-width:720px">
       <h2>Connect your Google Business Profile</h2>
       <p class="muted" style="margin:8px 0 14px">Sign in with the Google account that owns or manages your profile. We'll read new reviews and post your replies. You can disconnect any time.</p>
       <ol class="small" style="margin:0 0 16px 18px;display:grid;gap:6px"><li>Tap <b>Connect Google</b> and choose your Google account.</li><li>Allow "manage your business listings". That's what lets us post replies.</li><li>Choose how replies go out. We recommend auto-replying to 4–5★ and approving 1–3★ yourself.</li></ol>
       <button class="btn primary" data-g="connect" ${canWrite() ? "" : "disabled"}>Connect Google</button>
-      <div class="note" style="margin-top:14px">Until it's connected, you can still write replies in <a href="#seo">Keywords &amp; SEO → Review reply</a> and paste them on Google yourself.</div></div>`; return; }
+      <div class="note" style="margin-top:14px">Until it's connected, you can still write replies in <a href="#seo">Keywords &amp; SEO → Review reply</a> and paste them on Google yourself.</div></div>
+      <div style="max-width:720px">${kwCard}</div>`; wireKw(); return; }
   el.innerHTML = intro + `
     ${g.last_error ? `<div class="note" style="background:var(--bad-soft,#fde8e8);margin-bottom:14px"><b>Google says:</b> ${esc(g.last_error)}</div>` : ""}
     <div class="grid g4" style="margin-bottom:16px">${kpi("Waiting for you", todo.filter((r) => r.status !== "new").length, "drafts to approve")}${kpi("Replied", rv.filter((r) => r.status === "posted").length, `of ${rv.length} reviews`)}${kpi("Average rating", rv.length ? (rv.reduce((a, r) => a + (r.stars || 0), 0) / rv.length).toFixed(1) : "–", "latest 200 reviews")}${kpi("Last checked", g.last_sync_at ? ago(g.last_sync_at) : "never", "checks every hour")}</div>
@@ -1058,7 +1065,8 @@ function drawGbp() {
         <div class="row" style="margin-top:12px"><button class="btn sm ghost" data-g="disconnect">Disconnect</button></div>
         <p class="small muted" style="margin-top:10px">Replies use your keywords only where they read naturally, and never on complaints.</p></div>
     </div>
-    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Needs your OK</h2><span class="pill ${todo.length ? "warn" : "good"}">${todo.length}</span></div>
+    ${kwCard}
+    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Needs your OK</h2><div class="row" style="gap:8px">${todo.filter((r) => r.status !== "new").length > 1 && canWrite() ? `<button class="btn sm primary" data-g="post-all">Post all ${todo.filter((r) => r.status !== "new").length} replies</button>` : ""}<span class="pill ${todo.length ? "warn" : "good"}">${todo.length}</span></div></div>
       ${todo.length ? `<div class="list">${todo.map((r) => `<div class="item" style="align-items:flex-start;flex-direction:column;gap:8px">
         <div><b>${esc(r.reviewer || "Google user")} ${stars(r.stars)}</b><span class="muted small"> · ${r.review_time ? ago(r.review_time) : ""}${r.status === "error" ? ` · <span class="err">${esc(r.error || "couldn't post")}</span>` : ""}</span></div>
         ${r.comment ? `<p>“${esc(r.comment)}”</p>` : `<p class="muted small">Star rating only, no text.</p>`}
@@ -1066,6 +1074,7 @@ function drawGbp() {
         <div class="row"><button class="btn sm primary" data-g="post" data-id="${r.id}" ${canWrite() ? "" : "disabled"}>Post reply on Google</button><button class="btn sm" data-g="redraft" data-id="${r.id}" ${canWrite() ? "" : "disabled"}>${ico("spark")} New draft</button><button class="btn sm ghost" data-g="skip" data-id="${r.id}">Don't reply</button></div></div>`).join("")}</div>` : `<div class="empty">All caught up. New reviews are checked every hour.</div>`}</div>
     <div class="card" style="margin-top:16px"><div class="card-head"><h2>Replied</h2></div>
       ${done.length ? `<div class="list">${done.slice(0, 50).map((r) => `<div class="item" style="align-items:flex-start"><div class="grow"><b>${esc(r.reviewer || "Google user")} ${stars(r.stars)}</b>${r.comment ? `<span class="small">“${esc(r.comment)}”</span>` : ""}${r.reply_text ? `<span class="small muted" style="display:block;margin-top:4px">↳ ${esc(r.reply_text)}</span>` : ""}</div>${r.status === "skipped" ? `<span class="pill">skipped</span>` : `<span class="pill good">replied</span>`}</div>`).join("")}</div>` : `<div class="empty">No replies yet.</div>`}</div>`;
+  wireKw();
   el.querySelectorAll('[name="gbp-mode"]').forEach((r) => (r.onchange = async () => {
     try { await q(sb.from("businesses").update({ gbp_reply_mode: r.value }).eq("id", BID)); D.biz.gbp_reply_mode = r.value; toast("Saved"); } catch (e) { toast(e.message, "error"); drawGbp(); }
   }));
@@ -1082,6 +1091,19 @@ document.addEventListener("click", async (e) => {
     if (a === "post") { const text = document.querySelector(`[data-draft="${id}"]`)?.value || ""; await gbpFn("gbp-sync", { action: "post", review_id: id, text }); toast("Reply posted on Google ✓"); }
     if (a === "redraft") { const r = await gbpFn("gbp-sync", { action: "redraft", review_id: id }); const t = document.querySelector(`[data-draft="${id}"]`); if (t) t.value = r.draft || ""; el.disabled = false; return; }
     if (a === "skip") await gbpFn("gbp-sync", { action: "skip", review_id: id });
+    if (a === "kw-add" || a === "kw-del" || a === "kw-auto") {
+      if (a === "kw-add") { const v = ($("#gbp-kw")?.value || "").trim().replace(/\s+/g, " ");
+        if (v.length < 2) throw new Error("Type a keyword first"); if ((D.gbpKw || []).length >= 30) throw new Error("Keep it to 30 keywords. Remove one first.");
+        if ((D.gbpKw || []).some((k) => k.keyword.toLowerCase() === v.toLowerCase())) throw new Error("Already added");
+        await q(sb.from("business_keywords").insert({ business_id: BID, keyword: v, source: "own" })); toast("Keyword added"); }
+      if (a === "kw-del") { await q(sb.from("business_keywords").delete().eq("id", id)); toast("Removed"); }
+      if (a === "kw-auto") await autoKeywords(false);
+      await gbpKwLoad(); drawGbp(); $("#gbp-kw")?.focus(); return; }
+    if (a === "post-all") { const ids = (D.gbpReviews || []).filter((r) => ["draft", "error"].includes(r.status)).map((r) => r.id);
+      const texts = ids.map((rid) => [rid, (document.querySelector(`[data-draft="${rid}"]`)?.value || "").trim()]).filter(([, t]) => t);
+      if (!(await confirmBox(`Post ${texts.length} replies on Google?`, "Each reply goes live on your Google profile as written above.", "Post all"))) { el.disabled = false; return; }
+      let ok = 0, bad = 0; for (const [rid, text] of texts) { try { await gbpFn("gbp-sync", { action: "post", review_id: rid, text }); ok++; } catch { bad++; } }
+      toast(`${ok} replies posted${bad ? ` · ${bad} failed` : ""}`, bad ? "error" : ""); }
     await gbpLoad(); drawGbp(); nav();
   } catch (err) { toast(err.message, "error"); el.disabled = false; }
 });
