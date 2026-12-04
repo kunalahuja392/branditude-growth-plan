@@ -8,7 +8,7 @@ import { foodMark } from "./menu-admin.js";
 import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected } from "./btprint.js";
 
 let A;
-const P = { d: null, tab: "tables", cat: "", search: "", cart: [], open: null, timer: null };
+const P = { d: null, view: "tables", cat: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null };
 const ctx = () => A.ctx();
 const can = () => ctx().canWrite;
 const BID = () => ctx().BID;
@@ -35,75 +35,143 @@ const groups = () => { const g = new Map();
     x.orders.push(o); x.total += +o.total; g.set(k, x); }
   return g; };
 
+// ---------- full-screen POS: top bar + tables / order / bills ----------
+const live = () => P.d.bills.filter((b) => b.status !== "void");
+function topBar() {
+  const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
+  const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
+  const pc = printerCfg(), pr = pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
+  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${v === "tables" || v === "bills" ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && P.x?.kind === v)}">${l}</button>`;
+  return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
+    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${tab("bills", `Bills ${L.length}`)}</nav>
+    <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
+    <button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
+}
 function draw() {
   const el = $("#pos-view"); if (!el || !P.d) return;
-  const g = groups(), live = P.d.bills.filter((b) => b.status !== "void"), sales = live.reduce((t, b) => t + +b.total, 0);
-  const byMode = Object.fromEntries(MODES.map(([m]) => [m, live.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s, p) => s + +p.amount, 0), 0)]));
-  const due = [...live, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0), running = [...g.values()].reduce((t, x) => t + x.total, 0);
-  const tabs = [["tables", "Tables"], ["bills", `Bills today (${live.length})`]];
-  el.innerHTML = A.head("POS & billing", "Tap a table, add items, send the KOT to the kitchen, then make the bill. Takeaway and delivery too.",
-    `<button class="btn" data-p="new" data-kind="takeaway" ${can() ? "" : "disabled"}>${ico("plus")} Takeaway</button><button class="btn" data-p="new" data-kind="delivery" ${can() ? "" : "disabled"}>${ico("plus")} Delivery</button><button class="btn ghost" data-p="printer">🖨️ Printer${printerCfg().mode === "browser" ? "" : printerCfg().mode === "rawbt" ? " · RawBT" : bleConnected() ? " · connected" : " · connect"}</button><button class="btn ghost" data-p="settings">${ico("cog")} Bill settings</button>`)
-    + `<div class="grid g4" style="margin-bottom:16px">${A.kpi("Sales today", inr(sales), `${live.length} bills`)}${A.kpi("Cash · UPI · Card", `${inr(byMode.cash)} · ${inr(byMode.upi)} · ${inr(byMode.card)}`, "")}${A.kpi("Running tables", inr(running), `${g.size} open`)}${A.kpi("To collect", inr(due), "unpaid bills")}</div>
-    <div class="tabs" role="tablist" style="margin-bottom:16px;max-width:420px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${P.tab === k}" data-p="tab" data-id="${k}">${l}</button>`).join("")}</div>`
-    + (P.tab === "bills" ? billsTab(live) : tablesTab(g));
+  if (P.view === "order" && P.x) return drawOrder();
+  el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : tablesView()}</div>`;
 }
-function tablesTab(g) {
-  if (!P.d.tables.length && !g.size) return `<div class="card empty">No tables yet. Add them under <a href="#menu">QR menu → Tables</a>, or start a takeaway.</div>`;
-  const card = (x, t) => { const run = x && x.total > 0;
-    return `<button class="pos-t ${run ? "busy" : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${esc(x ? x.label : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${since(x.first)} · ${x.orders.reduce((n, o) => n + o.order_items.reduce((s, i) => s + i.qty, 0), 0)} items${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
-  const others = [...g.values()].filter((x) => !x.table_id);
-  const unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
-  return `<div class="pos-grid">${P.d.tables.map((t) => card(g.get("t:" + t.id), t)).join("")}${others.map((x) => card(x)).join("")}</div>
-    ${unpaid.length ? `<div class="card" style="margin-top:16px;border-color:var(--warn)"><div class="card-head"><h2>📌 Unpaid bills</h2></div><div class="list">${unpaid.map((b) => billRow(b)).join("")}</div></div>` : ""}`;
+function tablesView() {
+  const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
+  const tile = (x, t) => { const run = x && x.total > 0, mins = run ? (Date.now() - Date.parse(x.first)) / 6e4 : 0;
+    return `<button class="pos-t ${run ? (mins > 90 ? "busy late" : "busy") : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${esc(x ? x.label : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${since(x.first)}${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
+  if (!P.d.tables.length && !others.length) return `<div class="card empty">No tables yet. Add them under <a href="#menu">QR menu → Tables</a>, or tap <b>+ Takeaway</b>.</div>`;
+  return `<div class="pos-grid">${P.d.tables.map((t) => tile(g.get("t:" + t.id), t)).join("")}</div>
+    ${others.length ? `<h3 class="pos-h">Takeaway &amp; delivery</h3><div class="pos-grid">${others.map((x) => tile(x)).join("")}</div>` : ""}
+    ${unpaid.length ? `<h3 class="pos-h">📌 Unpaid bills</h3><div class="card"><div class="list">${unpaid.map(billRow).join("")}</div></div>` : ""}
+    <p class="small muted" style="margin-top:14px">🟧 running · 🟥 running over 90 min · QR = customer ordered from the table QR</p>`;
 }
 const billRow = (b) => `<div class="item"><div class="grow"><b>Bill ${b.bill_no} · ${esc(b.table_label)}</b><span class="muted small">${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${b.customer_name ? " · " + esc(b.customer_name) : ""}${(b.payments || []).length ? " · " + b.payments.map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ") : ""}</span></div>
   <span class="pill ${b.status === "paid" ? "good" : b.status === "void" ? "" : "warn"}">${b.status === "void" ? "cancelled" : b.status === "paid" ? "paid" : "due " + inr(b.due)}</span><b class="num">${inr(b.total)}</b>
   ${+b.due > 0 && b.status !== "void" && can() ? `<button class="btn sm primary" data-p="collect" data-id="${b.id}">Collect</button>` : ""}<button class="btn sm" data-p="reprint" data-id="${b.id}">Print</button>${b.status !== "void" && ctx().D.me?.role !== "staff" ? `<button class="btn sm ghost" data-p="void" data-id="${b.id}">Cancel</button>` : ""}</div>`;
-const billsTab = (live) => `<div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
+const billsView = () => `<div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
 
-// ---------- order screen for one table / takeaway ----------
+// money maths for the screen (the database does the same when it saves the bill)
+function calc(lines, disc = 0, pct = false) {
+  const st = P.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0), d = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc));
+  const serv = Math.round((sub - d) * (+st.service_charge || 0)) / 100, base = sub - d + serv; let tax = 0, tot = base;
+  if (+st.gst_rate) { if (st.gst_inclusive) tax = Math.round((base - base / (1 + st.gst_rate / 100)) * 100) / 100; else { tax = Math.round(base * st.gst_rate) / 100; tot = base + tax; } }
+  const r = Math.round(tot); return { sub, disc: d, serv, tax, round: +(r - tot).toFixed(2), total: r };
+}
+const sentLines = (x) => x.orders.flatMap((o) => o.order_items.map((i) => ({ ...i, qty: +i.qty, price: +i.price, src: o.source })));
+const allLines = (x) => [...sentLines(x), ...P.cart];
+
 function openOrder(key, fresh) {
   const g = groups(), x = g.get(key) || (key.startsWith("t:") ? { key, table_id: key.slice(2), label: P.d.tables.find((t) => t.id === key.slice(2))?.label, kind: "dine_in", orders: [], total: 0 } : fresh);
   if (!x) return toast("This order was already billed", "error");
-  P.open = x; P.cart = []; P.search = ""; P.cat = "";
-  const m = openModal(`<div class="modal-head"><h2>${esc(x.label)} ${x.kind !== "dine_in" ? `<span class="pill">${x.kind === "takeaway" ? "Takeaway" : "Delivery"}</span>` : ""}</h2><button class="btn ghost" data-close>Close</button></div>
-    <div class="pos-order"><div><div class="row" style="gap:8px;flex-wrap:wrap"><input id="pos-q" type="search" placeholder="Search items" style="flex:1;min-width:160px" autocomplete="off"></div>
-      <div class="chips" id="pos-cats" style="margin:10px 0">${[["", "All"], ...P.d.cats.map((c) => [c.id, c.name])].map(([id, n]) => `<button type="button" class="chip" data-cat="${id}" aria-pressed="${P.cat === id}">${esc(n)}</button>`).join("")}</div>
-      <div id="pos-items" class="pos-items"></div></div>
-    <div><h3 style="margin:0 0 6px">Sent to kitchen</h3><div id="pos-sent"></div><h3 style="margin:14px 0 6px">New</h3><div id="pos-cart"></div>
-      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn primary" id="pos-kot" ${can() ? "" : "disabled"}>🧾 Send KOT</button><button class="btn" id="pos-bill" ${can() ? "" : "disabled"}>₹ Bill</button>${x.table_id ? `<button class="btn ghost" id="pos-move" ${can() ? "" : "disabled"}>Move table</button>` : ""}</div></div></div>`, { wide: true });
-  m.style.maxWidth = "min(1100px, 96vw)";
-  const drawItems = () => { const s = P.search.trim().toLowerCase();
-    const list = P.d.items.filter((i) => (!P.cat || i.category_id === P.cat) && (!s || i.name.toLowerCase().includes(s)));
-    $("#pos-items", m).innerHTML = list.map((i) => `<button type="button" class="pos-i" data-it="${i.id}" ${i.available ? "" : "disabled"}>${foodMark(i.food_type)} <span>${esc(i.name)}</span><b class="num">${inr(i.price)}</b>${i.available ? "" : `<small>sold out</small>`}</button>`).join("") || `<p class="muted small">No items. Add them under QR menu.</p>`; };
-  const drawSide = () => {
-    const sent = x.orders.flatMap((o) => o.order_items.map((i) => ({ ...i, o })));
-    $("#pos-sent", m).innerHTML = sent.length ? sent.map((i) => `<div class="row small" style="justify-content:space-between;padding:4px 0;gap:6px"><span>${i.qty} × ${esc(i.name)}${i.note ? ` <i class="muted">(${esc(i.note)})</i>` : ""}${i.o.source === "qr" ? ` <span class="pill">QR</span>` : ""}</span><span class="row" style="gap:6px"><span class="num">${inr2(i.qty * i.price)}</span>${can() ? `<button class="btn sm ghost" data-rm="${i.id}" title="Remove from order" aria-label="Remove ${esc(i.name)}">✕</button>` : ""}</span></div>`).join("") + `<div class="row" style="justify-content:space-between;margin-top:6px"><b>Running total</b><b class="num">${inr2(x.orders.reduce((t, o) => t + +o.total, 0))}</b></div>` : `<p class="muted small">Nothing yet.</p>`;
-    $("#pos-cart", m).innerHTML = P.cart.length ? P.cart.map((c, n) => `<div class="row small" style="justify-content:space-between;gap:6px;padding:4px 0"><span style="flex:1">${esc(c.name)}<input data-note="${n}" value="${esc(c.note)}" placeholder="note (e.g. less spicy)" style="display:block;width:100%;margin-top:2px;font-size:12px;padding:3px 6px"></span>
-      <span class="row" style="gap:4px"><button class="btn sm" data-dec="${n}" aria-label="One less">−</button><b class="num" style="min-width:20px;text-align:center">${c.qty}</b><button class="btn sm" data-inc="${n}" aria-label="One more">+</button><span class="num" style="min-width:64px;text-align:right">${inr2(c.qty * c.price)}</span></span></div>`).join("") : `<p class="muted small">Tap items to add them.</p>`; };
-  drawItems(); drawSide(); setTimeout(() => $("#pos-q", m)?.focus(), 50);
-  $("#pos-q", m).oninput = (e) => { P.search = e.target.value; drawItems(); };
-  $("#pos-cats", m).onclick = (e) => { const b = e.target.closest("[data-cat]"); if (!b) return; P.cat = b.dataset.cat; $$("#pos-cats [data-cat]", m).forEach((y) => y.setAttribute("aria-pressed", y === b)); drawItems(); };
-  $("#pos-items", m).onclick = (e) => { const b = e.target.closest("[data-it]"); if (!b) return; const it = P.d.items.find((i) => i.id === b.dataset.it), c = P.cart.find((y) => y.item_id === it.id && !y.note);
-    if (c) c.qty++; else P.cart.push({ item_id: it.id, name: it.name, price: +it.price, qty: 1, note: "" }); drawSide(); };
-  $("#pos-cart", m).onclick = (e) => { const i = e.target.closest("[data-inc]"), d = e.target.closest("[data-dec]");
-    if (i) P.cart[+i.dataset.inc].qty++; if (d) { const c = P.cart[+d.dataset.dec]; c.qty--; if (c.qty <= 0) P.cart.splice(+d.dataset.dec, 1); } if (i || d) drawSide(); };
-  $("#pos-cart", m).oninput = (e) => { const n = e.target.dataset.note; if (n != null) P.cart[+n].note = e.target.value; };
-  $("#pos-sent", m).onclick = async (e) => { const b = e.target.closest("[data-rm]"); if (!b) return;
-    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Remove?"; b.classList.add("danger"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "✕"; b.classList.remove("danger"); } }, 4000); return; }
-    try { await q(sb.rpc("pos_remove_item", { p_item: b.dataset.rm })); await refreshOpen(x); drawSide(); toast("Removed"); } catch (err) { toast(err.message, "error"); } };
-  $("#pos-kot", m).onclick = async (e) => { if (!P.cart.length) return toast("Tap items to add them first", "error"); const btn = e.currentTarget; btn.disabled = true;
-    try { const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, items: P.cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note })) } }));
-      printKot(r, P.cart, x); x.ref = r.ref; x.label = r.label; P.cart = []; await refreshOpen(x); drawSide(); toast(`KOT ${r.order_no} sent`); }
-    catch (err) { toast(err.message, "error"); } btn.disabled = false; };
-  $("#pos-bill", m).onclick = (e) => { if (!x.orders.length) return toast(P.cart.length ? "Send the KOT first, then make the bill" : "Nothing to bill yet", "error");
-    if (P.cart.length && !e.currentTarget.dataset.sure) { e.currentTarget.dataset.sure = 1; e.currentTarget.textContent = "Bill without new items?"; return toast(`${P.cart.length} new item(s) aren't sent yet. Send KOT first, or tap again to bill without them.`, "error"); }
-    billModal(x); };
-  const mv = $("#pos-move", m); if (mv) mv.onclick = () => { if (!x.orders.length) return toast("Nothing on this table yet", "error");
-    formModal({ title: `Move ${x.label} to`, submitLabel: "Move", fields: [{ key: "to", label: "Table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, t.label + (groups().get("t:" + t.id) ? " (running: joins it)" : "")]) }],
-      onSave: async (v) => { const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to })); toast(`Moved to ${r.to}`); await reload(); } }); };
+  P.x = x; P.view = "order"; P.cart = []; P.search = ""; P.cat = ""; P.settle = null; P.sheet = false; draw();
+  setTimeout(() => { if (matchMedia("(min-width: 900px)").matches) $("#pos-q")?.focus(); }, 30);
 }
-async function refreshOpen(x) { await load(); const g = groups().get(x.table_id ? "t:" + x.table_id : "r:" + x.ref); x.orders = g ? g.orders : []; x.total = g ? g.total : 0; if (g) x.label = g.label; draw(); }
+function drawOrder() {
+  const x = P.x, el = $("#pos-view");
+  el.innerHTML = topBar() + `<div class="pos-ord ${P.sheet ? "sheet-open" : ""}">
+    <aside class="pos-cats" id="pos-cats">${[["", "All"], ...P.d.cats.map((c) => [c.id, c.name])].map(([id, n]) => `<button type="button" data-cat="${id}" aria-pressed="${P.cat === id}">${esc(n)}</button>`).join("")}</aside>
+    <section class="pos-mid"><div class="pos-find"><button class="btn sm" data-p="view" data-id="tables">← Tables</button><b class="pos-lbl">${esc(x.label)}${x.kind !== "dine_in" ? ` <span class="pill">${x.kind === "takeaway" ? "Takeaway" : "Delivery"}</span>` : ""}</b>
+      <input id="pos-q" type="search" placeholder="Search item  ( / )" value="${esc(P.search)}" autocomplete="off" aria-label="Search items"></div><div id="pos-items" class="pos-items"></div></section>
+    <section class="pos-cart" id="pos-cart"></section>
+    <button class="pos-cbar" data-p="sheet" id="pos-cbar"></button></div>`;
+  drawItems(); drawCart();
+}
+function drawItems() {
+  const s = P.search.trim().toLowerCase(), list = P.d.items.filter((i) => (!P.cat || i.category_id === P.cat) && (!s || i.name.toLowerCase().includes(s)));
+  const inCart = (id) => P.cart.filter((c) => c.item_id === id).reduce((t, c) => t + c.qty, 0);
+  $("#pos-items").innerHTML = list.map((i) => { const n = inCart(i.id); return `<button type="button" class="pos-i ${n ? "in" : ""}" data-it="${i.id}" ${i.available ? "" : "disabled"}>${n ? `<em class="pos-n">${n}</em>` : ""}<span class="pos-in">${foodMark(i.food_type)} ${esc(i.name)}</span><b class="num">${inr(i.price)}</b>${i.available ? "" : "<small>sold out</small>"}</button>`; }).join("")
+    || `<p class="muted small">${P.d.items.length ? "No item matches." : "No items yet. Add them under QR menu."}</p>`;
+}
+function drawCart() {
+  const x = P.x, sent = sentLines(x), c = calc(allLines(x)), items = allLines(x).reduce((t, l) => t + l.qty, 0);
+  const cb = $("#pos-cbar"); if (cb) cb.innerHTML = items ? `<span>${items} item${items > 1 ? "s" : ""}${P.cart.length ? ` · ${P.cart.reduce((t, l) => t + l.qty, 0)} new` : ""}</span><b class="num">${inr(c.total)} ›</b>` : "<span>Tap items to add</span>";
+  const el = $("#pos-cart"); if (!el) return;
+  if (P.settle) return drawSettle(el);
+  el.innerHTML = `<div class="pos-ch"><b>${esc(x.label)}</b><button class="btn sm ghost pos-close" data-p="sheet" aria-label="Close order">✕</button></div>
+    <div class="pos-lines">${sent.length ? `<div class="pos-sec">Sent to kitchen</div>${sent.map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}${i.note ? ` <i>(${esc(i.note)})</i>` : ""}${i.src === "qr" ? ' <span class="pill">QR</span>' : ""}</span><span class="num">${inr2(i.qty * i.price)}</span>${can() ? `<button class="pos-x" data-rm="${i.id}" aria-label="Remove ${esc(i.name)}">✕</button>` : ""}</div>`).join("")}` : ""}
+      ${P.cart.length ? `<div class="pos-sec">New</div>${P.cart.map((l, n) => `<div class="pos-l new"><span>${esc(l.name)}<input data-note="${n}" value="${esc(l.note)}" placeholder="+ note" aria-label="Note for ${esc(l.name)}"></span>
+        <span class="pos-qty"><button data-dec="${n}" aria-label="One less">−</button><b class="num">${l.qty}</b><button data-inc="${n}" aria-label="One more">+</button></span><span class="num">${inr2(l.qty * l.price)}</span></div>`).join("")}` : ""}
+      ${!sent.length && !P.cart.length ? `<p class="muted small" style="padding:20px 0;text-align:center">Tap items to add them.</p>` : ""}</div>
+    <div class="pos-tot">${c.disc || c.serv || c.tax ? `<div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.serv ? `<div><span>Service</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}` : ""}
+      <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
+    <div class="pos-act">
+      <button class="btn" id="pos-kot" ${can() && P.cart.length ? "" : "disabled"}>🧾 KOT${P.cart.length ? ` (${P.cart.reduce((t, l) => t + l.qty, 0)})` : ""}</button>
+      <button class="btn" id="pos-bill" ${can() && items ? "" : "disabled"}>₹ Bill…</button>
+      <button class="btn primary pos-cash" id="pos-cash" ${can() && items ? "" : "disabled"}>✓ Cash ${inr(c.total)}</button>
+      ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move table</button>` : ""}</div>`;
+  wireCart(el);
+}
+function wireCart(el) {
+  const x = P.x;
+  el.onclick = async (e) => {
+    const i = e.target.closest("[data-inc]"), d = e.target.closest("[data-dec]"), rm = e.target.closest("[data-rm]");
+    if (i) { P.cart[+i.dataset.inc].qty++; drawCart(); drawItems(); return; }
+    if (d) { const c = P.cart[+d.dataset.dec]; c.qty--; if (c.qty <= 0) P.cart.splice(+d.dataset.dec, 1); drawCart(); drawItems(); return; }
+    if (rm) { if (!rm.dataset.sure) { rm.dataset.sure = 1; rm.textContent = "Remove?"; rm.classList.add("sure"); setTimeout(() => { if (rm.isConnected) { delete rm.dataset.sure; rm.textContent = "✕"; rm.classList.remove("sure"); } }, 4000); return; }
+      try { await q(sb.rpc("pos_remove_item", { p_item: rm.dataset.rm })); await refreshOpen(); toast("Removed"); } catch (err) { toast(err.message, "error"); } return; }
+  };
+  el.oninput = (e) => { const n = e.target.dataset.note; if (n != null) P.cart[+n].note = e.target.value; };
+  const kot = $("#pos-kot", el); if (kot) kot.onclick = () => guardBtn(kot, sendKot);
+  const bill = $("#pos-bill", el); if (bill) bill.onclick = () => guardBtn(bill, async () => { if (P.cart.length) await sendKot(); P.settle = { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: "", phone: "" }; drawCart(); });
+  const cash = $("#pos-cash", el); if (cash) cash.onclick = () => guardBtn(cash, async () => { if (P.cart.length) await sendKot(); await settle({ mode: "cash", disc: 0, pct: false }); });
+  const mv = $("#pos-move", el); if (mv) mv.onclick = () => formModal({ title: `Move ${x.label} to`, submitLabel: "Move", fields: [{ key: "to", label: "Table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, t.label + (groups().get("t:" + t.id) ? " (running: joins it)" : "")]) }],
+    onSave: async (v) => { const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to })); toast(`Moved to ${r.to}`); P.view = "tables"; P.x = null; await reload(); } });
+}
+const guardBtn = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message, "error"); } if (btn.isConnected) btn.disabled = false; };
+async function sendKot() {
+  const x = P.x, cart = P.cart;
+  const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note })) } }));
+  printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = []; await refreshOpen(); toast(`KOT ${r.order_no} sent`);
+}
+function drawSettle(el) {
+  const S = P.settle, c = calc(sentLines(P.x), S.disc, S.pct);
+  const paidSplit = Object.values(S.split).reduce((t, v) => t + v, 0);
+  el.innerHTML = `<div class="pos-ch"><b>Bill · ${esc(P.x.label)}</b><button class="btn sm ghost" data-set="back">← Order</button></div>
+    <div class="pos-lines">${sentLines(P.x).map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}</span><span class="num">${inr2(i.qty * i.price)}</span></div>`).join("")}</div>
+    <div class="pos-set"><label>Discount <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"><select id="ps-dt" style="width:auto"><option value="amount">₹</option><option value="percent" ${S.pct ? "selected" : ""}>%</option></select></span></label>
+      <details ${S.name || S.phone ? "open" : ""}><summary class="small">+ Customer (name, WhatsApp)</summary><div class="row" style="gap:6px;margin-top:6px"><input id="ps-n" value="${esc(S.name)}" placeholder="Name" style="flex:1">${phoneInput("ps-p", { value: S.phone, placeholder: "WhatsApp number" })}</div></details></div>
+    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
+      <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
+    <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}">${l}</button>`).join("")}</div>
+    ${S.mode === "split" ? `<div class="pos-split">${MODES.map(([k, l]) => `<label>${l}<input data-sp="${k}" type="number" min="0" step="1" value="${S.split[k] || ""}" placeholder="0"></label>`).join("")}<p class="small">${paidSplit === c.total ? `<span style="color:var(--good)">✓ Adds up</span>` : paidSplit < c.total ? `${inr(c.total - paidSplit)} left (stays due)` : `<span style="color:var(--bad)">${inr(paidSplit - c.total)} too much</span>`}</p></div>` : ""}
+    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${S.mode === "unpaid" ? "Save unpaid & print" : S.mode === "split" ? "Settle & print" : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)} · print`}</button></div>`;
+  const re = () => { const pos = document.activeElement?.id; drawCart(); if (pos) { const f = $("#" + pos); if (f) { f.focus(); const v = f.value; if (f.setSelectionRange && f.type !== "number") f.setSelectionRange(v.length, v.length); } } };
+  $("#ps-d", el).oninput = (e) => { S.disc = +e.target.value || 0; re(); }; $("#ps-dt", el).onchange = (e) => { S.pct = e.target.value === "percent"; re(); };
+  $("#ps-n", el).oninput = (e) => (S.name = e.target.value);
+  el.onclick = (e) => { const b = e.target.closest("[data-pm]"); if (b) { S.mode = b.dataset.pm; if (S.mode === "split" && !paidSplit) S.split.cash = calc(sentLines(P.x), S.disc, S.pct).total; drawCart(); }
+    if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); } };
+  el.oninput = (e) => { if (e.target.dataset.sp) { S.split[e.target.dataset.sp] = +e.target.value || 0; re(); } };
+  $("#ps-go", el).onclick = (e) => guardBtn(e.currentTarget, () => { S.phone = readPhone("ps-p", el) || ""; return settle(S); });
+}
+// Save the bill. Single payment modes are saved as "unpaid" then paid in full, so the amount always matches the database's total exactly.
+async function settle(S) {
+  const x = P.x;
+  const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "" };
+  let b;
+  if (S.mode === "split") b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, payments: Object.entries(S.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })) } }));
+  else { b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, unpaid: true } }));
+    if (S.mode !== "unpaid" && +b.due > 0) b = await q(sb.rpc("pos_bill_pay", { p_bill: b.id, p_mode: S.mode, p_amount: +b.due })); }
+  printBill(b); toast(b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`);
+  P.view = "tables"; P.x = null; P.settle = null; await reload();
+}
+async function refreshOpen() { const x = P.x; await load(); const g = groups().get(x.table_id ? "t:" + x.table_id : "r:" + x.ref); x.orders = g ? g.orders : []; x.total = g ? g.total : 0; if (g) x.label = g.label; drawCart(); drawItems(); }
 const reload = async () => { await load(); draw(); };
 
 const tryPrint = (lines, html) => printReceipt(lines, html).catch((err) => { toast(`Printer: ${err.message}. Opening the normal print window.`, "error"); html(); });
@@ -115,38 +183,6 @@ function printKot(r, cart, x) {
 }
 
 // ---------- bill ----------
-function billModal(x) {
-  const st = P.d.settings, lines = new Map(); x.orders.forEach((o) => o.order_items.forEach((i) => { const k = i.name + "|" + i.price, l = lines.get(k) || { name: i.name, price: +i.price, qty: 0 }; l.qty += +i.qty; lines.set(k, l); }));
-  const L = [...lines.values()], sub = L.reduce((t, l) => t + l.qty * l.price, 0), first = x.orders.find((o) => o.customer_name || o.customer_phone) || {};
-  const pay = { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, unpaid: false };
-  const calc = () => { const dv = +($("#pb-d")?.value || 0), pct = $("#pb-dt")?.value === "percent";
-    const disc = pct ? Math.round(sub * Math.min(100, Math.max(0, dv))) / 100 : Math.min(sub, Math.max(0, dv)), serv = Math.round((sub - disc) * (+st.service_charge || 0)) / 100, base = sub - disc + serv;
-    let tax = 0, tot = base; if (+st.gst_rate) { if (st.gst_inclusive) tax = Math.round((base - base / (1 + st.gst_rate / 100)) * 100) / 100; else { tax = Math.round(base * st.gst_rate) / 100; tot = base + tax; } }
-    const r = Math.round(tot); return { disc, serv, tax, round: +(r - tot).toFixed(2), total: r }; };
-  const m = openModal(`<div class="modal-head"><h2>Bill · ${esc(x.label)}</h2><button class="btn ghost" data-close>Close</button></div>
-    <div class="table-wrap"><table style="min-width:0"><tbody>${L.map((l) => `<tr><td>${l.qty} × ${esc(l.name)}</td><td class="num">${inr2(l.qty * l.price)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="fields" style="margin-top:10px"><div class="field"><label for="pb-d">Discount</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="pb-d" type="number" min="0" step="1" value="0"><select id="pb-dt" style="width:auto"><option value="amount">₹</option><option value="percent">%</option></select></div></div>
-      <div class="field"><label for="pb-n">Customer name</label><input id="pb-n" value="${esc(first.customer_name || "")}" placeholder="Optional"></div>
-      <div class="field"><label for="pb-p">WhatsApp number</label>${phoneInput("pb-p", { value: first.customer_phone || "", placeholder: "Optional" })}</div></div>
-    <table class="gc-tot" style="width:100%;margin-top:8px"><tbody id="pb-t"></tbody></table>
-    <div class="field" style="margin-top:10px"><label>Payment</label><div class="chips" id="pb-m">${[...MODES, ["split", "Split"], ["unpaid", "Keep unpaid"]].map(([k, l]) => `<button type="button" class="chip" data-m="${k}" aria-pressed="${k === "cash"}">${l}</button>`).join("")}</div>
-      <div id="pb-split" class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap" hidden>${MODES.map(([k, l]) => `<label class="small">${l} ₹<input data-sp="${k}" type="number" min="0" step="1" value="0" style="width:100px"></label>`).join("")}</div><p class="small" id="pb-msg" style="margin:6px 0 0"></p></div>
-    <div class="modal-foot"><button class="btn" id="pb-back">Back</button><button class="btn primary" id="pb-go">✓ Save & print bill</button></div>`);
-  $("#pb-back", m).onclick = () => openOrder(x.table_id ? "t:" + x.table_id : "r:" + x.ref, x);
-  const drawT = () => { const c = calc(); $("#pb-t", m).innerHTML = `<tr><td>Subtotal</td><td class="num">${inr2(sub)}</td></tr>${c.disc ? `<tr><td>Discount</td><td class="num">−${inr2(c.disc)}</td></tr>` : ""}${c.serv ? `<tr><td>Service charge ${+st.service_charge}%</td><td class="num">${inr2(c.serv)}</td></tr>` : ""}${c.tax ? `<tr><td>GST ${+st.gst_rate}%${st.gst_inclusive ? " (included)" : ""}</td><td class="num">${inr2(c.tax)}</td></tr>` : ""}${Math.abs(c.round) >= 0.01 ? `<tr><td>Round off</td><td class="num">${inr2(c.round)}</td></tr>` : ""}<tr class="g"><td>Total</td><td class="num">${inr(c.total)}</td></tr>`;
-    if (pay.mode === "split") { const s = Object.values(pay.split).reduce((t, v) => t + v, 0); $("#pb-msg", m).innerHTML = s === c.total ? `<span style="color:var(--good)">✓ Adds up to ${inr(c.total)}</span>` : s < c.total ? `${inr(c.total - s)} left (stays as due)` : `<span style="color:var(--bad)">${inr(s - c.total)} too much</span>`; }
-    else $("#pb-msg", m).textContent = pay.mode === "unpaid" ? "The bill is saved as unpaid and pinned on the POS until you collect it." : ""; };
-  drawT(); m.oninput = (e) => { if (e.target.dataset.sp) pay.split[e.target.dataset.sp] = +e.target.value || 0; drawT(); }; $("#pb-dt", m).onchange = drawT;
-  $("#pb-m", m).onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; pay.mode = b.dataset.m; $$("#pb-m [data-m]", m).forEach((y) => y.setAttribute("aria-pressed", y === b)); $("#pb-split", m).hidden = pay.mode !== "split";
-    if (pay.mode === "split" && !Object.values(pay.split).some(Boolean)) { pay.split.cash = calc().total; $('[data-sp="cash"]', m).value = pay.split.cash; } drawT(); };
-  $("#pb-go", m).onclick = async (e) => { const btn = e.currentTarget, c = calc();
-    const payments = pay.mode === "unpaid" ? [] : pay.mode === "split" ? Object.entries(pay.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })) : [{ mode: pay.mode, amount: c.total }];
-    if (payments.reduce((t, p) => t + p.amount, 0) > c.total) return toast("Payments are more than the bill", "error");
-    btn.disabled = true;
-    try { const b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: +$("#pb-d", m).value || 0, discount_type: $("#pb-dt", m).value, payments, unpaid: pay.mode === "unpaid", customer_name: $("#pb-n", m).value.trim(), customer_phone: readPhone("pb-p", m) || "" } }));
-      closeModal(); printBill(b); toast(b.status === "paid" ? `Bill ${b.bill_no} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`); await reload(); }
-    catch (err) { btn.disabled = false; toast(err.message, "error"); } };
-}
 function printBill(b) {
   const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
   const R = (n) => "Rs." + (+n).toFixed(2), when = new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -197,10 +233,15 @@ function settingsForm() {
 }
 
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-p]"); if (!el || !$("#pos-view")?.contains(el)) return;
+  if (!$("#pos-view")) return;
+  const cat = e.target.closest("#pos-cats [data-cat]"); if (cat) { P.cat = cat.dataset.cat; $$("#pos-cats [data-cat]").forEach((y) => y.setAttribute("aria-pressed", y === cat)); return drawItems(); }
+  const it = e.target.closest("#pos-items [data-it]"); if (it) { const m = P.d.items.find((i) => i.id === it.dataset.it), c = P.cart.find((y) => y.item_id === m.id && !y.note);
+    if (c) c.qty++; else P.cart.push({ item_id: m.id, name: m.name, price: +m.price, qty: 1, note: "" }); P.settle = null; drawCart(); drawItems(); return; }
+  const el = e.target.closest("[data-p]"); if (!el || !$("#pos-view").contains(el)) return;
   const a = el.dataset.p, id = el.dataset.id;
   try {
-    if (a === "tab") { P.tab = id; return draw(); }
+    if (a === "view") { if (P.view === "order" && P.cart.length && !el.dataset.sure) { el.dataset.sure = 1; return toast(`${P.cart.length} new item(s) not sent. Tap again to leave without them.`, "error"); } P.view = id; P.x = null; P.cart = []; P.settle = null; return draw(); }
+    if (a === "sheet") { P.sheet = !P.sheet; $(".pos-ord")?.classList.toggle("sheet-open", P.sheet); return; }
     if (a === "open") return openOrder(id);
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
@@ -214,13 +255,24 @@ document.addEventListener("click", async (e) => {
       await q(sb.rpc("pos_bill_void", { p_bill: b.id, p_reason: "" })); toast("Bill cancelled"); await reload(); }
   } catch (err) { toast(err.message, "error"); }
 });
+document.addEventListener("input", (e) => { if (e.target.id !== "pos-q") return; P.search = e.target.value; drawItems(); });
+document.addEventListener("keydown", (e) => {
+  if (!$("#pos-view") || P.view !== "order" || document.querySelector(".modal")) return;
+  const q2 = $("#pos-q"); if (!q2) return;
+  if (e.key === "/" && (document.activeElement === q2 ? !q2.value : !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))) { e.preventDefault(); q2.focus(); q2.select(); }
+  if (document.activeElement === q2 && e.key === "Enter") { e.preventDefault(); $("#pos-items [data-it]:not([disabled])")?.click(); q2.select(); }
+  if (document.activeElement === q2 && e.key === "Escape") { P.search = ""; q2.value = ""; drawItems(); }
+});
 
 export function registerPos(api) {
   A = api;
+  window.addEventListener("hashchange", () => { if (!A.isRoute("pos")) document.body.classList.remove("pos-mode"); });
   api.VIEWS.pos = () => `<div id="pos-view"><div class="loading"><span class="spinner"></span></div></div>`;
   api.after.pos = async () => {
+    document.body.classList.add("pos-mode");
     try { await load(); draw(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     clearInterval(P.timer);
-    P.timer = setInterval(async () => { if (!A.isRoute("pos")) return clearInterval(P.timer); if (document.querySelector(".modal")) return; try { await load(); draw(); } catch {} }, 15000);
+    P.timer = setInterval(async () => { if (!A.isRoute("pos")) { document.body.classList.remove("pos-mode"); return clearInterval(P.timer); }
+      if (document.querySelector(".modal") || P.view === "order") return; try { await load(); draw(); } catch {} }, 15000);
   };
 }
