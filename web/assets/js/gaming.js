@@ -229,11 +229,12 @@ function card(st, s, w) {
         return `${esc(p)}: 🎮 ${inr(g)}${sn ? ` + 🍿 ${inr(sn)}` : ""}${sn ? ` = <b>${inr(g + sn)}</b>` : ""}`; }).join(" · "); })()}</div></div>` : "";
   const ig = {}; c.items.forEach((i) => (ig[i.name] = (ig[i.name] || 0) + +i.qty));
   const items = c.items.length ? `<div class="muted small">🍿 ${Object.entries(ig).map(([n, q]) => `${q}× ${esc(n)}`).join(", ")} · ${inr(c.items_total)}</div>` : "";
+  const offers = offersFor(s), offBtn = !s.game && offers.length ? `<button class="btn sm" data-g="offer" data-s="${s.id}" title="Charge the offer price from the start">❄ ${esc(offers.length === 1 ? offers[0].name : "Offer")}</button>` : "";
   const acts = !w ? "" : s.status === "billing"
     ? `<button class="btn sm" data-g="resume" data-s="${s.id}">↺ Resume</button><button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="bill" data-s="${s.id}">🧾 Bill</button>`
     : `${s.status === "paused" ? `<button class="btn sm primary" data-g="resume" data-s="${s.id}">▶ Resume</button>` : `<button class="btn sm" data-g="pause" data-s="${s.id}">⏸ Pause</button>`}
        <button class="btn sm" data-g="extend" data-s="${s.id}">＋ Time</button><button class="btn sm" data-g="snack" data-s="${s.id}">🍿 Snack</button>
-       ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button><button class="btn sm" data-g="mklp" data-s="${s.id}" title="Customer says it's an LP match">🏆 Make LP</button>`}
+       ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button><button class="btn sm" data-g="mklp" data-s="${s.id}" title="Customer says it's an LP match">🏆 Make LP</button>`}${offBtn}
        <button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="stop" data-s="${s.id}" style="background:var(--good);border-color:var(--good)">■ Stop & bill</button>`;
   return `<div class="gc-st ${s.status}" data-gc="${s.id}">
     <div class="gc-hd"><div><div class="gc-nm">${esc(st.name)}</div><div class="muted small">${esc(st.type)} · ${s.game ? `🕹️ <b>${esc(s.game)}</b>` : +st.included_players === 1 && +st.extra_player_rate > 0 && s.players <= 2 && !s.is_lp ? (s.players === 2 ? "Duo" : "Solo") : `${s.players} player${s.players > 1 ? "s" : ""}`}</div></div>
@@ -293,6 +294,7 @@ document.addEventListener("click", async (e) => {
   if (a === "snack") return snackModal(s.id);
   if (a === "split") return splitModal(s.id);
   if (a === "mklp") return makeLP(s);
+  if (a === "offer") return offerSwitch(s);
   if (a === "edit") return editModal(s);
   if (a === "more") return moreModal(s);
   if (a === "stop" || a === "bill") return checkout(s.id, b);
@@ -479,6 +481,21 @@ function editModal(s) {
     values: { customer_name: s.customer_name, customer_phone: s.customer_phone || "", players: s.players, booked_minutes: s.booked_minutes, notes: s.notes },
     onSave: async (v) => { await rpc("gc_action", { p_session: s.id, p_action: "update", p: v }); toast("Saved"); refresh(); } });
 }
+// offers (e.g. winter offer) this game can switch to: set on its station, and the game started inside the offer's days and hours
+function offersFor(s) {
+  const st = (G.board?.stations || []).find((x) => x.id === s.station_id); if (!st || !(st.games || []).length) return [];
+  const ist = new Date(Date.parse(s.start_at) + 5.5 * 36e5), t = ist.toISOString().slice(11, 16), dow = ist.getUTCDay() || 7;
+  return st.games.filter((g) => (g.from || g.until || g.days) && (!g.from || t >= g.from) && (!g.until || t < g.until) && (!g.days || g.days.includes(dow)));
+}
+async function offerSwitch(s) {
+  const offers = offersFor(s); if (!offers.length) return;
+  const pick1 = async (g) => { if (!(await confirmBox(`Switch to ${g.name}?`, `${esc(s.calc.station.name)} will be charged ${inr(g.rate)}/hr from the start (${tm(s.start_at)}) instead of ${inr(s.calc.rate_hour)}/hr.`, `❄ ${g.name}`))) return;
+    guard(null, async () => { await rpc("gc_set_game", { p_session: s.id, p_game: g.name }); toast(`Now on ${g.name} · ${inr(g.rate)}/hr`); await refresh(); }); };
+  if (offers.length === 1) return pick1(offers[0]);
+  const m = openModal(`<div class="modal-head"><h2>Switch price · ${esc(s.calc.station.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <div class="gc-choice">${offers.map((g, i) => `<button data-of="${i}">❄ ${esc(g.name)}<small>${inr(g.rate)}/hr from the start</small></button>`).join("")}</div>`);
+  m.querySelectorAll("[data-of]").forEach((x) => (x.onclick = () => { closeModal(); pick1(offers[+x.dataset.of]); }));
+}
 // normal game → LP match (the customer tells after starting); time so far is the first game, split it with ✂ LP split
 function makeLP(s) {
   const first = (s.customer_name || "").split(/\s+vs\s+/i)[0].trim();
@@ -496,13 +513,14 @@ function makeLP(s) {
 function moreModal(s) {
   const free = G.board.stations.filter((st) => !G.board.sessions.some((x) => x.station_id === st.id));
   const m = openModal(`<div class="modal-head"><h2>${esc(s.calc.station.name)}</h2><button class="btn ghost" data-close>Close</button></div><div class="grid" style="gap:8px">
-    <button class="btn" data-m="edit">✎ Customer, players, booked time</button>${s.is_lp ? `<button class="btn" data-m="split">✂ LP games so far</button>` : `<button class="btn" data-m="mklp">🏆 Make it an LP match</button>`}
+    <button class="btn" data-m="edit">✎ Customer, players, booked time</button>${s.is_lp ? `<button class="btn" data-m="split">✂ LP games so far</button>` : `<button class="btn" data-m="mklp">🏆 Make it an LP match</button>`}${s.game ? `<button class="btn" data-m="normal">↩ Back to normal price (not ${esc(s.game)})</button>` : ""}
     <button class="btn" data-m="snack">🍿 Snacks on this session</button>${s.customer_phone ? `<button class="btn wa" data-m="wa">💬 Time reminder on WhatsApp</button>` : ""}
     <div class="row"><select id="g-to" style="flex:1"><option value="">Move to another station…</option>${free.map((st) => `<option value="${st.id}">${esc(st.name)} (${esc(st.type)})</option>`).join("")}</select><button class="btn" data-m="move">Move</button></div>
     <button class="btn danger" data-m="cancel">✕ Cancel session (no bill)</button></div>`);
   m.onclick = async (e) => { const x = e.target.closest("[data-m]")?.dataset.m; if (!x) return;
     if (x === "edit") return editModal(s); if (x === "split") return splitModal(s.id); if (x === "snack") return snackModal(s.id);
     if (x === "wa") return remindWA(s); if (x === "mklp") return makeLP(s);
+    if (x === "normal") return guard(null, async () => { await rpc("gc_set_game", { p_session: s.id, p_game: null }); closeModal(); toast("Back to normal price"); await refresh(); });
     if (x === "move") return guard(null, async () => { const v = $("#g-to", m).value; if (!v) throw new Error("Pick a station"); await rpc("gc_action", { p_session: s.id, p_action: "transfer", p: { station_id: v } }); closeModal(); toast("Moved"); await refresh(); });
     if (x === "cancel") formModal({ title: "Cancel session", submitLabel: "Cancel session", fields: [{ key: "reason", label: "Reason", required: true, full: true }],
       onSave: async (v) => { await rpc("gc_action", { p_session: s.id, p_action: "cancel", p: v }); toast("Session cancelled"); refresh(); } });
