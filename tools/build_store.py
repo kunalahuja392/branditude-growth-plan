@@ -60,6 +60,19 @@ P = {
 }
 ORDER = ["rev", "loy", "stf", "qr"]
 
+SEO_TITLE = {
+ "rev": "Get More Google Reviews: Review QR & Feedback | Branditude",
+ "loy": "Digital Loyalty Card for Cafés, Salons & Shops | Branditude",
+ "stf": "Staff Attendance & Salary App for Shops | Branditude",
+ "qr":  "QR Code Menu with Table Ordering | Branditude",
+}
+SEO_LEAD = {
+ "rev": "Get more 5-star Google reviews with a review QR and private feedback.",
+ "loy": "A digital loyalty stamp card for cafés, salons and shops.",
+ "stf": "Staff attendance with PIN check-in and automatic salary.",
+ "qr":  "A contactless QR code menu with table ordering for restaurants.",
+}
+
 def phone(k):
     if k == "rev":
         s = '''<div class="bizhead"><div class="bizlogo">C</div><div><b>Chai Point Café</b><div class="sub">MG Road, Nagpur</div></div></div>
@@ -101,15 +114,50 @@ def stage(k):
 
 FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">'
 
-def head(title, desc, theme="#ffffff"):
+SITE = "https://scale.branditudeglobal.com"
+PHONE = "+91-8855837148"
+FAQ_ACC = []   # FAQ items rendered on the page being built (for FAQPage structured data)
+PAGES = []     # paths written, for sitemap.xml
+ORG = {"@type":"Organization","@id":SITE+"/#org","name":"Branditude","alternateName":"Branditude Global","url":SITE+"/",
+       "logo":SITE+"/assets/img/branditude-logo.png","areaServed":"IN",
+       "contactPoint":{"@type":"ContactPoint","telephone":PHONE,"contactType":"sales","areaServed":"IN","availableLanguage":["English","Hindi"]}}
+
+def offer(name, desc, path, price):
+    return {"@type":"SoftwareApplication","name":name,"description":desc,"url":SITE+path,"applicationCategory":"BusinessApplication",
+            "operatingSystem":"Web, Android, iOS, Windows","provider":{"@id":SITE+"/#org"},
+            "offers":{"@type":"Offer","price":str(price),"priceCurrency":"INR","url":SITE+path,
+                      "priceSpecification":{"@type":"UnitPriceSpecification","price":str(price),"priceCurrency":"INR","unitText":"MONTH","valueAddedTaxIncluded":False}}}
+
+def head(title, desc, theme="#ffffff", path="/", crumbs=None, extra=None):
+    global FAQ_ACC
+    url = SITE + path
+    graph = [ORG]
+    if path == "/":
+        graph.append({"@type":"WebSite","@id":SITE+"/#site","name":"Branditude","url":SITE+"/","publisher":{"@id":SITE+"/#org"},"inLanguage":"en-IN"})
+    graph.append({"@type":"WebPage","@id":url+"#page","url":url,"name":title,"description":desc,"inLanguage":"en-IN","isPartOf":{"@id":SITE+"/#site"},"about":{"@id":SITE+"/#org"}})
+    if crumbs:
+        graph.append({"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":i+1,"name":n,"item":SITE+u} for i,(n,u) in enumerate([("Home","/")]+crumbs)]})
+    graph += extra or []
+    if FAQ_ACC:
+        graph.append({"@type":"FAQPage","mainEntity":[{"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}} for q,a in FAQ_ACC]})
+    FAQ_ACC = []
+    PAGES.append(path)
+    ld = json.dumps({"@context":"https://schema.org","@graph":graph}, ensure_ascii=False).replace("</", "<\\/")
+    t, d = html.escape(title), html.escape(desc)
     return f'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>{html.escape(title)}</title>
-<meta name="description" content="{html.escape(desc)}">
-<meta property="og:title" content="{html.escape(title)}"><meta property="og:description" content="{html.escape(desc)}"><meta property="og:image" content="https://scale.branditudeglobal.com/assets/img/branditude-logo.png">
+<title>{t}</title>
+<meta name="description" content="{d}">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="{url}">
+<link rel="alternate" hreflang="en-IN" href="{url}"><link rel="alternate" hreflang="x-default" href="{url}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Branditude"><meta property="og:locale" content="en_IN"><meta property="og:url" content="{url}">
+<meta property="og:title" content="{t}"><meta property="og:description" content="{d}"><meta property="og:image" content="{SITE}/assets/img/branditude-logo.png"><meta property="og:image:alt" content="Branditude logo">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{t}"><meta name="twitter:description" content="{d}"><meta name="twitter:image" content="{SITE}/assets/img/branditude-logo.png">
+<script type="application/ld+json">{ld}</script>
 <meta name="theme-color" content="{theme}">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/assets/icons/favicon-64.png">
@@ -147,6 +195,7 @@ def footer():
 </html>'''
 
 def faq(items):
+    FAQ_ACC.extend(items)
     return "".join(f'<details><summary>{html.escape(q)}</summary><p>{html.escape(a)}</p></details>' for q, a in items)
 
 CONTACT = '''<section class="contact" id="contact"><div class="wrap">
@@ -226,7 +275,7 @@ def home():
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn line" href="#plans">See prices</a><a class="btn wa" data-wa="Hi Branditude, I'd like to know more." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp us</a></div>
 {footer()}'''
-    return head("Branditude · Reviews, loyalty card, staff attendance & QR menu for local business", "Get more Google reviews, a digital loyalty card, staff attendance & salary, and a QR menu with table orders. From ₹199/month. Set up for you in 48 hours.") + "\n" + body
+    return head("More Google Reviews, Loyalty Card & QR Menu | Branditude", "Get more Google reviews, a digital loyalty card, staff attendance & salary, and a QR menu with table orders for cafés, salons, clinics, gyms and shops in India. From ₹199/month, set up in 48 hours.", path="/", extra=[offer(P[k]["name"], P[k]["tile"], "/"+P[k]["file"][:-5], {"rev":299,"loy":199,"stf":299,"qr":249}[k]) for k in ORDER]) + "\n" + body
 
 def product(k):
     p = P[k]
@@ -288,8 +337,9 @@ def product(k):
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><button class="btn primary" data-buy="{p["slug"]}">Buy · <span data-price="{p["slug"]}">{PRICE[p["slug"]]}</span></button><a class="btn wa" data-wa="Hi Branditude, I'd like to know more about {p["name"]}." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    desc = f'{p["name"]} by Branditude: {p["tile"]} From ₹{ {"rev":299,"loy":199,"stf":299,"qr":249}[k] }/month, set up for you in 48 hours.'
-    return head(f'{p["name"]} for your business · Branditude', desc) + "\n" + body
+    desc = f'{SEO_LEAD[k]} {p["tile"]} From ₹{ {"rev":299,"loy":199,"stf":299,"qr":249}[k] }/month, set up for you in 48 hours.'
+    path = "/" + p["file"][:-5]
+    return head(SEO_TITLE[k], desc, path=path, crumbs=[(p["name"], path)], extra=[offer(p["name"], desc, path, {"rev":299,"loy":199,"stf":299,"qr":249}[k])]) + "\n" + body
 
 def gaming():
     feats = [("Live station timers","Start, pause, add time and move stations from any staff phone. No double bookings."),("LP (loser pays) matches","Player names, a split after every game, the winner noted, and each player's share on the bill."),("15-minute warning","Staff get a popup before booked time ends, with one-tap extend or a WhatsApp reminder."),("Happy hours & Sunday prices","Prices by day and time, worked out minute by minute, so a session across 4 pm is billed right."),("Snacks & stock","Drinks and snacks on the same bill, stock counted, low-stock alerts."),("Bills your way","Cash, UPI, card, split or pay later. Thermal and A4 bills with a UPI pay link.")]
@@ -321,7 +371,7 @@ def gaming():
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#gplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the Gaming Club software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    return head("Gaming club software: timers, LP billing & bookings · Branditude", "Live station timers, LP (loser pays) splits, happy-hour pricing, snacks and bills for gaming cafés. Two plans from ₹850/month.", "#0e1426") + "\n" + body
+    return head("Gaming Café Software: Timers & LP Billing | Branditude", "Live station timers, LP (loser pays) splits, happy-hour pricing, snacks and bills for gaming cafés. Two plans from ₹850/month.", "#0e1426", path="/gaming", crumbs=[("Gaming club software","/gaming")], extra=[offer("Gaming club software","Station timers, LP billing, happy-hour pricing and bookings for gaming cafés.","/gaming",850)]) + "\n" + body
 
 def video(name, poster_alt):
     YT = {"loyalty-card":"rjPXKH472gU","reviews":"PDeeu6PB3qo","staff-attendance":"z2e94Q4m0bI","qr-menu":"tsuF1ozTq7k","gaming":"ttekcWY9nN0","restaurant-app":"TJZzpsDMr9s"}
@@ -406,7 +456,7 @@ def restaurant():
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#callback">Call me back</a><a class="btn wa" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with Porter delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    return head("Your own restaurant ordering app with Porter delivery · Branditude", "Take delivery orders on your own app with 0% commission. Orders come to you, Porter delivers automatically. Starting ₹1,499/month.", "#ffffff") + "\n" + body
+    return head("Restaurant Ordering App, 0% Commission | Branditude", "Take delivery orders on your own app with 0% commission. Orders come to you, Porter delivers automatically. Starting ₹1,499/month.", "#ffffff", path="/restaurant-app", crumbs=[("Restaurant app","/restaurant-app")], extra=[offer("Restaurant ordering app with Porter delivery","Your own 0% commission food ordering app with automatic Porter delivery.","/restaurant-app",1499)]) + "\n" + body
 
 def demo():
     prods = [("Review & Feedback","rev"),("Loyalty Card","loy"),("Staff Attendance & Salary","stf"),("QR Menu","qr"),("Restaurant app + Porter delivery","rest"),("Gaming Club software","game"),("Not sure yet","")]
@@ -435,11 +485,22 @@ def demo():
 {CONTACT}
 </main>
 {footer()}'''
-    return head("Book a free demo · Branditude", "Book a free 15-minute demo of Branditude's review, loyalty, staff attendance, QR menu, restaurant app or gaming club software.") + "\n" + body
+    return head("Book a Free Demo | Branditude", "Book a free 15-minute demo of Branditude's review, loyalty, staff attendance, QR menu, restaurant app or gaming club software.", path="/demo", crumbs=[("Book a demo","/demo")]) + "\n" + body
 
 open(os.path.join(OUT, "index.html"), "w").write(home())
 for k in ORDER: open(os.path.join(OUT, P[k]["file"]), "w").write(product(k))
 open(os.path.join(OUT, "gaming.html"), "w").write(gaming())
 open(os.path.join(OUT, "restaurant-app.html"), "w").write(restaurant())
 open(os.path.join(OUT, "demo.html"), "w").write(demo())
+import datetime
+today = datetime.date.today().isoformat()
+PAGES.append("/privacy")
+open(os.path.join(OUT, "sitemap.xml"), "w").write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    "".join(f'  <url><loc>{SITE}{u}</loc><lastmod>{today}</lastmod></url>\n' for u in dict.fromkeys(PAGES)) + '</urlset>\n')
+open(os.path.join(OUT, "robots.txt"), "w").write(f"""User-agent: *
+Allow: /
+Disallow: /download/
+
+Sitemap: {SITE}/sitemap.xml
+""")
 print("built", OUT)
