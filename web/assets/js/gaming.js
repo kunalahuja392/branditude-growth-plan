@@ -116,6 +116,28 @@ function duesHtml(rows) {
     <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> ${dueSplit(b)} <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
       <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
+// fix how a bill was paid (e.g. entered as cash, was UPI); the amount paid stays the same
+function payModeModal(b, pays) {
+  const paid = +b.paid, sum = (k) => pays.filter((p) => p.mode === k).reduce((t, p) => t + +p.amount, 0);
+  const m = openModal(`<div class="modal-head"><h2>Change payment · ${esc(b.number)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p style="margin-top:-4px">Paid <b>${inr2(paid)}</b>. Change how it was paid; the total stays the same.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0 12px"><button class="btn sm" data-all="cash">All cash</button><button class="btn sm" data-all="upi">All UPI</button><button class="btn sm" data-all="card">All card</button></div>
+    <div class="fields"><div class="field"><label>💵 Cash (₹)</label><input id="pm-cash" type="number" inputmode="decimal" min="0" step="1" value="${sum("cash") || ""}"></div>
+      <div class="field"><label>📱 UPI / online (₹)</label><input id="pm-upi" type="number" inputmode="decimal" min="0" step="1" value="${sum("upi") || ""}"></div>
+      <div class="field"><label>💳 Card (₹)</label><input id="pm-card" type="number" inputmode="decimal" min="0" step="1" value="${sum("card") || ""}"></div></div>
+    <p id="pm-sum" style="margin:10px 0 0"></p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="pm-go">✓ Save</button></div>`);
+  const v = (id) => Math.max(0, +$(id, m).value || 0), tot = () => v("#pm-cash") + v("#pm-upi") + v("#pm-card");
+  const draw = () => { const d = Math.round((paid - tot()) * 100) / 100; $("#pm-sum", m).innerHTML = d === 0 ? '<span style="color:var(--good)">✓ Adds up to ' + inr2(paid) + "</span>" : `<span style="color:var(--bad)">${d > 0 ? inr2(d) + " still to put somewhere" : inr2(-d) + " too much"}</span>`; };
+  m.addEventListener("input", draw);
+  m.querySelectorAll("[data-all]").forEach((x) => (x.onclick = () => { ["cash", "upi", "card"].forEach((k) => ($(`#pm-${k}`, m).value = k === x.dataset.all ? paid : "")); draw(); }));
+  // typing cash fills the rest as UPI (most common fix)
+  $("#pm-cash", m).addEventListener("input", () => { $("#pm-upi", m).value = Math.max(0, Math.round((paid - v("#pm-cash") - v("#pm-card")) * 100) / 100) || ""; draw(); });
+  draw();
+  $("#pm-go", m).onclick = () => guard($("#pm-go", m), async () => { if (Math.round((paid - tot()) * 100) !== 0) throw new Error(`Must add up to ${inr2(paid)}`);
+    const nb = await rpc("gc_bill_payments_edit", { p_bill: b.id, p: { cash: v("#pm-cash"), upi: v("#pm-upi"), card: v("#pm-card") } });
+    closeModal(); toast("Payment updated"); if (A.isRoute("gbills")) drawBills(); billModal({ ...b, ...nb }); });
+}
 // collect a pending bill: cash, UPI and card in any mix (e.g. ₹100 cash + ₹55 UPI)
 function payModal(b, after) {
   const due = +b.due;
@@ -960,11 +982,12 @@ async function billModal(b) {
     <table class="gc-tot" style="width:100%;min-width:0"><tbody><tr><td>Subtotal</td><td class="num">${inr2(b.subtotal)}</td></tr>${+b.discount ? `<tr><td>Discount</td><td class="num">−${inr2(b.discount)}</td></tr>` : ""}<tr><td>GST</td><td class="num">${inr2(b.tax)}</td></tr><tr class="g"><td>Total</td><td class="num">${inr(b.total)}</td></tr>
       <tr><td>Paid</td><td class="num">${inr2(b.paid)}</td></tr>${b.due > 0 ? `<tr><td style="color:var(--bad)">Pending</td><td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td></tr>` : ""}</tbody></table>
     ${b.lp ? `<h3>🏆 LP split</h3><div class="table-wrap"><table><tbody>${b.lp.players.map((p) => `<tr><td>${esc(p.player)}</td><td>${p.wins} win${p.wins === 1 ? "" : "s"}</td><td class="num"><b>${inr(p.payable)}</b></td></tr>`).join("")}</tbody></table></div>` : ""}
-    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}</p>` : ""}
+    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button>` : ""}</p>` : ""}
     <div class="modal-foot" style="justify-content:flex-start;flex-wrap:wrap"><a class="btn" target="_blank" href="${url}">📄 Open</a><a class="btn" target="_blank" href="${url}&print=thermal">🖨️ Thermal</a>
       ${b.customer_phone ? `<button class="btn wa" id="g-wb">💬 Send bill</button>` : ""}${b.due > 0 && b.status !== "void" && b.customer_phone ? `<button class="btn wa" id="g-wd">💬 Payment reminder</button>` : ""}
       ${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
   const on = (id, fn) => { const x = $(id, m); if (x) x.onclick = () => guard(x, fn); };
+  on("#g-pm", async () => payModeModal(b, pays));
   on("#g-wb", async () => sendWA("bill", b.id, b.customer_phone, await billText(b)));
   on("#g-wd", async () => sendWA("due", b.id, b.customer_phone, await dueText(b)));
   on("#g-pay", async () => payModal(b, () => { drawBills(); refreshDues(); }));
