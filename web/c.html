@@ -44,7 +44,7 @@ body{min-height:100vh;background:var(--paper)}
 <script type="module">
 // Public digital loyalty card: c.html?t=<card token>. No sign-in. The counter scans the QR to add a visit.
 import { sb } from "./assets/js/sb.js";
-import { $, esc, inr, loyaltyCard, rwLabel, prettyPhone, fmtDate } from "./assets/js/ui.js";
+import { $, esc, inr, loyaltyCard, pointsBox, rwLabel, prettyPhone, fmtDate } from "./assets/js/ui.js";
 const t = new URLSearchParams(location.search).get("t") || "";
 const el = $("#c");
 const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>Card not found</h2><p class="muted">${esc(m)}</p></div>`);
@@ -59,7 +59,7 @@ const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center
   const deal = (k) => (k.type === "percent" ? `${+k.value}% off${+k.max_discount ? ` (up to ${inr(k.max_discount)})` : ""}` : `${inr(k.value)} off`);
   el.innerHTML = `
     <div class="c-head"><div class="c-ic">${esc(B.icon || "🎁")}</div><div><h1>${esc(B.name)}</h1><p>Hi ${esc(C.name)}, here's your card${B.city ? " · " + esc(B.city) : ""}</p></div></div>
-    ${P.enabled ? loyaltyCard({ bizName: B.name, prog: P, rewards: R, customer: { ...C, name: C.name } }) : `<div class="c-sec"><h2>The loyalty card is paused</h2><p class="muted small">Your ${st} stamp${st === 1 ? "" : "s"} are saved.</p></div>`}
+    ${P.enabled ? loyaltyCard({ bizName: B.name, prog: P, rewards: R, customer: { ...C, name: C.name } }) : P.points_enabled ? pointsBox({ bizName: B.name, prog: P, customer: C }) : `<div class="c-sec"><h2>The loyalty card is paused</h2><p class="muted small">Your ${st} stamp${st === 1 ? "" : "s"} are saved.</p></div>`}
     <div class="c-qr"><div class="q" id="qr" aria-label="Your card QR code"></div><div><b>Show this at the counter</b><p>Staff scan it to add your visit. No need to share your number.</p></div></div>
     ${R.length ? `<div class="c-sec"><h2>Rewards on this card</h2>${R.map((r) => `<div class="c-rw ${+r.visit_no <= st ? "done" : ""}"><span class="v">Visit ${+r.visit_no}</span><span>${+r.visit_no === +P.stamps ? "🏆" : "🎁"} ${esc(rwLabel(r))}</span></div>`).join("")}</div>` : ""}
     ${(d.offers || []).length ? `<div class="c-sec"><h2>Offers for you</h2>${d.offers.map((k) => `<div class="c-off"><b>${esc(k.title || deal(k))}</b><div class="small" style="margin-top:6px">Use code <code>${esc(k.code)}</code>${k.title ? " · " + esc(deal(k)) : ""}${+k.min_bill ? ` · on bills above ${inr(k.min_bill)}` : ""}${k.expiry ? ` · till ${fmtDate(k.expiry)}` : ""}</div></div>`).join("")}</div>` : ""}

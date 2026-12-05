@@ -145,7 +145,10 @@ async function loadAll() {
   D.payWaiting = (await q(sb.from("payments").select("id").eq("business_id", BID).eq("kind", "subscription").eq("status", "pending").not("utr", "is", null).limit(1))).length > 0;
   Object.assign(D, { biz, customers, coupons, feedback, reminders, visits, prog: prog || { enabled: false, name: "Loyalty card", stamps: 10, theme: "saffron" }, rewards, wallet: wallet?.balance ?? 0, walletU: wallet?.utility_balance ?? 0 });
   D.settings = Object.fromEntries(settings.map((s) => [s.key, s.value]));
+  await loadRhythm();
 }
+// Each regular's recent visit days (3+ visits), used to spot people who broke their usual pattern
+async function loadRhythm() { D.rhythm = {}; try { (await q(sb.rpc("customer_rhythm", { p_business: BID }))).forEach((r) => (D.rhythm[r.c] = rhythmOf(r.d))); } catch {} }
 async function reload(...keys) {
   const map = {
     biz: async () => (D.biz = await q(sb.from("businesses").select("*, categories(id,name,icon,slug), packages(*)").eq("id", BID).single())),
@@ -153,8 +156,9 @@ async function reload(...keys) {
     coupons: async () => (D.coupons = await q(sb.from("coupons").select("*").eq("business_id", BID).order("created_at", { ascending: false }))),
     feedback: async () => (D.feedback = await q(sb.from("feedback").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(500))),
     reminders: async () => (D.reminders = await q(sb.from("reminders").select("*").eq("business_id", BID).order("due"))),
+    rhythm: loadRhythm,
     visits: async () => (D.visits = await q(sb.from("visits").select("*").eq("business_id", BID).gte("created_at", new Date(Date.now() - 60 * 864e5).toISOString()).order("created_at", { ascending: false }))),
-    loyalty: async () => { D.prog = await q(sb.from("loyalty_programs").select("*").eq("business_id", BID).maybeSingle()); D.rewards = await q(sb.from("loyalty_rewards").select("*").eq("business_id", BID).order("visit_no")); },
+    loyalty: async () => { D.prog = (await q(sb.from("loyalty_programs").select("*").eq("business_id", BID).maybeSingle())) || { enabled: false, name: "Loyalty card", stamps: 10, theme: "saffron" }; D.rewards = await q(sb.from("loyalty_rewards").select("*").eq("business_id", BID).order("visit_no")); },
     wallet: async () => { const w = await q(sb.from("wa_wallets").select("balance,utility_balance").eq("business_id", BID).maybeSingle()); D.wallet = w?.balance ?? 0; D.walletU = w?.utility_balance ?? 0; },
   };
   await Promise.all(keys.map((k) => map[k]()));
@@ -181,9 +185,35 @@ const reviewLink = () => (D.biz.google_review_link || "").trim();
 const fill = (tpl, c) => String(tpl || "").replace(/\{(\w+)\}/g, (m, k) => ({ name: (c?.name || "there").split(" ")[0], business: D.biz.name, review_link: reviewLink() || "[add your Google review link]" }[k] ?? m));
 const openComplaints = () => (D.feedback || []).filter((f) => f.status === "open").length;
 const loyOn = () => !!D.prog?.enabled;
+const ptsOn = () => !!D.prog?.points_enabled;
+/* Visit pattern: "every Sunday" (60%+ of recent visits on one weekday, about weekly) or "about every N days".
+   missed = how many of their usual visits have gone by since the last one. 2+ missed = lapsed, 1 = missed once. */
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function rhythmOf(days) {
+  const dt = (days || []).map((d) => new Date(d + "T00:00:00")).sort((a, b) => b - a); if (dt.length < 3) return null;
+  const today = new Date(todayISO() + "T00:00:00"), since = Math.round((today - dt[0]) / 864e5);
+  const recent = dt.slice(0, 12), gaps = recent.slice(0, -1).map((d, i) => Math.round((d - recent[i + 1]) / 864e5)).sort((a, b) => a - b);
+  const med = gaps.length % 2 ? gaps[(gaps.length - 1) / 2] : (gaps[gaps.length / 2 - 1] + gaps[gaps.length / 2]) / 2;
+  const cnt = Array(7).fill(0); recent.forEach((d) => cnt[d.getDay()]++); const wd = cnt.indexOf(Math.max(...cnt));
+  if (cnt[wd] >= 3 && cnt[wd] / recent.length >= 0.6 && med <= 10) {
+    let missed = 0; const d = new Date(dt[0]); for (;;) { d.setDate(d.getDate() + 1); if (d >= today) break; if (d.getDay() === wd) missed++; }
+    return { wd, every: 7, since, missed, label: `Usually every ${DAYS[wd]}`, unit: DAYS[wd] + (missed === 1 ? "" : "s") };
+  }
+  if (!(med >= 1 && med <= 60)) return null;
+  const every = Math.max(1, Math.round(med)), missed = Math.floor(since / every);
+  return { every, since, missed, label: every >= 6 && every <= 8 ? "Usually every week" : every === 1 ? "Usually daily" : `Usually every ${every} days`, unit: every >= 6 && every <= 8 ? (missed === 1 ? "week" : "weeks") : missed === 1 ? "usual visit" : "usual visits" };
+}
+const rhy = (c) => D.rhythm?.[c.id] || null;
+const isLapsed = (c) => { const r = rhy(c); return !!r && r.missed >= 2; };
+const isSlipping = (c) => { const r = rhy(c); return !!r && r.missed === 1; };
+const rhyText = (r) => (r ? `${r.label}${r.missed ? ` · missed ${r.missed} ${r.unit}` : " · on track"}` : "");
+const missMsg = (c) => `Hi ${(c.name || "").split(" ")[0] || "there"}, we've missed you at ${D.biz.name}! It's been a while since your last visit. Come by this week, we'd love to see you again.`;
+const missLink = (c) => `https://wa.me/${String(c.phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(missMsg(c))}`;
+const missBtn = (c, label = "Message") => waBtn(label, `data-a="wa-one" data-id="${c.id}" data-tpl="we_miss_you"`) || `<a class="btn sm wa" href="${esc(missLink(c))}" target="_blank" rel="noopener">${ico("wa")} ${label}</a>`;
+const byLapse = (a, b) => rhy(a).missed - rhy(b).missed || (b.visits || 0) - (a.visits || 0);
 function segments() {
   const c = D.customers || [];
-  return { all: ["All customers", c], birthday: ["Birthday in next 30 days", c.filter((x) => daysToBirthday(x.birthday) <= 30)], recent: ["Visited in the last 30 days", c.filter((x) => x.last_visit && daysSince(x.last_visit) < 30)], inactive: ["Not visited in 30+ days", c.filter((x) => daysSince(x.last_visit) >= 30)], lapsed60: ["Not visited in 60+ days", c.filter((x) => daysSince(x.last_visit) >= 60)],
+  return { all: ["All customers", c], lapsedreg: ["Lapsed regulars (broke their usual pattern)", c.filter(isLapsed).sort(byLapse)], slipping: ["Missed their usual visit once", c.filter(isSlipping).sort(byLapse)], birthday: ["Birthday in next 30 days", c.filter((x) => daysToBirthday(x.birthday) <= 30)], recent: ["Visited in the last 30 days", c.filter((x) => x.last_visit && daysSince(x.last_visit) < 30)], inactive: ["Not visited in 30+ days", c.filter((x) => daysSince(x.last_visit) >= 30)], lapsed60: ["Not visited in 60+ days", c.filter((x) => daysSince(x.last_visit) >= 60)],
     noreview: ["Haven't reviewed yet", c.filter((x) => x.review_status !== "reviewed")], newbies: ["New (1 visit)", c.filter((x) => (x.visits || 0) <= 1)], loyal: ["Regulars (5+ visits)", c.filter((x) => (x.visits || 0) >= 5)],
     holders: ["Loyalty card holders", c.filter((x) => (x.stamps || 0) > 0 || x.cards_completed)], nearreward: ["One visit from final reward", c.filter((x) => loyOn() && (x.stamps || 0) === D.prog.stamps - 1)] };
 }
@@ -206,7 +236,9 @@ function alerts() {
   D.customers.forEach((c) => {
     const b = daysToBirthday(c.birthday); if (b <= 7) out.push({ sev: b === 0 ? "bad" : "warn", kind: "birthday", c, title: b === 0 ? `${c.name}'s birthday is today` : `${c.name}'s birthday in ${b} day${b > 1 ? "s" : ""}`, sub: "Send a birthday offer" });
     if (c.review_status === "requested" && daysSince(c.review_requested_at) >= 3) out.push({ sev: "info", kind: "followup", c, title: `Follow up on ${c.name}'s review`, sub: `Asked ${ago(c.review_requested_at)}` });
-    if (daysSince(c.last_visit) >= 45 && (c.visits || 0) >= 2) out.push({ sev: "warn", kind: "winback", c, title: `${c.name} hasn't visited in ${daysSince(c.last_visit)} days`, sub: `${c.visits} past visits · ${inr(c.spend)} lifetime` });
+    const r = rhy(c);
+    if (r && r.missed >= 2 && r.missed <= 6) out.push({ sev: "warn", kind: "winback", c, title: `${c.name} has missed ${r.missed} ${r.unit}`, sub: `${r.label} · last came ${ago(c.last_visit)} · ${c.visits} visits` });
+    else if (!(r && r.missed > 6) && daysSince(c.last_visit) >= 45 && (c.visits || 0) >= 2 && !r) out.push({ sev: "warn", kind: "winback", c, title: `${c.name} hasn't visited in ${daysSince(c.last_visit)} days`, sub: `${c.visits} past visits · ${inr(c.spend)} lifetime` });
     if (loyOn() && (c.stamps || 0) === D.prog.stamps - 1 && daysSince(c.last_visit) >= 7) out.push({ sev: "info", kind: "nearreward", c, title: `${c.name} is one visit from the final reward`, sub: `Last visit ${ago(c.last_visit)}` });
   });
   D.coupons.forEach((k) => { if (couponStatus(k)[0] === "Ending soon") out.push({ sev: "warn", kind: "coupon", k, title: `${k.code} expires ${fmtShort(k.expiry)}`, sub: `${k.used} used so far` }); });
@@ -303,29 +335,42 @@ let custQ = "", custSeg = "all";
 VIEWS.customers = () => {
   const sg = segments();
   return head("Customers", "Your own customer list. Tap a customer to see their visits, or log a new visit for them.", `<button class="btn" data-a="import" ${canWrite() ? "" : "disabled"}>Import list</button><button class="btn" data-a="export">${ico("copy")} Copy as CSV</button><button class="btn" data-a="scan" ${canWrite() ? "" : "disabled"}>${ico("grid")} Scan card</button><button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Add customer</button>`) + `
+  ${lapsedBanner(sg)}
+  <div class="chips" style="margin-bottom:10px" role="group" aria-label="Quick filters">${[["all", "All"], ["lapsedreg", "Lapsed regulars"], ["slipping", "Missed once"], ["recent", "Visited in 30 days"], ["loyal", "Regulars"]].map(([k, l]) => `<button class="chip" data-cseg="${k}" aria-pressed="${custSeg === k}">${l} <span class="num">${sg[k][1].length}</span></button>`).join("")}</div>
   <div class="cust-bar"><input id="cust-q" type="search" placeholder="Search by name, phone or group" value="${esc(custQ)}" aria-label="Search customers">
     <select id="cust-seg" aria-label="Show">${Object.entries(sg).map(([k, [l, list]]) => `<option value="${k}" ${custSeg === k ? "selected" : ""}>${l} (${list.length})</option>`).join("")}${allTags().map((t) => `<option value="tag:${esc(t)}" ${custSeg === "tag:" + t ? "selected" : ""}>Group: ${esc(t)} (${D.customers.filter((c) => (c.tags || []).includes(t)).length})</option>`).join("")}</select></div>
   <div class="table-wrap cust-table"><table><thead><tr><th>Customer</th><th>Visits</th><th>Spent</th><th>Last visit</th><th>Loyalty</th><th>Review</th><th style="text-align:right">Actions</th></tr></thead><tbody id="cust-rows"></tbody></table></div>
   <div class="card cust-cards" id="cust-cards"></div>`;
 };
+function lapsedBanner(sg) {
+  const L = sg.lapsedreg[1]; if (!Object.keys(D.rhythm || {}).length) return "";
+  if (!L.length) return `<p class="note" style="margin-bottom:12px">✓ No lapsed regulars. Everyone who comes on a pattern (like every Sunday) is still coming.</p>`;
+  return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warn,#d97706)"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+    <div><b>${L.length} regular${L.length > 1 ? "s have" : " has"} stopped coming</b><div class="muted small">They used to come on a pattern (like ${esc(rhy(L[0]).label.replace(/^Usually /, ""))}) and have missed 2 or more of those visits. A quick message now wins most of them back.</div></div>
+    <div class="row" style="gap:8px">${custSeg === "lapsedreg" ? "" : `<button class="btn sm" data-cseg="lapsedreg">Show them</button>`}${waOn() ? `<button class="btn sm primary" data-a="wa-compose" data-aud="lapsedreg">${ico("send")} ${L.length > 1 ? `Message all ${L.length}` : "Message them"}</button>` : ""}</div></div></div>`;
+}
 after.customers = () => {
+  $$("[data-cseg]").forEach((b) => (b.onclick = () => { custSeg = b.dataset.cseg; render(); }));
   const draw = () => {
     const qv = custQ.trim().toLowerCase(); const rv = { reviewed: ["Reviewed", "good"], requested: ["Asked", "info"], none: ["Not asked", ""] };
     const list = audience(custSeg).filter((c) => !qv || [c.name, c.phone, (c.tags || []).join(" ")].join(" ").toLowerCase().includes(qv)).slice(0, 500);
     const visitBtn = (c) => (canWrite() ? `<button class="btn sm" data-a="cust-visit" data-id="${c.id}" title="Log a visit for ${esc(c.name)}">${ico("plus")} Visit</button>` : "");
     const tags = (c) => ((c.tags || []).length ? `<div class="chips" style="margin-top:4px">${c.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : "");
     const empty = `<div class="empty">${D.customers.length ? "No customers match." : "No customers yet. Log a visit or import your list."}</div>`;
-    $("#cust-rows").innerHTML = list.length ? list.map((c) => `<tr><td><button class="who link-like" data-a="cust-open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="num">${esc(prettyPhone(c.phone))}</span></button>${tags(c)}</td>
+    const lapseLine = (c) => { const r = rhy(c); if (!r) return ""; const tone = r.missed >= 2 ? "bad" : r.missed === 1 ? "warn" : "good";
+      return (custSeg === "lapsedreg" || custSeg === "slipping" || r.missed >= 1) ? `<div class="small" style="margin-top:4px"><span class="pill ${tone}">${r.missed >= 2 ? "Lapsed" : r.missed === 1 ? "Missed once" : "On track"}</span> <span class="muted">${esc(rhyText(r))}</span></div>` : ""; };
+    const waCell = (c) => (rhy(c)?.missed >= 1 ? missBtn(c, "Invite back") : waBtn("", `data-a="wa-one" data-id="${c.id}" title="Send WhatsApp"`));
+    $("#cust-rows").innerHTML = list.length ? list.map((c) => `<tr><td><button class="who link-like" data-a="cust-open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="num">${esc(prettyPhone(c.phone))}</span></button>${lapseLine(c)}${tags(c)}</td>
       <td class="num">${c.visits}</td><td class="num">${inr(c.spend)}</td><td>${ago(c.last_visit)}</td>
-      <td>${loyOn() ? `<button class="btn sm" data-a="card" data-id="${c.id}">${ico("card")} ${Math.min(c.stamps, D.prog.stamps)}/${D.prog.stamps}</button>` : "—"}</td>
+      <td>${loyOn() ? `<button class="btn sm" data-a="card" data-id="${c.id}">${ico("card")} ${Math.min(c.stamps, D.prog.stamps)}/${D.prog.stamps}</button>` : ""}${ptsOn() ? `<div class="small num" style="margin-top:4px">⭐ ${nfmt(c.points || 0)} pts</div>` : ""}${!loyOn() && !ptsOn() ? "—" : ""}</td>
       <td><span class="pill ${rv[c.review_status][1]}">${rv[c.review_status][0]}</span></td>
-      <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${visitBtn(c)}${waBtn("", `data-a="wa-one" data-id="${c.id}" title="Send WhatsApp"`)}<button class="btn sm ghost" data-a="cust-edit" data-id="${c.id}">Edit</button></div></td></tr>`).join("")
+      <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${visitBtn(c)}${waCell(c)}<button class="btn sm ghost" data-a="cust-edit" data-id="${c.id}">Edit</button></div></td></tr>`).join("")
       : `<tr><td colspan="7">${empty}</td></tr>`;
     $("#cust-cards").innerHTML = list.length ? `<div class="list">${list.map((c) => `<div class="item"><button class="grow who link-like" data-a="cust-open" data-id="${c.id}"><b>${esc(c.name)}</b>
-        <span class="muted small num">${c.visits} visit${c.visits === 1 ? "" : "s"} · ${inr(c.spend)} · ${ago(c.last_visit)}${loyOn() ? ` · ${Math.min(c.stamps, D.prog.stamps)}/${D.prog.stamps} stamps` : ""}</span>${tags(c)}</button>${visitBtn(c)}</div>`).join("")}</div>` : empty;
+        <span class="muted small num">${c.visits} visit${c.visits === 1 ? "" : "s"} · ${inr(c.spend)} · ${ago(c.last_visit)}${loyOn() ? ` · ${Math.min(c.stamps, D.prog.stamps)}/${D.prog.stamps} stamps` : ""}${ptsOn() ? ` · ${nfmt(c.points || 0)} pts` : ""}</span>${lapseLine(c)}${tags(c)}</button>${rhy(c)?.missed >= 1 ? missBtn(c, "Invite") : visitBtn(c)}</div>`).join("")}</div>` : empty;
   };
   $("#cust-q").oninput = (e) => { custQ = e.target.value; draw(); };
-  $("#cust-seg").onchange = (e) => { custSeg = e.target.value; draw(); };
+  $("#cust-seg").onchange = (e) => { custSeg = e.target.value; $$("[data-cseg]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cseg === custSeg)); draw(); };
   draw();
 };
 // One customer: their details and visit history
@@ -333,12 +378,13 @@ async function customerSheet(id) {
   const c = D.customers.find((x) => x.id === id); if (!c) return;
   const m = openModal(`<div class="modal-head"><h2>${esc(c.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="muted num" style="margin-top:-8px">${esc(prettyPhone(c.phone))}${c.birthday ? ` · birthday ${fmtShort(c.birthday)}` : ""}${(c.tags || []).length ? ` · ${c.tags.map(esc).join(", ")}` : ""}</p>
-    <div class="grid g4" style="margin:12px 0">${kpi("Visits", nfmt(c.visits))}${kpi("Spent", inr(c.spend))}${kpi("Last visit", c.last_visit ? ago(c.last_visit) : "—")}${loyOn() ? kpi("Stamps", `${Math.min(c.stamps, D.prog.stamps)}/${D.prog.stamps}`) : kpi("Review", c.review_status === "reviewed" ? "Yes" : "Not yet")}</div>
-    <div class="row" style="gap:8px;flex-wrap:wrap">${canWrite() ? `<button class="btn primary sm" data-a="cust-visit" data-id="${c.id}">${ico("plus")} Log a visit</button>` : ""}${loyOn() ? `<button class="btn sm" data-a="card" data-id="${c.id}">${ico("card")} Loyalty card</button>` : ""}${waBtn("WhatsApp", `data-a="wa-one" data-id="${c.id}"`)}<a class="btn sm" href="tel:+${esc(c.phone)}">Call</a><button class="btn sm ghost" data-a="cust-edit" data-id="${c.id}">Edit</button></div>
+    <div class="grid g4" style="margin:12px 0">${kpi("Visits", nfmt(c.visits))}${kpi("Spent", inr(c.spend))}${kpi("Last visit", c.last_visit ? ago(c.last_visit) : "—")}${ptsOn() ? kpi("Points", nfmt(c.points || 0), `worth ${inr((c.points || 0) * (+D.prog.point_value || 1))}`) : loyOn() ? kpi("Stamps", `${Math.min(c.stamps, D.prog.stamps)}/${D.prog.stamps}`) : kpi("Review", c.review_status === "reviewed" ? "Yes" : "Not yet")}</div>
+    ${rhy(c) ? `<div class="note" style="margin-bottom:12px;${rhy(c).missed >= 2 ? "background:var(--bad-soft,#fde8e8)" : ""}">📅 <b>${esc(rhy(c).label)}</b> · ${rhy(c).missed >= 2 ? `<b>lapsed</b>: missed the last ${rhy(c).missed} ${rhy(c).unit}` : rhy(c).missed === 1 ? `missed 1 ${rhy(c).unit}` : "on track"} · last came ${ago(c.last_visit)}${rhy(c).missed >= 1 ? ` <span style="margin-left:6px">${missBtn(c, "Invite back")}</span>` : ""}</div>` : ""}
+    <div class="row" style="gap:8px;flex-wrap:wrap">${canWrite() ? `<button class="btn primary sm" data-a="cust-visit" data-id="${c.id}">${ico("plus")} Log a visit</button>` : ""}${loyOn() ? `<button class="btn sm" data-a="card" data-id="${c.id}">${ico("card")} Loyalty card</button>` : ""}${waBtn("WhatsApp", `data-a="wa-one" data-id="${c.id}"`)}<a class="btn sm" href="tel:+${esc(c.phone)}">Call</a>${ptsOn() && canWrite() ? `<button class="btn sm" data-a="pts-adjust" data-id="${c.id}">⭐ Add / use points</button>` : ""}<button class="btn sm ghost" data-a="cust-edit" data-id="${c.id}">Edit</button></div>
     <h3 style="margin:18px 0 6px">Visits</h3><div id="cs-visits"><div class="loading" style="height:80px"><span class="spinner"></span></div></div>`);
   let v = []; try { v = await q(sb.from("visits").select("*").eq("business_id", BID).eq("customer_id", id).order("created_at", { ascending: false }).limit(50)); } catch {}
   const box = m.querySelector("#cs-visits"); if (!box) return;
-  box.innerHTML = v.length ? `<div class="list">${v.map((x) => `<div class="item small"><div class="grow"><b>${fmtDT(x.created_at)}</b><span class="muted">${+x.discount ? `${inr(x.gross)} − ${inr(x.discount)} ${x.coupon_code ? "coupon " + esc(x.coupon_code) : "loyalty reward"}` : "No discount"}${x.loyalty_visit ? ` · visit ${x.loyalty_visit}` : ""}</span></div><b class="num">${inr(x.net)}</b></div>`).join("")}</div>` : `<div class="empty">No visits saved yet.</div>`;
+  box.innerHTML = v.length ? `<div class="list">${v.map((x) => `<div class="item small"><div class="grow"><b>${fmtDT(x.created_at)}</b><span class="muted">${+x.discount ? `${inr(x.gross)} − ${inr(x.discount)} ${x.coupon_code ? "coupon " + esc(x.coupon_code) : +x.points_used && +x.discount === +x.points_value ? "points" : "loyalty reward"}` : "No discount"}${x.loyalty_visit ? ` · visit ${x.loyalty_visit}` : ""}${+x.points_used ? ` · used ${x.points_used} pts` : ""}${+x.points_earned ? ` · +${x.points_earned} pts` : ""}</span></div><b class="num">${inr(x.net)}</b></div>`).join("")}</div>` : `<div class="empty">No visits saved yet.</div>`;
 }
 
 /* ---------- Reviews ---------- */
@@ -404,7 +450,7 @@ const valLabel = (t) => (t === "percent" ? "Percent" : t === "flat" ? "Amount �
 VIEWS.loyalty = () => {
   if (!LD) LD = draftFrom(); const d = LD, N = d.stamps, L = compiled(), used = new Set(d.mids.map((r) => r.visit_no));
   const holders = D.customers.filter((c) => c.stamps > 0 || c.cards_completed).sort((a, b) => b.stamps - a.stamps);
-  const tabs = [["counter", "Counter"], ["settings", "Card settings"], ["msgs", "Messages & offers"]];
+  const tabs = [["counter", "Counter"], ["settings", "Card & points settings"], ["msgs", "Messages & offers"]];
   const top = head("Loyalty card", "Give cards, add stamps and rewards at the counter, and set up the messages customers get, all from here.",
     `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} New customer card</button>`) + `
   <div class="grid g4" style="margin-bottom:16px">${kpi("Card holders", holders.length, `of ${D.customers.length} customers`)}${kpi("Rewards given · 30 days", D.visits.filter((v) => v.loyalty_reward && daysSince(v.created_at) < 30).length, "")}${kpi("Cards completed", D.customers.reduce((a, c) => a + c.cards_completed, 0), "")}${kpi("One visit from final reward", D.customers.filter((c) => c.stamps === (D.prog?.stamps || 0) - 1).length, "")}</div>
@@ -432,16 +478,35 @@ VIEWS.loyalty = () => {
     </form>
     <div class="card"><div class="card-head"><h2>What customers see</h2><span class="muted small">example: 3 visits</span></div><div id="ly-preview" style="display:flex;justify-content:center">${loyaltyCard({ bizName: D.biz.name, prog: L, rewards: L.rewards, customer: sample(N) })}</div></div>
   </div>
+  ${pointsCard()}
 `;
 };
+// Loyalty points: earn on every bill, use as money off. Optional, works with or without the stamp card.
+function pointsCard() {
+  const P = D.prog || {}, on = !!P.points_enabled, val = (k, d) => esc(P[k] ?? d);
+  return `<div class="card" style="margin-top:16px" id="pt-card"><div class="card-head"><h2>⭐ Loyalty points</h2><label class="check" style="margin:0"><input type="checkbox" id="pt-on" ${on ? "checked" : ""}> Points on</label></div>
+    <p class="muted small" style="margin-top:-6px">Customers earn points on every bill (counter visits and gaming bills) and use them as money off on a later visit. Works alongside the stamp card, or on its own.</p>
+    <div class="fields" style="margin-top:10px">
+      <div class="field"><label for="pt-earn">Points earned per ₹100 spent</label><input id="pt-earn" type="number" min="0" max="100" step="0.5" value="${val("points_per_100", 5)}"></div>
+      <div class="field"><label for="pt-val">1 point is worth ₹</label><input id="pt-val" type="number" min="0.01" max="100" step="0.01" value="${val("point_value", 1)}"></div>
+      <div class="field"><label for="pt-min">Can use points once they have</label><input id="pt-min" type="number" min="0" step="1" value="${val("points_min_redeem", 50)}"></div>
+      <div class="field"><label for="pt-max">Points can pay up to (% of a bill)</label><input id="pt-max" type="number" min="1" max="100" step="1" value="${val("points_max_pct", 50)}"></div></div>
+    <p class="note" id="pt-ex" style="margin-top:12px">${ptsExample(P)}</p>
+    <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="pts-save" ${canWrite() ? "" : "disabled"}>Save points</button></div></div>`;
+}
+function ptsExample(P) {
+  const e = +P.points_per_100 || 0, v = +P.point_value || 1, mn = +P.points_min_redeem || 0, mx = +P.points_max_pct || 50;
+  if (!e) return "Set how many points customers earn per ₹100.";
+  const back = (e * v); return `On a ₹1,000 bill the customer earns <b>${nfmt(Math.floor(e * 10))} points</b> (worth ${inr(Math.floor(e * 10) * v)}), so they get <b>${back % 1 ? back.toFixed(1) : back}% back</b>. They can start using points at ${nfmt(mn)} points, and points can pay up to ${mx}% of a bill.`;
+}
 // Counter: find a customer by mobile, name or last digits, then add a stamp (log a visit, rewards apply on their own) or send their card.
 let LYT = "counter", LQ = "";
 const lyFind = (qs) => { const t = qs.trim().toLowerCase(), d = t.replace(/\D/g, ""); if (!t) return [];
   return D.customers.filter((c) => (d.length >= 3 && String(c.phone || "").replace(/\D/g, "").includes(d)) || (!d && (c.name || "").toLowerCase().includes(t))).slice(0, 12); };
 const lyRow = (c) => { const N = D.prog.stamps, st = Math.min(c.stamps || 0, N), nx = nextReward(st, D.prog, D.rewards);
-  return `<div class="item"><div class="grow"><b>${esc(c.name)}</b> <span class="muted small num">${esc(prettyPhone(c.phone || ""))}</span><div class="muted small">${st}/${N} stamps · ${nx ? (nx.visit === st + 1 ? "<b>Reward on this visit: " + esc(rwLabel(nx.r)) + "</b>" : `Visit ${nx.visit}: ` + esc(rwLabel(nx.r))) : "Card complete"} · ${c.visits || 0} visits</div>
-    <div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / N) * 100)}%"></i></div></div>
-    <button class="btn sm primary" data-a="cust-visit" data-id="${c.id}" ${canWrite() ? "" : "disabled"}>+ Stamp / use reward</button><button class="btn sm" data-a="card" data-id="${c.id}">Card & link</button></div>`; };
+  return `<div class="item"><div class="grow"><b>${esc(c.name)}</b> <span class="muted small num">${esc(prettyPhone(c.phone || ""))}</span><div class="muted small">${ptsOn() ? `<b>⭐ ${nfmt(c.points || 0)} pts</b> · ` : ""}${loyOn() ? `${st}/${N} stamps · ` : ""}${!loyOn() ? "" : nx ? (nx.visit === st + 1 ? "<b>Reward on this visit: " + esc(rwLabel(nx.r)) + "</b> · " : `Visit ${nx.visit}: ` + esc(rwLabel(nx.r)) + " · ") : "Card complete · "}${c.visits || 0} visits${rhy(c)?.missed >= 2 ? ` · <span class="pill bad">Lapsed</span>` : ""}</div>
+    ${loyOn() ? `<div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / N) * 100)}%"></i></div>` : ""}</div>
+    <button class="btn sm primary" data-a="cust-visit" data-id="${c.id}" ${canWrite() ? "" : "disabled"}>${loyOn() ? "+ Stamp / use reward" : "+ Visit / use points"}</button><button class="btn sm" data-a="card" data-id="${c.id}">Card & link</button></div>`; };
 function lyCounter() {
   const found = lyFind(LQ), d = LQ.replace(/\D/g, "");
   return `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Find a customer</h2></div>
@@ -476,10 +541,20 @@ after.loyalty = () => {
   const qi = $("#ly-q"); if (qi) { qi.focus(); const n = qi.value.length; qi.setSelectionRange(n, n);
     qi.oninput = () => { LQ = qi.value; $("#ly-res").innerHTML = lyResults(lyFind(LQ), LQ.replace(/\D/g, "")); };
     qi.onkeydown = (e) => { if (e.key === "Enter") { const f = lyFind(LQ); if (f.length === 1) $("#ly-res [data-a=cust-visit]")?.click(); } }; }
+  const pc = $("#pt-card"); if (pc) pc.addEventListener("input", () => { $("#pt-ex").innerHTML = ptsExample({ points_per_100: $("#pt-earn").value, point_value: $("#pt-val").value, points_min_redeem: $("#pt-min").value, points_max_pct: $("#pt-max").value }); });
   const f = $("#ly-form"); if (!f) return;
   f.addEventListener("input", (e) => { if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.id !== "ly-n") { lyRead(); lyPreview(); } });
   f.addEventListener("change", (e) => { lyRead(); if (e.target.tagName === "SELECT" || e.target.id === "ly-n") render(); else lyPreview(); });
 };
+function ptsAdjust(c) {
+  const pv = +D.prog.point_value || 1;
+  formModal({ title: `${c.name}'s points`, submitLabel: "Save", values: { kind: "use", pts: "", note: "" },
+    fields: [{ key: "kind", label: `Balance: ${nfmt(c.points || 0)} points (worth ${inr((c.points || 0) * pv)})`, type: "select", full: true, options: [["use", "Use points (take away)"], ["add", "Add points (bonus / correction)"]] },
+      { key: "pts", label: "Points", type: "number", required: true, min: 1 }, { key: "note", label: "Note", placeholder: "e.g. Used on gaming bill, Birthday bonus" }],
+    onSave: async (v) => { const n = Math.round(+v.pts || 0); if (n <= 0) throw new Error("Enter the number of points");
+      const left = await q(sb.rpc("adjust_points", { p_business: BID, p_customer: c.id, p_delta: v.kind === "use" ? -n : n, p_note: v.note }));
+      await reload("customers"); toast(v.kind === "use" ? `${n} points used (${inr(n * pv)} off). ${nfmt(left)} left` : `${n} points added. Balance ${nfmt(left)}`); softRender(); } });
+}
 function cardModal(c) {
   openModal(`<div class="modal-head"><h2>${esc(c.name)}'s loyalty card</h2><button class="btn ghost" data-close>Close</button></div>
     <div style="display:flex;justify-content:center">${loyaltyCard({ bizName: D.biz.name, prog: D.prog, rewards: D.rewards, customer: c })}</div>
@@ -1118,6 +1193,7 @@ function visitModal(pre = {}) {
       <div class="field"><label for="v-name">Name</label><input id="v-name" placeholder="New customer? Enter name"></div>
       <div class="field"><label for="v-bill">Bill amount ₹</label><input id="v-bill" type="number" min="0" required></div>
       <div class="field"><label for="v-code">Coupon code</label><input id="v-code" style="text-transform:uppercase" placeholder="Optional"></div>
+      ${ptsOn() ? `<div class="field" id="v-ptsf" hidden><label for="v-pts">Use points</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="v-pts" type="number" min="0" step="1" placeholder="0" style="flex:1"><button type="button" class="btn sm" id="v-ptsmax">Use max</button></div></div>` : ""}
       <div class="field"><label for="v-grp">Add to group</label><select id="v-grp"><option value="">No group</option>${groupOptions().map(([g]) => `<option>${esc(g)}</option>`).join("")}</select></div></div>
       <div id="v-status" style="margin-top:12px"></div><p class="err" id="v-err"></p>
       <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save visit</button></div></form>`);
@@ -1126,7 +1202,7 @@ function visitModal(pre = {}) {
     const ph = readPhone("v-phone", m); if (!phoneOk(ph)) { m.querySelector("#v-status").innerHTML = ""; return; }
     const my = ++seq;
     try {
-      const p = await q(sb.rpc("preview_visit", { p_business: BID, p_phone: "+" + ph, p_gross: +m.querySelector("#v-bill").value || 0, p_coupon: m.querySelector("#v-code").value.trim() }));
+      const p = await q(sb.rpc("preview_visit", { p_business: BID, p_phone: "+" + ph, p_gross: +m.querySelector("#v-bill").value || 0, p_coupon: m.querySelector("#v-code").value.trim(), p_points: Math.max(0, Math.round(+m.querySelector("#v-pts")?.value || 0)) }));
       if (my !== seq || !modalOpen()) return;
       let h = "";
       if (p.customer) { h += `<div class="note" style="margin-bottom:8px">Returning: <b>${esc(p.customer.name)}</b> · ${p.customer.visits} visits · ${inr(p.customer.spend)}</div>`; m.querySelector("#v-name").placeholder = p.customer.name; }
@@ -1135,7 +1211,11 @@ function visitModal(pre = {}) {
         else if (p.next_reward) t += ` · next reward on visit ${p.next_reward.visit}`; if (p.completes_card) t += " · 🏆 completes the card";
         h += `<div class="note" style="margin-bottom:8px;background:var(--accent-soft)">${t}</div>`; }
       if (m.querySelector("#v-code").value.trim()) h += `<div class="result ${p.coupon_ok ? "ok" : "no"}" style="margin-bottom:8px">${esc(p.coupon_message || "")}${p.coupon_ok && p.use === "loyalty" ? " (loyalty reward is better)" : ""}</div>`;
-      const g = +m.querySelector("#v-bill").value || 0; if (g && +p.discount) h += `<div class="result ok">Customer pays ${inr(g - p.discount)} (${inr(p.discount)} off)</div>`;
+      if (p.points_enabled) { const pf = m.querySelector("#v-ptsf"); if (pf) pf.hidden = !p.customer || !(+p.points >= +p.points_min);
+        m.querySelector("#v-ptsmax") && (m.querySelector("#v-ptsmax").onclick = () => { m.querySelector("#v-pts").value = p.points_max_use || 0; preview(); });
+        h += `<div class="note" style="margin-bottom:8px">⭐ ${p.customer ? `<b>${nfmt(p.points)} points</b> (worth ${inr(p.points * p.point_value)})${+p.points >= +p.points_min ? ` · can use up to <b>${nfmt(p.points_max_use)}</b> on this bill` : ` · can use points from ${nfmt(p.points_min)}`}` : "New customer: starts earning points today"}${+p.points_will_earn ? ` · earns <b>+${nfmt(p.points_will_earn)}</b> today` : ""}</div>`;
+        if (p.points_error) h += `<div class="result no" style="margin-bottom:8px">${esc(p.points_error)}</div>`; }
+      const g = +m.querySelector("#v-bill").value || 0, off = (+p.discount || 0) + (+p.points_discount || 0); if (g && off) h += `<div class="result ok">Customer pays ${inr(g - off)} (${inr(off)} off${+p.points_discount ? `, ${inr(p.points_discount)} from points` : ""})</div>`;
       m.querySelector("#v-status").innerHTML = h;
     } catch (e) { m.querySelector("#v-status").innerHTML = ""; }
   };
@@ -1144,14 +1224,15 @@ function visitModal(pre = {}) {
   m.querySelector("#vf").onsubmit = async (e) => {
     e.preventDefault(); const btn = e.submitter || m.querySelector("button.primary"); btn.disabled = true;
     try {
-      const r = await q(sb.rpc("log_visit", { p_business: BID, p_phone: "+" + readPhone("v-phone", m), p_name: m.querySelector("#v-name").value, p_gross: +m.querySelector("#v-bill").value, p_coupon: m.querySelector("#v-code").value.trim() }));
+      const r = await q(sb.rpc("log_visit", { p_business: BID, p_phone: "+" + readPhone("v-phone", m), p_name: m.querySelector("#v-name").value, p_gross: +m.querySelector("#v-bill").value, p_coupon: m.querySelector("#v-code").value.trim(), p_points: Math.max(0, Math.round(+m.querySelector("#v-pts")?.value || 0)) }));
       const grp = m.querySelector("#v-grp")?.value; if (grp) { const cur = D.customers.find((x) => x.id === r.customer_id)?.tags || []; if (!cur.includes(grp)) await q(sb.from("customers").update({ tags: [...cur, grp] }).eq("id", r.customer_id)).catch(() => {}); }
       if (waOn()) sb.functions.invoke("wa-notify", { body: { business_id: BID, customer_id: r.customer_id } }).then(({ data }) => {
         if (data?.ok) toast("WhatsApp update sent to the customer"); else if (/credits/.test(data?.skipped || "")) toast("WhatsApp update not sent: no utility credits left", "error"); }).catch(() => {});
-      await reload("customers", "visits", "coupons"); const c = D.customers.find((x) => x.id === r.customer_id);
+      await reload("customers", "visits", "coupons", "rhythm"); const c = D.customers.find((x) => x.id === r.customer_id);
       const shown = r.completed ? { ...c, stamps: D.prog.stamps } : c;
       openModal(`<div class="modal-head"><h2>${r.completed ? "🏆 Card completed!" : "Visit saved"}</h2><button class="btn ghost" data-close>Close</button></div>
-        <p><b>${esc(c.name)}</b> pays <b class="num">${inr(r.net)}</b>${+r.discount ? ` after ${inr(r.discount)} off` : ""}${r.reward_label ? ` (${esc(r.reward_label)})` : r.use === "coupon" ? ` (coupon)` : ""}.</p>
+        <p><b>${esc(c.name)}</b> pays <b class="num">${inr(r.net)}</b>${+r.discount ? ` after ${inr(r.discount)} off` : ""}${r.reward_label ? ` (${esc(r.reward_label)})` : r.use === "coupon" ? ` (coupon)` : ""}${+r.points_discount ? ` and ${inr(r.points_discount)} off with ${nfmt(r.points_use)} points` : ""}.</p>
+        ${r.points_enabled ? `<p class="note">⭐ ${+r.points_earned ? `Earned <b>+${nfmt(r.points_earned)} points</b>. ` : ""}Balance now <b>${nfmt(r.points_after || 0)} points</b> (worth ${inr((r.points_after || 0) * (+r.point_value || 1))}).</p>` : ""}
         ${r.loyalty_enabled ? `<div style="display:flex;justify-content:center;margin-top:14px">${loyaltyCard({ bizName: D.biz.name, prog: D.prog, rewards: D.rewards, customer: shown })}</div>` : ""}
         <div class="modal-foot"><button class="btn" data-close>Done</button><button class="btn" data-a="kiosk" data-id="${c.id}">${ico("smile")} Feedback screen</button>${r.loyalty_enabled && c.visits <= 1 ? `<a class="btn wa" href="${esc(waLink(c))}" target="_blank" rel="noopener">${ico("wa")} Send card link</a>` : ""}${waBtn("Review request", `data-a="wa-one" data-id="${c.id}" data-tpl="review_request"`, "")}</div>`);
       softRender();
@@ -1231,7 +1312,7 @@ function importModal() {
   };
 }
 function exportCSV() {
-  const rows = [["name", "phone", "birthday", "tags", "visits", "spend", "last_visit", "stamps", "review"]].concat(D.customers.map((c) => [c.name, c.phone, c.birthday || "", (c.tags || []).join(";"), c.visits, c.spend, (c.last_visit || "").slice(0, 10), c.stamps, c.review_status]));
+  const rows = [["name", "phone", "birthday", "tags", "visits", "spend", "last_visit", "stamps", "points", "review"]].concat(D.customers.map((c) => [c.name, c.phone, c.birthday || "", (c.tags || []).join(";"), c.visits, c.spend, (c.last_visit || "").slice(0, 10), c.stamps, c.points || 0, c.review_status]));
   copy(rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(",")).join("\n"), "Customer list copied as CSV");
 }
 
@@ -1270,6 +1351,10 @@ document.addEventListener("click", async (e) => {
       case "ly-reset": LD = null; render(); break;
       case "ly-save": lyRead(); await q(sb.rpc("save_loyalty", { p_business: BID, p: compiled() })); await reload("loyalty"); LD = null; toast("Loyalty card saved"); render(); break;
       case "wa-one": await waOne(cust(), el.dataset.tpl); break;
+      case "pts-adjust": ptsAdjust(cust()); break;
+      case "pts-save": { const v = { points_enabled: $("#pt-on").checked, points_per_100: +$("#pt-earn").value, point_value: +$("#pt-val").value, points_min_redeem: +$("#pt-min").value, points_max_pct: +$("#pt-max").value };
+        if (v.points_enabled && !(v.points_per_100 > 0)) throw new Error("Set how many points customers earn per ₹100");
+        await q(sb.rpc("save_points", { p_business: BID, p: v })); await reload("loyalty"); toast(v.points_enabled ? "Points are on ⭐" : "Points switched off"); render(); break; }
       case "kw-add-s": await addKw(el.dataset.kw, "suggested"); break;
       case "kw-del": await q(sb.from("business_keywords").delete().eq("id", id)); await seoLoad(); drawSeo(); break;
       case "kw-ai": { el.disabled = true; el.innerHTML = `<span class="spinner"></span> Thinking…`;

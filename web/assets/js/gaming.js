@@ -754,16 +754,23 @@ async function checkout(sid, btn) {
     $("#g-tpr", m).addEventListener("input", (e) => { tail.price = Math.max(0, Math.round(+e.target.value || 0)); draw(); });
   }
   // Loyalty card add-on: show the reward this visit earns, so staff can give it as a discount
+  let usePts = null; // { n, cid } points to take away once the bill is saved
   if (A.hasMod("loyalty") && s.customer_phone) rpc("preview_visit", { p_business: BID(), p_phone: s.customer_phone, p_gross: sub(), p_coupon: null }).then((pv) => {
-    if (!pv?.loyalty_enabled) return; const el = $("#g-loy", m); if (!el) return;
-    el.innerHTML = `<label>Loyalty card</label><div class="small">Visit ${pv.visit_no} of ${pv.loyalty_stamps}${pv.loyalty_reward ? ` · <b>reward: ${esc(pv.loyalty_reward.note || (pv.loyalty_reward.type === "percent" ? pv.loyalty_reward.value + "% off" : inr(pv.loyalty_reward.value) + " off"))}</b> <button type="button" class="btn sm" id="g-useloy">Give ${inr(pv.loyalty_reward.discount)} off</button>` : ""}</div>`;
+    if (!pv?.loyalty_enabled && !pv?.points_enabled) return; const el = $("#g-loy", m); if (!el) return;
+    const canUse = pv.points_enabled && pv.customer && +pv.points_max_use > 0, ptsOff = canUse ? Math.round(pv.points_max_use * (+pv.point_value || 1)) : 0;
+    el.innerHTML = `<label>Loyalty</label>${pv.loyalty_enabled ? `<div class="small">Visit ${pv.visit_no} of ${pv.loyalty_stamps}${pv.loyalty_reward ? ` · <b>reward: ${esc(pv.loyalty_reward.note || (pv.loyalty_reward.type === "percent" ? pv.loyalty_reward.value + "% off" : inr(pv.loyalty_reward.value) + " off"))}</b> <button type="button" class="btn sm" id="g-useloy">Give ${inr(pv.loyalty_reward.discount)} off</button>` : ""}</div>` : ""}
+      ${pv.points_enabled && pv.customer ? `<div class="small" style="margin-top:4px">⭐ <b>${(+pv.points).toLocaleString("en-IN")} points</b> (worth ${inr(pv.points * (+pv.point_value || 1))})${canUse ? ` <button type="button" class="btn sm" id="g-usepts">Use ${pv.points_max_use} pts · ${inr(ptsOff)} off</button>` : +pv.points < +pv.points_min ? ` · usable from ${pv.points_min}` : ""}<span id="g-ptsnote"></span></div>` : ""}`;
     const u = $("#g-useloy", m); if (u && !canDisc()) u.remove(); else if (u) u.onclick = () => { $("#g-dt", m).value = "amt"; $("#g-disc", m).value = Math.round(pv.loyalty_reward.discount); draw(); };
+    const up = $("#g-usepts", m); if (up && !canDisc()) up.remove(); else if (up) up.onclick = () => {
+      $("#g-dt", m).value = "amt"; $("#g-disc", m).value = Math.round((+$("#g-disc", m).value || 0) + ptsOff); usePts = { n: +pv.points_max_use, cid: pv.customer.id }; up.remove();
+      $("#g-ptsnote", m).innerHTML = ` · <b>${pv.points_max_use} pts will be used</b> when you save the bill`; draw(); };
   }).catch(() => {});
   $("#g-res", m).onclick = () => guard($("#g-res", m), async () => { await rpc("gc_action", { p_session: sid, p_action: "resume", p: {} }); closeModal(); toast("Timer resumed"); await refresh(); });
   $("#g-go", m).onclick = () => guard($("#g-go", m), async () => {
     if (needTail && !tail.payers.length) throw new Error("Pick who pays for the last LP game");
     const bl = await rpc("gc_checkout", { p_session: sid, p: { customer_name: $("#g-cname", m).value.trim(), customer_phone: readPhone("g-cph", m) || "", discount: +disc().toFixed(2), payments: getPays(),
       lp_final: needTail ? { winner: tail.winner, payers: tail.payers, price: tail.price !== Math.round(c.tail.amount) ? tail.price : null } : null, membership: mem.id ? { id: mem.id, bucket: mem.bucket } : null } });
+    if (usePts) await rpc("adjust_points", { p_business: BID(), p_customer: usePts.cid, p_delta: -usePts.n, p_note: "Used on gaming bill" + (bl?.bill_no ? " #" + bl.bill_no : "") }).catch((e) => toast("Bill saved, but points weren't taken off: " + e.message, "error"));
     const wa = $("#g-sendwa", m).checked; closeModal(); billDone(bl, wa); refresh().catch(() => {});
   });
 }

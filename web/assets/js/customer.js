@@ -1,6 +1,6 @@
 // Customer portal (optional): loyalty cards, offers, visit history, feedback. Everything is managed by the business.
 import { sb, q } from "./sb.js";
-import { $, esc, inr, fmtDate, fmtDT, toast, openModal, closeModal, ico, shell, loyaltyCard, prettyPhone, rwLabel } from "./ui.js";
+import { $, esc, inr, fmtDate, fmtDT, toast, openModal, closeModal, ico, shell, loyaltyCard, pointsBox, prettyPhone, rwLabel } from "./ui.js";
 import { mountReviewHelper } from "./review-helper.js";
 
 let C, D = {};
@@ -30,7 +30,7 @@ const VIEWS = {
     return head("My loyalty cards", "Your stamps and rewards at each place you visit. The business adds a stamp every time you visit.") + `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">${D.biz.map((b) => {
       const me = D.me.find((c) => c.business_id === b.id), prog = D.progs.find((p) => p.business_id === b.id), rw = D.rewards.filter((r) => r.business_id === b.id);
       return `<div class="card" style="display:flex;flex-direction:column;gap:12px;align-items:center">
-        ${prog?.enabled ? loyaltyCard({ bizName: b.name, prog, rewards: rw, customer: me || {} }) : `<div class="card empty" style="width:100%"><b>${esc(b.name)}</b><br>No loyalty card here yet.</div>`}
+        ${prog?.enabled ? loyaltyCard({ bizName: b.name, prog, rewards: rw, customer: me || {} }) : prog?.points_enabled ? pointsBox({ bizName: b.name, prog, customer: me || {} }) : `<div class="card empty" style="width:100%"><b>${esc(b.name)}</b><br>No loyalty card here yet.</div>`}
         <div style="width:100%" class="small muted">${esc(b.icon || "")} ${esc(b.category || "")}${b.city ? " · " + esc(b.city) : ""} · ${me?.visits || 0} visits</div>
         ${rw.length ? `<details style="width:100%"><summary class="small" style="cursor:pointer;font-weight:600">All rewards on this card</summary><div class="list">${rw.map((r) => `<div class="item small"><span class="grow">Visit ${r.visit_no}</span><b>${esc(rwLabel(r))}</b></div>`).join("")}</div></details>` : ""}
         <div class="row" style="width:100%"><button class="btn sm" data-c="rate" data-id="${b.id}">${ico("smile")} Rate your last visit</button>${b.google_review_link ? `<a class="btn sm" href="${esc(b.google_review_link)}" target="_blank" rel="noopener">${ico("star")} Review on Google</a>` : ""}</div></div>`; }).join("")}</div>`;

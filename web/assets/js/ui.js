@@ -224,6 +224,15 @@ export function loyaltyCard({ bizName, prog, rewards, customer }) {
     <div class="lc-top"><div><div class="lc-biz">${esc(bizName || "")}</div><div class="lc-prog">${esc(prog.name || "Loyalty card")}</div></div><div class="lc-count num"><b>${st}</b>/${N}</div></div>
     <div class="lc-stamps" role="img" aria-label="${st} of ${N} visits stamped">${cells}</div>
     <div class="lc-next">${nx ? (nx.visit === st + 1 ? `🎁 Your next visit gets <b>${esc(rwLabel(nx.r))}</b>` : `🎁 ${nx.visit - st} more visits to <b>${esc(rwLabel(nx.r))}</b>`) : "🏆 Card complete. Thank you!"}</div>
+    ${prog.points_enabled && customer.points != null ? `<div class="lc-next">⭐ <b>${Number(customer.points || 0).toLocaleString("en-IN")} points</b> · worth ${inr((+customer.points || 0) * (+prog.point_value || 1))}</div>` : ""}
     <div class="lc-foot"><span>${esc(customer.name || "")}</span><span class="num">${last4 ? "•••• " + esc(last4) : ""}${customer.cards_completed ? ` · ${customer.cards_completed} card${customer.cards_completed > 1 ? "s" : ""} completed` : ""}</span></div></div>`;
+}
+// Points-only box (stamp card off, points on)
+export function pointsBox({ bizName, prog, customer }) {
+  const th = THEMES[prog.theme] || THEMES.saffron, pts = +customer.points || 0;
+  return `<div class="lcard" style="--lc1:${th[0]};--lc2:${th[1]}"><div class="lc-top"><div><div class="lc-biz">${esc(bizName || "")}</div><div class="lc-prog">Loyalty points</div></div><div class="lc-count num"><b>${pts.toLocaleString("en-IN")}</b> pts</div></div>
+    <div class="lc-next">⭐ Worth <b>${inr(pts * (+prog.point_value || 1))}</b> off. ${pts >= (+prog.points_min_redeem || 0) ? "Ask to use them on your next bill." : `Use them once you reach ${(+prog.points_min_redeem || 0).toLocaleString("en-IN")} points.`}</div>
+    <div class="lc-next" style="opacity:.85">You earn ${+prog.points_per_100 || 0} points for every ₹100 you spend.</div>
+    <div class="lc-foot"><span>${esc(customer.name || "")}</span></div></div>`;
 }
 export const LCARD_CSS_READY = true;
