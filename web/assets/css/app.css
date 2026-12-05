@@ -435,3 +435,13 @@ body.pos-mode #pos-view{display:flex;flex-direction:column;height:100%;min-heigh
   .pos-sum{display:none}
 }
 @media (prefers-reduced-motion:reduce){.pos-cart{transition:none}.pos-i:active{transform:none}}
+/* Accounts: money in & out chart, ageing boxes */
+.flow{display:flex;gap:10px;align-items:flex-end;overflow-x:auto;padding:4px 2px 2px}
+.flow-m{flex:1 0 64px;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:64px}
+.flow-bars{height:130px;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:4px;border-bottom:1px solid var(--line)}
+.flow-bars i{display:block;width:16px;border-radius:4px 4px 0 0;min-height:2px}
+.flow-bars i.in,.flow-key.in{background:var(--good)}
+.flow-bars i.out,.flow-key.out{background:var(--bad);opacity:.75}
+.flow-key{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+.age-b{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.age-b b{font-size:18px}

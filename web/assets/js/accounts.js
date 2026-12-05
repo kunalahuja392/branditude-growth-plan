@@ -6,7 +6,7 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, fmtDat
 import { downloadCSV } from "./staff.js";
 
 let A;
-const S = { tab: "overview", period: "fy", from: null, to: null, heads: [], bal: [], vouchers: [], q: "", f: "all", ready: false };
+const S = { tab: "overview", period: "fy", from: null, to: null, heads: [], bal: [], vouchers: [], q: "", f: "all", ready: false, autoRan: false, set: null, rec: [], dues: null, cashHead: null, flow: null };
 const ctx = () => A.ctx();
 const BID = () => ctx().BID;
 const can = () => ctx().canWrite;
@@ -41,9 +41,10 @@ const ENTRIES = {
   transfer: { t: "Moved money / settled dues", sub: "customer paid, paid a supplier, cash to bank", head: (h) => ["cash", "bank", "payable"].includes(h.class), money: "any", verb: "From", headLabel: "To" },
   opening: { t: "Opening balance", sub: "what you had when you started using this", head: (h) => !["income", "expense", "equity"].includes(h.kind) && h.class !== "tax", money: "none" },
 };
-const ENTRY_LABEL = { income: "Income", expense: "Expense", asset: "Asset bought", capital_in: "Capital in", drawings: "Drawings", loan_in: "Loan taken", loan_out: "Loan repaid",
+const ENTRY_LABEL = { adjust: "Adjustment", income: "Income", expense: "Expense", asset: "Asset bought", capital_in: "Capital in", drawings: "Drawings", loan_in: "Loan taken", loan_out: "Loan repaid",
   transfer: "Transfer", opening: "Opening balance", salary: "Salary", advance: "Staff advance" };
-const SOURCE = { visits: "From visits", salary: "From salary", advance: "From advances" };
+const SOURCE = { visits: "From visits", salary: "From salary", advance: "From advances", gaming: "From gaming bills", pos: "From POS bills", recurring: "Monthly", cash_count: "Cash count" };
+const HAND_DELETE = ["manual", "visits", "salary", "recurring", "cash_count"];
 
 /* ---------- periods (Indian financial year Apr–Mar) ---------- */
 const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -66,12 +67,17 @@ const periodText = () => `${fmtDate(S.from)} – ${fmtDate(S.to)}`;
 async function load() {
   [S.from, S.to] = periodRange(S.period);
   if (!S.ready) { if (can()) await q(sb.rpc("acc_setup", { p_business: BID() })).catch(() => {}); S.ready = true; }
-  const [heads, bal, vouchers] = await Promise.all([
+  // bring sales from bills up to date + post due monthly entries (once each time Accounts opens)
+  if (!S.autoRan) { S.autoRan = true; if (can()) S.autoRes = await q(sb.rpc("acc_auto", { p_business: BID() })).catch(() => null); }
+  S.dues = null; S.flow = null;
+  const [heads, bal, vouchers, set, rec] = await Promise.all([
     q(sb.from("acc_heads").select("*").eq("business_id", BID()).order("sort").order("name")),
     q(sb.rpc("acc_balances", { p_business: BID(), p_from: S.from, p_to: S.to })),
     q(sb.from("acc_vouchers").select("*").eq("business_id", BID()).gte("vdate", S.from).lte("vdate", S.to).order("vdate", { ascending: false }).order("created_at", { ascending: false }).limit(5000)),
+    q(sb.from("acc_settings").select("*").eq("business_id", BID()).maybeSingle()).catch(() => null),
+    q(sb.from("acc_recurring").select("*").eq("business_id", BID()).order("created_at")).catch(() => []),
   ]);
-  Object.assign(S, { heads, bal, vouchers });
+  Object.assign(S, { heads, bal, vouchers, set, rec });
 }
 const H = (id) => S.heads.find((h) => h.id === id);
 const sys = (k) => S.heads.find((h) => h.system_key === k);
@@ -120,7 +126,7 @@ function gst() {
 }
 
 /* ---------- UI ---------- */
-const TABS = [["overview", "Overview"], ["entries", "Entries"], ["spend", "Expense report"], ["pnl", "Profit & loss"], ["bs", "Balance sheet"], ["gst", "GST"], ["tb", "Trial balance"], ["heads", "Categories"], ["export", "Export & Tally"]];
+const TABS = [["overview", "Overview"], ["entries", "Entries"], ["dues", "Who owes"], ["cashbook", "Cash book"], ["spend", "Expense report"], ["pnl", "Profit & loss"], ["bs", "Balance sheet"], ["gst", "GST"], ["tb", "Trial balance"], ["auto", "Automatic"], ["heads", "Categories"], ["export", "Export & Tally"]];
 const amt = (n, cls = "") => `<td class="num ${cls}" style="text-align:right;white-space:nowrap">${n < 0 ? "−" : ""}${inr2(Math.abs(n))}</td>`;
 const link = (id, name) => (id ? `<a href="#accounts" data-ac="ledger" data-id="${id}">${esc(name)}</a>` : esc(name));
 
@@ -133,8 +139,10 @@ function draw() {
       ${S.period === "custom" ? `<input type="date" id="ac-from" value="${S.from}" aria-label="From" style="width:auto"><input type="date" id="ac-to" value="${S.to}" aria-label="To" style="width:auto">` : `<span class="muted small">${periodText()}</span>`}
     </div>
     <div class="chips acc-tabs" role="tablist" style="margin-bottom:16px">${TABS.map(([k, l]) => `<button class="chip" role="tab" data-ac="tab" data-id="${k}" aria-pressed="${S.tab === k}">${l}</button>`).join("")}</div>
-    <div id="ac-body">${VIEW[S.tab]()}</div>`;
+    <div id="ac-body">${(VIEW[S.tab] || VIEW_EXTRA[S.tab])()}</div>`;
+  if (S.tab === "overview") drawFlow().catch(() => {});
 }
+const VIEW_EXTRA = {};
 const VIEW = {
   overview() {
     const P = pnl(), sh = sheet(), cash = sum(S.bal.filter((b) => ["cash", "bank"].includes(b.class)), clo), G = gst();
@@ -143,7 +151,9 @@ const VIEW = {
     const recent = S.vouchers.slice(0, 8);
     return `<div class="grid g4">${A.kpi("Income", inr(P.totalIncome), "this period")}${A.kpi("Expenses", inr(P.totalExp), "this period")}
       ${A.kpi(P.net >= 0 ? "Profit" : "Loss", `<span style="color:${P.net >= 0 ? "var(--good)" : "var(--bad)"}">${inr(Math.abs(P.net))}</span>`, P.revenue && Math.abs(P.net) <= P.revenue ? `${Math.round((P.net / P.revenue) * 100)}% margin on sales` : "this period")}
-      ${A.kpi("Cash + bank now", inr(cash), `${owed > 0 ? inr(owed) + " owed to you" : ""}${owed > 0 && owe > 0 ? " · " : ""}${owe > 0 ? inr(owe) + " you owe" : ""}`)}</div>
+      ${A.kpi("Cash + bank now", inr(cash), `${owed > 0 ? `<a href="#accounts" data-ac="tab" data-id="dues">${inr(owed)} owed to you</a>` : ""}${owed > 0 && owe > 0 ? " · " : ""}${owe > 0 ? `<a href="#accounts" data-ac="tab" data-id="dues">${inr(owe)} you owe</a>` : ""}`)}</div>
+      ${autoBanner()}
+      <div class="card" style="margin-top:16px"><div class="card-head"><h2>Money in & out</h2><span class="muted small">cash + bank, by month</span><button class="btn sm wa" data-ac="share-sum">Send summary on WhatsApp</button></div><div id="ac-flow"><div class="loading"><span class="spinner"></span></div></div></div>
       <div class="grid g2" style="margin-top:16px">
         <div class="card"><div class="card-head"><h2>Where the money went</h2></div>${exp.length ? hbars(exp, inr) : `<div class="empty">No expenses in this period yet.</div>`}</div>
         <div class="card"><div class="card-head"><h2>GST this period</h2><button class="btn sm ghost" data-ac="tab" data-id="gst">Details</button></div>
@@ -161,12 +171,12 @@ const VIEW = {
       && (!qv || [H(v.head_id)?.name, H(v.money_id)?.name, v.party, v.narration, v.invoice_no, ENTRY_LABEL[v.entry]].join(" ").toLowerCase().includes(qv)));
     return `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><input type="search" id="ac-q" placeholder="Search category, party, note" value="${esc(S.q)}" style="flex:1;min-width:200px">
       <select id="ac-f" style="width:auto">${[["all", "All entries"], ["in", "Money in"], ["out", "Money out"], ["auto", "Added automatically"]].map(([k, l]) => `<option value="${k}" ${S.f === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-      ${can() ? `<button class="btn" data-ac="import-visits">Bring in sales from visits</button>${A.can("attendance") ? `<button class="btn" data-ac="import-salary">Bring in paid salaries</button>` : ""}` : ""}</div>
+      ${can() ? `${S.set?.sources?.includes("visits") ? "" : `<button class="btn" data-ac="import-visits">Bring in sales from visits</button>`}${A.can("attendance") ? `<button class="btn" data-ac="import-salary">Bring in paid salaries</button>` : ""}` : ""}</div>
       <div class="table-wrap"><table><thead><tr><th>Date</th><th>Entry</th><th>Category</th><th>Paid / received</th><th style="text-align:right">GST</th><th style="text-align:right">Total</th><th></th></tr></thead><tbody>
       ${list.length ? list.slice(0, 800).map((v) => `<tr><td style="white-space:nowrap">${fmtDate(v.vdate)}<br><span class="muted small">${esc(v.vtype)} #${v.number}</span></td>
-        <td>${esc(ENTRY_LABEL[v.entry])}${v.source !== "manual" ? `<br><span class="pill info">${SOURCE[v.source] || v.source}</span>` : ""}${v.party ? `<br><span class="small">${esc(v.party)}</span>` : ""}</td>
+        <td>${esc(ENTRY_LABEL[v.entry])}${v.due_date && ["creditors", "debtors"].includes(H(v.money_id)?.system_key) ? `<br><span class="small ${v.due_date < iso(new Date()) ? "bad" : "muted"}">due ${fmtDate(v.due_date)}</span>` : ""}${v.source !== "manual" ? `<br><span class="pill info">${SOURCE[v.source] || v.source}</span>` : ""}${v.party ? `<br><span class="small">${esc(v.party)}</span>` : ""}</td>
         <td>${link(v.head_id, H(v.head_id)?.name || "")}${v.narration ? `<br><span class="muted small">${esc(v.narration)}</span>` : ""}</td><td>${link(v.money_id, H(v.money_id)?.name || (v.entry === "opening" ? "Opening" : ""))}</td>
-        ${amt(+v.gst)}${amt(+v.total)}<td style="text-align:right;white-space:nowrap">${v.bill_path ? `<button class="btn sm ghost" data-ac="bill" data-id="${esc(v.bill_path)}" title="View bill">📎</button>` : ""}${can() && v.source === "manual" ? `<button class="btn sm ghost" data-ac="edit" data-id="${v.id}">Edit</button>` : ""}${can() && ["manual", "visits", "salary"].includes(v.source) ? `<button class="btn sm ghost danger" data-ac="del" data-id="${v.id}" aria-label="Delete">✕</button>` : ""}</td></tr>`).join("")
+        ${amt(+v.gst)}${amt(+v.total)}<td style="text-align:right;white-space:nowrap">${v.bill_path ? `<button class="btn sm ghost" data-ac="bill" data-id="${esc(v.bill_path)}" title="View bill">📎</button>` : ""}${can() && ["manual", "recurring"].includes(v.source) ? `<button class="btn sm ghost" data-ac="edit" data-id="${v.id}">Edit</button>` : ""}${can() && HAND_DELETE.includes(v.source) ? `<button class="btn sm ghost danger" data-ac="del" data-id="${v.id}" aria-label="Delete">✕</button>` : ""}</td></tr>`).join("")
         : `<tr><td colspan="7"><div class="empty">No entries match.</div></td></tr>`}</tbody></table></div>`;
   },
   spend() {
@@ -265,13 +275,17 @@ function entryForm(entry, v = null) {
       ${E.money !== "none" ? `<div class="field"><label for="ae-money">${E.verb}</label><select id="ae-money" required>${moneyOpts.filter(Boolean).map((h) => `<option value="${h.id}" ${v?.money_id === h.id ? "selected" : ""}>${esc(label(h))}</option>`).join("")}</select></div>` : ""}
       ${E.gst ? `<div class="field"><label for="ae-rate">GST rate</label><select id="ae-rate">${RATES.map((r) => `<option value="${r}" ${+(v?.gst_rate ?? 0) === r ? "selected" : ""}>${r ? r + "%" : "No GST"}</option>`).join("")}</select></div>
         <div class="field" id="ae-gstopts"><label>&nbsp;</label><label class="check" style="margin:0"><input type="checkbox" id="ae-incl" ${v ? "" : "checked"}> Amount includes GST</label><label class="check" style="margin:0"><input type="checkbox" id="ae-igst" ${v?.igst ? "checked" : ""}> Other state (IGST)</label></div>` : ""}
+      <div class="field ae-credit" hidden><label for="ae-due">Pay by <span class="muted">(optional)</span></label><input id="ae-due" type="date" value="${v?.due_date || ""}"></div>
+      <div class="field ae-credit" hidden><label for="ae-phone">Their mobile <span class="muted">(for reminders)</span></label><input id="ae-phone" type="tel" inputmode="tel" value="${esc(v?.party_phone || "")}" placeholder="98765 43210"></div>
       ${entry !== "opening" ? `<div class="field"><label for="ae-party">${entry === "income" ? "Customer" : entry === "transfer" ? "Who (optional)" : "Paid to / supplier"} <span class="muted">(optional)</span></label><input id="ae-party" value="${esc(v?.party || "")}"></div>` : ""}
       ${E.gst ? `<div class="field ae-g"><label for="ae-gstin">Their GSTIN <span class="muted">(optional)</span></label><input id="ae-gstin" maxlength="15" style="text-transform:uppercase" value="${esc(v?.gstin || "")}"></div>
         <div class="field ae-g"><label for="ae-inv">Bill / invoice no. <span class="muted">(optional)</span></label><input id="ae-inv" value="${esc(v?.invoice_no || "")}"></div>` : ""}
       <div class="field" style="grid-column:1/-1"><label for="ae-note">Note <span class="muted">(optional)</span></label><input id="ae-note" value="${esc(v?.narration || "")}"></div>
       ${E.bill ? `<div class="field" style="grid-column:1/-1"><label for="ae-bill">Bill <span class="muted">(optional: photo or PDF, up to 5 MB)</span></label>
         ${v?.bill_path ? `<div class="row" style="gap:8px;margin-bottom:6px"><button type="button" class="btn sm" data-ac="bill" data-id="${esc(v.bill_path)}">📎 View current bill</button><label class="check" style="margin:0"><input type="checkbox" id="ae-bill-rm"> Remove it</label></div>` : ""}
-        <input id="ae-bill" type="file" accept="image/*,application/pdf"></div>` : ""}
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="ae-bill" type="file" accept="image/*,application/pdf" style="flex:1"><button type="button" class="btn sm" id="ae-read" hidden>✨ Fill from bill</button></div>
+        <span class="small muted" id="ae-readmsg"></span></div>` : ""}
+      ${!v && ["expense", "income"].includes(entry) ? `<div class="field" style="grid-column:1/-1"><label class="check" style="margin:0"><input type="checkbox" id="ae-rep"> Repeat every month on this date <span class="muted">(rent, salary of a vendor, internet…)</span></label></div>` : ""}
     </div>
     <div id="ae-sum" class="note" style="margin-top:12px"></div><p class="err" id="ae-err"></p>
     <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">${v ? "Save changes" : "Save entry"}</button></div></form>`, { wide: true });
@@ -287,18 +301,46 @@ function entryForm(entry, v = null) {
   const setRateFromHead = () => { const h = H(g("#ae-head").value); if (E.gst && h && !v) g("#ae-rate").value = String(+h.gst_rate || 0); calc(); };
   m.addEventListener("input", calc); m.addEventListener("change", (e) => { if (e.target.id === "ae-head") { if (e.target.value === "__new") return headForm(null, ENTRIES[entry], (id) => { entryForm(entry); const sel = $("#ae-head"); if (sel && id) { sel.value = id; sel.dispatchEvent(new Event("change", { bubbles: true })); } }); setRateFromHead(); } else calc(); });
   setRateFromHead();
+  const credit = () => { const k = H(g("#ae-money")?.value)?.system_key; m.querySelectorAll(".ae-credit").forEach((x) => (x.hidden = !["debtors", "creditors"].includes(k))); };
+  g("#ae-money")?.addEventListener("change", credit); credit();
+  let pre = null; // bill uploaded early for reading: { file, path }
+  const fileIn = g("#ae-bill"), readBtn = g("#ae-read");
+  if (fileIn) fileIn.onchange = () => { readBtn.hidden = !fileIn.files?.[0]; g("#ae-readmsg").textContent = ""; };
+  if (readBtn) readBtn.onclick = async () => {
+    const f = fileIn.files?.[0]; if (!f) return; readBtn.disabled = true; g("#ae-readmsg").textContent = "Reading the bill…";
+    try {
+      if (!pre || pre.file !== f) pre = { file: f, path: await uploadBill(f) };
+      const r = await readBill(pre.path, heads.map((h) => h.name));
+      if (r.date) g("#ae-date").value = r.date;
+      if (r.total) { g("#ae-amt").value = r.total.toFixed(2); if (g("#ae-incl")) g("#ae-incl").checked = true; }
+      if (g("#ae-rate")) g("#ae-rate").value = String(r.gst_rate || 0);
+      if (g("#ae-igst")) g("#ae-igst").checked = !!r.igst;
+      const hd = heads.find((h) => h.name === r.category); if (hd) g("#ae-head").value = hd.id;
+      if (r.supplier && g("#ae-party")) g("#ae-party").value = r.supplier;
+      if (r.gstin && g("#ae-gstin")) g("#ae-gstin").value = r.gstin;
+      if (r.bill_no && g("#ae-inv")) g("#ae-inv").value = r.bill_no;
+      if (r.items && !g("#ae-note").value) g("#ae-note").value = r.items;
+      calc(); g("#ae-readmsg").innerHTML = `✓ Filled from the bill${r.total ? `: <b>${inr2(r.total)}</b>` : ""}. Check the details before saving.`;
+    } catch (err) { g("#ae-readmsg").textContent = err.message; }
+    readBtn.disabled = false;
+  };
   g("#ae-f").onsubmit = async (e) => {
     e.preventDefault(); const btn = m.querySelector("button.primary"); btn.disabled = true; const { taxable, rate } = calc();
     let uploaded = null;
     try {
       const file = g("#ae-bill")?.files?.[0], rm = g("#ae-bill-rm")?.checked;
-      if (file) { btn.textContent = "Uploading bill…"; uploaded = await uploadBill(file); }
+      if (file && pre?.file === file) uploaded = pre.path;
+      else if (file) { btn.textContent = "Uploading bill…"; uploaded = await uploadBill(file); }
       const billPart = uploaded ? { bill_path: uploaded } : rm ? { bill_path: null } : {};
       await q(sb.rpc("acc_post", { p_business: BID(), p: { ...billPart, id: v?.id || null, entry, date: g("#ae-date").value, head_id: g("#ae-head").value, money_id: g("#ae-money")?.value || null, amount: taxable,
-        gst_rate: rate, igst: !!(E.gst && g("#ae-igst")?.checked), party: g("#ae-party")?.value.trim() || "", gstin: g("#ae-gstin")?.value.trim() || "", invoice_no: g("#ae-inv")?.value.trim() || "", narration: g("#ae-note").value.trim() } }));
-      if (v?.bill_path && (uploaded || rm)) sb.storage.from("bills").remove([v.bill_path]).catch?.(() => {});
+        gst_rate: rate, igst: !!(E.gst && g("#ae-igst")?.checked), party: g("#ae-party")?.value.trim() || "", gstin: g("#ae-gstin")?.value.trim() || "", invoice_no: g("#ae-inv")?.value.trim() || "", narration: g("#ae-note").value.trim(),
+        ...(g(".ae-credit") && !g(".ae-credit").hidden ? { due_date: g("#ae-due").value || null, party_phone: g("#ae-phone").value.trim() } : {}) } }));
+      if (g("#ae-rep")?.checked) { const d0 = new Date(g("#ae-date").value + "T00:00:00"), nx = new Date(d0.getFullYear(), d0.getMonth() + 1, Math.min(d0.getDate(), 28));
+        await q(sb.rpc("acc_recurring_save", { p_business: BID(), p: { name: g("#ae-note").value.trim() || H(g("#ae-head").value)?.name, entry, head_id: g("#ae-head").value, money_id: g("#ae-money").value,
+          amount: r2(taxable + (rate ? r2(taxable * rate / 100) : 0)), gst_rate: rate, party: g("#ae-party")?.value.trim() || "", day: d0.getDate(), starts: iso(nx) } })); }
+      pre = null; if (v?.bill_path && (uploaded || rm)) sb.storage.from("bills").remove([v.bill_path]).catch?.(() => {});
       closeModal(); toast(v ? "Entry updated" : uploaded ? "Saved with bill" : "Saved"); await refresh();
-    } catch (err) { if (uploaded) sb.storage.from("bills").remove([uploaded]).catch?.(() => {}); g("#ae-err").textContent = err.message; btn.disabled = false; btn.textContent = v ? "Save changes" : "Save entry"; }
+    } catch (err) { if (uploaded && pre?.path !== uploaded) sb.storage.from("bills").remove([uploaded]).catch?.(() => {}); g("#ae-err").textContent = err.message; btn.disabled = false; btn.textContent = v ? "Save changes" : "Save entry"; }
   };
 }
 function moreMenu() {
@@ -353,6 +395,12 @@ async function openBill(path) {
   const { data, error } = await sb.storage.from("bills").createSignedUrl(path, 300);
   if (error || !data?.signedUrl) { w?.close(); throw new Error("Couldn't open the bill" + (error ? ": " + error.message : "")); }
   if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
+}
+
+async function readBill(path, categories) {
+  const { data, error } = await sb.functions.invoke("bill-read", { body: { business_id: BID(), path, categories } });
+  if (error) { let j = null; try { j = await error.context.json(); } catch {} throw new Error(j?.error || "Couldn't read this bill. Fill the details by hand."); }
+  return data;
 }
 
 /* ---------- expense report: where the money goes ---------- */
@@ -473,6 +521,224 @@ async function tally(kind) {
   save(envelope("Vouchers", body), fname("tally-vouchers", "xml"));
 }
 
+/* ---------- automatic: sales from bills + monthly entries ---------- */
+const SRC_INFO = {
+  gaming: ["Gaming bills", "Every gaming bill (play time, snacks, memberships), payments by cash / UPI / card, and the day-sheet expenses and bank deposits", "gaming"],
+  pos: ["Restaurant POS bills", "Every POS bill with its GST, and payments by cash / UPI / card", "menu"],
+  visits: ["Logged visits", "Daily total of the visits you log at the counter. Don't turn this on if the same bills are already counted as gaming or POS bills.", null],
+};
+const srcOn = (k) => !!S.set?.sources?.includes(k);
+const suggestSrc = () => Object.keys(SRC_INFO).filter((k) => (SRC_INFO[k][2] ? A.hasMod(SRC_INFO[k][2]) : !A.hasMod("gaming") && !A.hasMod("menu")));
+function autoBanner() {
+  if (S.set?.sources?.length) { const r = S.autoRes; return r?.entries || r?.recurring ? `<p class="note" style="margin-top:16px">✓ Books are up to date: sales from ${S.set.sources.map((k) => SRC_INFO[k][0].toLowerCase()).join(" and ")} are added automatically${r.recurring ? `, and ${r.recurring} monthly entr${r.recurring === 1 ? "y was" : "ies were"} added` : ""}.</p>` : ""; }
+  if (!can()) return "";
+  const sg = suggestSrc();
+  return `<div class="card" style="margin-top:16px;border-left:4px solid var(--brand)"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div>
+    <b>Stop typing in sales by hand</b><div class="muted small">Turn on automatic sales and every ${sg.map((k) => SRC_INFO[k][0].toLowerCase()).join(" and ") || "bill"} goes into the books by itself: split into cash, UPI and card, with GST, and unpaid bills shown as money owed to you.</div></div>
+    <button class="btn primary" data-ac="tab" data-id="auto">Set it up</button></div></div>`;
+}
+function headOpts(list, sel) { return list.map((h) => `<option value="${h.id}" ${sel === h.id ? "selected" : ""}>${esc(h.name)}</option>`).join(""); }
+function nextDate(r) {
+  const t = new Date(); for (let i = 0; i < 14; i++) { const m = new Date(t.getFullYear(), t.getMonth() + i, 1), last = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(), d = new Date(m.getFullYear(), m.getMonth(), Math.min(r.day, last));
+    if (iso(d) >= iso(t) && iso(d) >= r.starts && (!r.ends || iso(d) <= r.ends) && !(r.skipped || []).includes(iso(d).slice(0, 7))) return iso(d); } return null;
+}
+VIEW_EXTRA.auto = () => {
+  const st = S.set || {}, on = st.sources || (S.set ? [] : suggestSrc()), mo = money(), mm = st.money_map || {};
+  const def = (k) => mm[k] || (k === "cash" || k === "visits" ? sys("cash")?.id : sys("bank")?.id);
+  return `<div class="card"><div class="card-head"><h2>Sales from your bills</h2>${S.set?.synced_at ? `<span class="muted small">Updated ${new Date(S.set.synced_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>` : ""}</div>
+    <p class="muted small" style="margin-top:-6px">Each day's sales become one sales entry. Payments move the money into Cash or Bank by how the customer paid, and anything not paid yet shows under <b>Who owes</b>. Voided bills drop out. Runs every night and whenever you open Accounts.</p>
+    <div class="list" style="margin:10px 0">${Object.entries(SRC_INFO).map(([k, [t, d]]) => `<label class="item" style="cursor:pointer"><input type="checkbox" class="au-src" value="${k}" ${on.includes(k) ? "checked" : ""} style="width:auto;margin-right:10px"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
+    <div class="fields">
+      <div class="field"><label for="au-cash">Cash payments go to</label><select id="au-cash">${headOpts(mo, def("cash"))}</select></div>
+      <div class="field"><label for="au-upi">UPI payments go to</label><select id="au-upi">${headOpts(mo, def("upi"))}</select></div>
+      <div class="field"><label for="au-card">Card payments go to</label><select id="au-card">${headOpts(mo, def("card"))}</select></div>
+      <div class="field"><label for="au-vis">Logged visits are paid into</label><select id="au-vis">${headOpts(mo, def("visits"))}</select></div>
+      <div class="field"><label for="au-gst">GST inside gaming / visit amounts</label><select id="au-gst">${RATES.map((r) => `<option value="${r}" ${+(st.gst_rate || 0) === r ? "selected" : ""}>${r ? r + "% (prices include GST)" : "No GST / not registered"}</option>`).join("")}</select><span class="small muted">POS bills use the GST on each bill.</span></div>
+      <div class="field"><label for="au-from">Start from</label><input id="au-from" type="date" value="${st.sync_from || iso(new Date(new Date().getFullYear(), new Date().getMonth() - 2, 1))}"><span class="small muted">If you already typed in sales before this, start after them so nothing is counted twice.</span></div>
+    </div>
+    <div class="modal-foot" style="justify-content:flex-start">${can() ? `<button class="btn primary" data-ac="au-save">${S.set ? "Save & update books" : "Turn on automatic sales"}</button>${S.set?.sources?.length ? `<button class="btn" data-ac="au-sync">Re-check ${esc(periodText())}</button>` : ""}` : ""}</div></div>
+  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Monthly entries</h2>${can() ? `<button class="btn sm primary" data-ac="rec-new">+ Add monthly entry</button>` : ""}</div>
+    <p class="muted small" style="margin-top:-6px">Rent, internet, a fixed vendor bill… added on the same date every month. Deleting one month's entry skips just that month.</p>
+    ${S.rec.length ? `<div class="list">${S.rec.map((r) => { const nx = nextDate(r); return `<div class="item"><div class="grow"><b>${esc(r.name)}</b>${r.active ? "" : ' <span class="pill">Paused</span>'}<span class="muted small">${r.entry === "income" ? "Money in" : "Money out"} · ${esc(H(r.head_id)?.name || "")} · ${esc(H(r.money_id)?.name || "")} · day ${r.day} of each month${+r.gst_rate ? ` · GST ${+r.gst_rate}%` : ""}${r.active && nx ? ` · next ${fmtDate(nx)}` : ""}</span></div>
+      <b class="num">${inr2(+r.amount)}</b>${can() ? `<button class="btn sm ghost" data-ac="rec-edit" data-id="${r.id}">Edit</button><button class="btn sm ghost danger" data-ac="rec-del" data-id="${r.id}" aria-label="Delete">✕</button>` : ""}</div>`; }).join("")}</div>` : `<div class="empty">No monthly entries yet. Add rent or a fixed bill once and it's entered every month.</div>`}</div>`;
+};
+function recForm(r = null) {
+  const heads = (e) => S.heads.filter((h) => h.active && h.kind === e), mo = [...money(), sys("creditors")].filter(Boolean);
+  const m = openModal(`<div class="modal-head"><h2>${r ? "Edit monthly entry" : "New monthly entry"}</h2><button class="btn ghost" data-close>Close</button></div>
+    <form id="rc-f"><div class="fields">
+      <div class="field"><label for="rc-name">Name</label><input id="rc-name" required maxlength="80" value="${esc(r?.name || "")}" placeholder="e.g. Shop rent"></div>
+      <div class="field"><label for="rc-entry">Type</label><select id="rc-entry"><option value="expense">Money out</option><option value="income" ${r?.entry === "income" ? "selected" : ""}>Money in</option></select></div>
+      <div class="field"><label for="rc-head">Category</label><select id="rc-head"></select></div>
+      <div class="field"><label for="rc-money">Paid from / into</label><select id="rc-money">${mo.map((h) => `<option value="${h.id}" ${r?.money_id === h.id ? "selected" : ""}>${esc(h.system_key === "creditors" ? "Not paid yet (we owe)" : h.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="rc-amt">Amount ₹ <span class="muted">(including GST)</span></label><input id="rc-amt" type="number" min="1" step="0.01" required value="${r ? +r.amount : ""}"></div>
+      <div class="field"><label for="rc-rate">GST rate</label><select id="rc-rate">${RATES.map((x) => `<option value="${x}" ${+(r?.gst_rate || 0) === x ? "selected" : ""}>${x ? x + "%" : "No GST"}</option>`).join("")}</select></div>
+      <div class="field"><label for="rc-day">Day of the month</label><input id="rc-day" type="number" min="1" max="31" required value="${r?.day || new Date().getDate()}"></div>
+      <div class="field"><label for="rc-party">Paid to <span class="muted">(optional)</span></label><input id="rc-party" value="${esc(r?.party || "")}"></div>
+      <div class="field"><label for="rc-start">Starts</label><input id="rc-start" type="date" value="${r?.starts || iso(new Date())}"></div>
+      <div class="field"><label for="rc-end">Ends <span class="muted">(optional)</span></label><input id="rc-end" type="date" value="${r?.ends || ""}"></div>
+      ${r ? `<div class="field"><label>&nbsp;</label><label class="check" style="margin:0"><input type="checkbox" id="rc-active" ${r.active ? "checked" : ""}> Active</label></div>` : ""}
+    </div><p class="small muted" style="margin-top:8px">Months that are already due from the start date are added straight away.</p><p class="err" id="rc-err"></p>
+    <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`, { wide: true });
+  const g = (i) => m.querySelector(i), fill = () => { g("#rc-head").innerHTML = headOpts(heads(g("#rc-entry").value), r?.head_id); };
+  g("#rc-entry").onchange = fill; fill();
+  g("#rc-f").onsubmit = async (e) => { e.preventDefault();
+    try { await q(sb.rpc("acc_recurring_save", { p_business: BID(), p: { id: r?.id || null, name: g("#rc-name").value.trim(), entry: g("#rc-entry").value, head_id: g("#rc-head").value, money_id: g("#rc-money").value,
+        amount: +g("#rc-amt").value, gst_rate: +g("#rc-rate").value, day: +g("#rc-day").value, party: g("#rc-party").value.trim(), starts: g("#rc-start").value, ends: g("#rc-end").value || null, active: r ? g("#rc-active").checked : true } }));
+      closeModal(); toast("Monthly entry saved"); await refresh(); } catch (err) { g("#rc-err").textContent = err.message; } };
+}
+
+/* ---------- who owes: customer dues + supplier bills ---------- */
+async function loadDues() {
+  const deb = sys("debtors")?.id, cred = sys("creditors")?.id, ids = [deb, cred].filter(Boolean);
+  const cols = "id,vdate,entry,party,party_phone,due_date,total,head_id,money_id,invoice_no,narration,source";
+  const [open, a, b] = await Promise.all([q(sb.rpc("acc_open_bills", { p_business: BID() })).catch(() => []),
+    ids.length ? q(sb.from("acc_vouchers").select(cols).eq("business_id", BID()).in("money_id", ids).limit(5000)) : [],
+    ids.length ? q(sb.from("acc_vouchers").select(cols).eq("business_id", BID()).in("head_id", ids).limit(5000)) : []]);
+  const manual = [...a, ...b].filter((v) => ["manual", "recurring"].includes(v.source));
+  // per party: bills (+) and payments (−), payments settle the oldest bills first
+  const parties = (key) => {
+    const id = sys(key)?.id, by = {};
+    for (const v of manual) {
+      const name = (v.party || "").trim() || "(no name)", P = (by[name.toLowerCase()] = by[name.toLowerCase()] || { name, phone: "", bills: [], paid: 0 });
+      if (v.party_phone) P.phone = v.party_phone;
+      if (v.money_id === id && v.entry !== "transfer") P.bills.push(v);                 // credit sale / supplier bill
+      else if (v.money_id === id && v.entry === "transfer") P.paid += +v.total;          // customer paid us (money left debtors)
+      else if (v.head_id === id && v.entry === "transfer") P.paid += +v.total;           // we paid the supplier
+    }
+    return Object.values(by).map((P) => { let left = P.paid; const open = P.bills.sort((x, y) => x.vdate.localeCompare(y.vdate)).map((v) => { const d = Math.max(0, +v.total - Math.max(0, left)); left -= +v.total; return { ...v, open: r2(d) }; }).filter((v) => v.open > 0.004);
+      return { ...P, open, due: r2(sum(open, (v) => v.open)) }; }).filter((P) => P.due > 0.004).sort((x, y) => (x.open[0].due_date || x.open[0].vdate).localeCompare(y.open[0].due_date || y.open[0].vdate));
+  };
+  S.dues = { open, recv: parties("debtors"), pay: parties("creditors") };
+}
+const ageDays = (d) => Math.max(0, Math.round((new Date(iso(new Date()) + "T00:00:00") - new Date(d + "T00:00:00")) / 864e5));
+const BUCKETS = [["0–7 days", 0, 7], ["8–30 days", 8, 30], ["31–60 days", 31, 60], ["Over 60 days", 61, 1e9]];
+const waTo = (phone, text) => { const p = String(phone || "").replace(/\D/g, ""); return `https://wa.me/${p ? (p.length === 10 ? "91" + p : p) : ""}?text=${encodeURIComponent(text)}`; };
+const remindText = (name, amt, what) => `Hi ${String(name || "").split(" ")[0] || "there"}, a gentle reminder from ${ctx().D.biz.name}: ${inr(amt)} is pending${what ? " for " + what : ""}. You can pay by UPI or at the counter. Thank you!`;
+VIEW_EXTRA.dues = () => {
+  if (!S.dues) { loadDues().then(() => { if (S.tab === "dues") $("#ac-body").innerHTML = VIEW_EXTRA.dues(); }).catch((e) => toast(e.message, "error")); return `<div class="loading"><span class="spinner"></span></div>`; }
+  const D = S.dues;
+  const recv = [...D.open.map((b) => ({ kind: b.src, id: b.id, name: b.name, phone: b.phone, date: b.date, due: +b.due, what: `${b.src === "pos" ? "POS" : "gaming"} bill #${b.no}`, total: +b.total })),
+    ...D.recv.flatMap((P) => P.open.map((v) => ({ kind: "manual", id: v.id, name: P.name, phone: P.phone, date: v.vdate, due: v.open, what: v.invoice_no ? "invoice " + v.invoice_no : v.narration || "credit sale", total: +v.total, dueBy: v.due_date })))]
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const tR = sum(recv, (x) => x.due), tP = sum(D.pay, (P) => P.due), today = iso(new Date());
+  const bucket = (list, getDate) => BUCKETS.map(([l, a, b]) => { const xs = list.filter((x) => { const d = ageDays(getDate(x)); return d >= a && d <= b; }); return `<div class="age-b"><span class="muted small">${l}</span><b class="num">${inr(sum(xs, (x) => x.due))}</b><span class="muted small">${xs.length} bill${xs.length === 1 ? "" : "s"}</span></div>`; }).join("");
+  const overdue = D.pay.filter((P) => P.open.some((v) => v.due_date && v.due_date < today));
+  return `<div class="grid g4" style="margin-bottom:16px">${A.kpi("Customers owe you", inr(tR), `${recv.length} open bill${recv.length === 1 ? "" : "s"}`)}${A.kpi("You owe suppliers", inr(tP), `${D.pay.length} supplier${D.pay.length === 1 ? "" : "s"}`)}
+      ${A.kpi("Overdue to pay", inr(sum(overdue, (P) => sum(P.open.filter((v) => v.due_date && v.due_date < today), (v) => v.open))), overdue.length ? `${overdue.length} supplier${overdue.length === 1 ? "" : "s"} past the date` : "nothing overdue")}
+      ${A.kpi("Net", inr(tR - tP), tR >= tP ? "more coming in than going out" : "you owe more than you're owed")}</div>
+    <div class="card"><div class="card-head"><h2>Customers who owe you</h2>${can() ? `<button class="btn sm" data-ac="new" data-id="income">+ Credit sale</button>` : ""}</div>
+      ${recv.length ? `<div class="grid g4" style="margin-bottom:12px">${bucket(recv, (x) => x.date)}</div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>For</th><th>Date</th><th style="text-align:right">Pending</th><th></th></tr></thead><tbody>
+        ${recv.map((x) => { const ag = ageDays(x.date); return `<tr><td><b>${esc(x.name)}</b>${x.phone ? `<br><span class="muted small num">${esc(x.phone)}</span>` : ""}</td><td class="small">${esc(x.what)}${x.due < x.total ? `<br><span class="muted">of ${inr(x.total)}</span>` : ""}</td>
+          <td class="small" style="white-space:nowrap">${fmtDate(x.date)}<br><span class="${ag > 30 ? "bad" : "muted"}">${ag ? ag + " day" + (ag === 1 ? "" : "s") + " ago" : "today"}</span></td>${amt(x.due)}
+          <td style="text-align:right;white-space:nowrap">${x.phone ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(waTo(x.phone, remindText(x.name, x.due, x.what)))}">Remind</a>` : ""}${can() ? `<button class="btn sm" data-ac="due-recv" data-id="${x.kind}:${x.id}">Received</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+      : `<div class="empty">No one owes you anything right now. 🎉</div>`}</div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Suppliers you owe</h2>${can() ? `<button class="btn sm" data-ac="sup-bill">+ Supplier bill (pay later)</button>` : ""}</div>
+      ${D.pay.length ? `<div class="list">${D.pay.map((P) => { const first = P.open[0], od = P.open.filter((v) => v.due_date && v.due_date < today); return `<div class="item"><div class="grow"><b>${esc(P.name)}</b>${od.length ? ` <span class="pill bad">${od.length} overdue</span>` : ""}
+          <div class="muted small">${P.open.length} bill${P.open.length === 1 ? "" : "s"} · oldest ${fmtDate(first.vdate)}${first.due_date ? ` · pay by ${fmtDate(first.due_date)}` : ""}</div>
+          <div class="small" style="margin-top:2px">${P.open.map((v) => `${v.invoice_no ? esc(v.invoice_no) + " " : ""}${inr(v.open)}${v.due_date ? ` (by ${fmtDate(v.due_date)})` : ""}`).join(" · ")}</div></div>
+          <b class="num">${inr2(P.due)}</b>${can() ? `<button class="btn sm primary" data-ac="sup-pay" data-id="${esc(P.name)}">Pay</button>` : ""}</div>`; }).join("")}</div>`
+      : `<div class="empty">You don't owe any supplier. Add a supplier bill with <b>Not paid yet</b> and it shows here with its pay-by date.</div>`}</div>`;
+};
+function settleForm(kind, x) {
+  // kind: gaming | pos | manual (customer pays)  |  supplier (we pay)
+  const mo = money(), supplier = kind === "supplier";
+  const m = openModal(`<div class="modal-head"><h2>${supplier ? `Pay ${esc(x.name)}` : `Money received from ${esc(x.name)}`}</h2><button class="btn ghost" data-close>Close</button></div>
+    <form id="sf-f"><div class="fields">
+      <div class="field"><label for="sf-amt">Amount ₹</label><input id="sf-amt" type="number" min="0.01" step="0.01" required value="${r2(x.due)}"></div>
+      ${kind === "gaming" || kind === "pos" ? `<div class="field"><label for="sf-mode">Paid by</label><select id="sf-mode"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div>`
+        : `<div class="field"><label for="sf-money">${supplier ? "Paid from" : "Received in"}</label><select id="sf-money">${headOpts(mo, (supplier ? sys("bank") : sys("cash"))?.id)}</select></div>
+           <div class="field"><label for="sf-date">Date</label><input id="sf-date" type="date" value="${iso(new Date())}"></div>`}
+    </div><p class="small muted" style="margin-top:8px">${supplier ? `Total pending: ${inr2(x.due)}. Part payments are fine; the oldest bill is settled first.` : kind === "manual" ? `Pending: ${inr2(x.due)}.` : `Marks the ${kind === "pos" ? "POS" : "gaming"} bill paid. It moves into Cash / Bank in the books right away.`}</p><p class="err" id="sf-err"></p>
+    <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`);
+  const g = (i) => m.querySelector(i);
+  g("#sf-f").onsubmit = async (e) => { e.preventDefault(); const a = +g("#sf-amt").value;
+    try {
+      if (kind === "gaming") await q(sb.rpc("gc_bill_pay", { p_bill: x.id, p_mode: g("#sf-mode").value, p_amount: a }));
+      else if (kind === "pos") await q(sb.rpc("pos_bill_pay", { p_bill: x.id, p_mode: g("#sf-mode").value, p_amount: a }));
+      else await q(sb.rpc("acc_post", { p_business: BID(), p: { entry: "transfer", date: g("#sf-date").value, amount: a, party: x.name, party_phone: x.phone || "",
+        head_id: supplier ? sys("creditors").id : g("#sf-money").value, money_id: supplier ? g("#sf-money").value : sys("debtors").id, narration: supplier ? "Paid supplier" : "Customer paid " + (x.what || "") } }));
+      closeModal(); toast(supplier ? `Paid ${inr(a)} to ${x.name}` : `${inr(a)} received`);
+      if (kind !== "manual" && kind !== "supplier") S.autoRan = false; await refresh();
+    } catch (err) { g("#sf-err").textContent = err.message; } };
+}
+
+/* ---------- cash book + count ---------- */
+async function moneyLines(ids) {
+  return q(sb.from("acc_lines").select("voucher_id,head_id,vdate,dr,cr").eq("business_id", BID()).in("head_id", ids).gte("vdate", S.from).lte("vdate", S.to).order("vdate").limit(20000));
+}
+VIEW_EXTRA.cashbook = () => {
+  const mo = money(); if (!mo.length) return `<div class="card empty">Add a cash or bank account under Categories first.</div>`;
+  const hid = S.cashHead && mo.some((h) => h.id === S.cashHead) ? S.cashHead : mo[0].id; S.cashHead = hid;
+  setTimeout(() => drawCashbook(hid), 0);
+  return `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><select id="cb-head" style="width:auto" aria-label="Account">${headOpts(mo, hid)}</select>
+    ${can() ? `<button class="btn primary" data-ac="cb-count">Count ${esc(H(hid).class === "cash" ? "cash" : "balance")}</button>` : ""}<span class="muted small">${periodText()}</span></div><div id="cb-body"><div class="loading"><span class="spinner"></span></div></div>`;
+};
+async function drawCashbook(hid) {
+  const el = $("#cb-body"); if (!el) return;
+  const [lines, counts] = await Promise.all([moneyLines([hid]), q(sb.from("acc_cash_counts").select("*").eq("business_id", BID()).eq("head_id", hid).gte("day", S.from).lte("day", S.to)).catch(() => [])]);
+  const b = B(hid); let run = +b.o_dr - +b.o_cr; const open0 = run, days = {};
+  lines.forEach((l) => { const d = (days[l.vdate] = days[l.vdate] || { in: 0, out: 0, n: 0 }); d.in += +l.dr; d.out += +l.cr; d.n++; });
+  const cmap = Object.fromEntries(counts.map((c) => [c.day, c]));
+  const rows = Object.keys(days).sort().map((d) => { const o = run; run += days[d].in - days[d].out; return { d, open: o, ...days[d], close: run, c: cmap[d] }; });
+  const tin = sum(rows, (r) => r.in), tout = sum(rows, (r) => r.out), shown = [...rows].reverse();
+  el.innerHTML = `<div class="grid g4" style="margin-bottom:16px">${A.kpi("Opening", inr2(open0), fmtDate(S.from))}${A.kpi("Money in", inr2(tin), `${rows.length} day${rows.length === 1 ? "" : "s"}`)}${A.kpi("Money out", inr2(tout), "")}${A.kpi("Closing", inr2(run), counts.length ? `${counts.length} count${counts.length === 1 ? "" : "s"} · ${inr2(sum(counts, (c) => +c.diff))} difference` : "not counted in this period")}</div>
+    <div class="table-wrap"><table><thead><tr><th>Day</th><th style="text-align:right">Opening</th><th style="text-align:right">In</th><th style="text-align:right">Out</th><th style="text-align:right">Closing</th><th>Counted</th></tr></thead><tbody>
+    ${shown.length ? shown.slice(0, 400).map((r) => `<tr class="sel-row" data-ac="cb-day" data-id="${r.d}"><td style="white-space:nowrap"><b>${fmtDate(r.d)}</b><br><span class="muted small">${r.n} entr${r.n === 1 ? "y" : "ies"}</span></td>${amt(r.open)}${amt(r.in, "good")}${amt(r.out)}${amt(r.close)}
+      <td class="small">${r.c ? `${inr2(+r.c.counted)} ${+r.c.diff ? `<span class="pill ${+r.c.diff < 0 ? "bad" : "warn"}">${+r.c.diff < 0 ? "short" : "extra"} ${inr2(Math.abs(+r.c.diff))}</span>` : `<span class="pill good">✓ matched</span>`}` : `<span class="muted">—</span>`}</td></tr>`).join("")
+      : `<tr><td colspan="6"><div class="empty">No money moved in this period.</div></td></tr>`}</tbody></table></div>`;
+}
+async function cbDay(d) {
+  const hid = S.cashHead, lines = (await moneyLines([hid])).filter((l) => l.vdate === d), vs = Object.fromEntries(S.vouchers.map((v) => [v.id, v]));
+  openModal(`<div class="modal-head"><h2>${esc(H(hid).name)} · ${fmtDate(d)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <div class="table-wrap"><table style="min-width:0"><thead><tr><th>Entry</th><th style="text-align:right">In</th><th style="text-align:right">Out</th></tr></thead><tbody>
+    ${lines.map((l) => { const v = vs[l.voucher_id]; return `<tr><td><b>${esc(v ? (H(v.head_id)?.name || ENTRY_LABEL[v.entry]) : "")}</b>${v ? `<br><span class="muted small">${esc([ENTRY_LABEL[v.entry], v.party, v.narration].filter(Boolean).join(" · "))}</span>` : ""}</td>${+l.dr ? amt(+l.dr, "good") : "<td></td>"}${+l.cr ? amt(+l.cr) : "<td></td>"}</tr>`; }).join("")}
+    <tr class="tot"><td>Total</td>${amt(sum(lines, (l) => +l.dr))}${amt(sum(lines, (l) => +l.cr))}</tr></tbody></table></div>`, { wide: true });
+}
+async function countForm() {
+  const hid = S.cashHead, h = H(hid), today = iso(new Date());
+  const m = openModal(`<div class="modal-head"><h2>Count ${esc(h.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <form id="cc-f"><div class="fields">
+      <div class="field"><label for="cc-day">Day</label><input id="cc-day" type="date" max="${today}" value="${today > S.to ? S.to : today}"></div>
+      <div class="field"><label for="cc-amt">${h.class === "cash" ? "Cash in the drawer" : "Balance in the bank app"} ₹</label><input id="cc-amt" type="number" min="0" step="0.01" required inputmode="decimal"></div>
+      ${h.class === "cash" ? `<div class="field" style="grid-column:1/-1"><label>Or count notes <span class="muted">(optional)</span></label><div class="row" style="gap:6px;flex-wrap:wrap">${[500, 200, 100, 50, 20, 10, 5, 2, 1].map((n) => `<label class="small" style="display:flex;align-items:center;gap:4px">₹${n} × <input class="cc-n" data-n="${n}" type="number" min="0" style="width:64px"></label>`).join("")}</div></div>` : ""}
+      <div class="field" style="grid-column:1/-1"><label for="cc-note">Note <span class="muted">(optional)</span></label><input id="cc-note" placeholder="e.g. ₹50 given as change from pocket"></div>
+    </div><div class="note" id="cc-exp" style="margin-top:12px">Books say: …</div><p class="err" id="cc-err"></p>
+    <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save count</button></div></form>`);
+  const g = (i) => m.querySelector(i);
+  const expected = async () => { const d = g("#cc-day").value; const ls = await q(sb.from("acc_lines").select("dr,cr,voucher_id").eq("business_id", BID()).eq("head_id", hid).lte("vdate", d).limit(50000));
+    const own = await q(sb.from("acc_vouchers").select("id").eq("business_id", BID()).eq("source", "cash_count").eq("source_ref", `${hid}:${d}`)).catch(() => []); const skip = new Set(own.map((x) => x.id));
+    return r2(sum(ls.filter((l) => !skip.has(l.voucher_id)), (l) => +l.dr - +l.cr)); };
+  let E = 0; const show = () => { const c = +g("#cc-amt").value, df = r2(c - E); g("#cc-exp").innerHTML = `Books say <b>${inr2(E)}</b> at the end of ${fmtDate(g("#cc-day").value)}.${g("#cc-amt").value === "" ? "" : df === 0 ? ` <b style="color:var(--good)">✓ Matches</b>` : ` You're <b style="color:${df < 0 ? "var(--bad)" : "var(--warn,#b45309)"}">${df < 0 ? "short" : "over"} by ${inr2(Math.abs(df))}</b>. Saving adds it to <i>Cash short / excess</i>.`}`; };
+  const upd = async () => { E = await expected(); show(); }; g("#cc-day").onchange = upd; await upd();
+  m.addEventListener("input", (e) => { if (e.target.classList.contains("cc-n")) g("#cc-amt").value = sum([...m.querySelectorAll(".cc-n")], (i) => (+i.value || 0) * +i.dataset.n); show(); });
+  g("#cc-f").onsubmit = async (e) => { e.preventDefault();
+    try { const r = await q(sb.rpc("acc_cash_count", { p_business: BID(), p_head: hid, p_day: g("#cc-day").value, p_counted: +g("#cc-amt").value, p_note: g("#cc-note").value }));
+      closeModal(); toast(+r.diff ? `Saved. ${+r.diff < 0 ? "Short" : "Extra"} ${inr2(Math.abs(+r.diff))} recorded` : "Counted ✓ matches the books"); await refresh(); } catch (err) { g("#cc-err").textContent = err.message; } };
+}
+
+/* ---------- overview: money in & out chart + WhatsApp summary ---------- */
+async function drawFlow() {
+  const el = $("#ac-flow"); if (!el) return;
+  const mo = S.heads.filter((h) => ["cash", "bank"].includes(h.class)).map((h) => h.id); if (!mo.length) { el.innerHTML = ""; return; }
+  if (!S.flow) { const lines = await moneyLines(mo), vt = Object.fromEntries(S.vouchers.map((v) => [v.id, v.vtype])), by = {};
+    lines.filter((l) => vt[l.voucher_id] !== "contra").forEach((l) => { const k = l.vdate.slice(0, 7), r = (by[k] = by[k] || { in: 0, out: 0 }); r.in += +l.dr; r.out += +l.cr; });
+    S.flow = Object.entries(by).sort().slice(-12); }
+  if (!$("#ac-flow")) return;
+  const F = S.flow, mx = Math.max(1, ...F.flatMap(([, r]) => [r.in, r.out]));
+  $("#ac-flow").innerHTML = F.length ? `<div class="flow">${F.map(([k, r]) => `<div class="flow-m" title="${monthLabel(k)}: in ${inr(r.in)}, out ${inr(r.out)}"><div class="flow-bars"><i class="in" style="height:${Math.round((r.in / mx) * 100)}%"></i><i class="out" style="height:${Math.round((r.out / mx) * 100)}%"></i></div>
+      <b class="num small" style="color:${r.in - r.out >= 0 ? "var(--good)" : "var(--bad)"}">${r.in - r.out >= 0 ? "+" : "−"}${inr(Math.abs(r.in - r.out))}</b><span class="muted small">${monthLabel(k)}</span></div>`).join("")}</div>
+    <p class="small muted" style="margin-top:8px"><span class="flow-key in"></span> Money in <span class="flow-key out" style="margin-left:12px"></span> Money out · cash moved between your own accounts isn't counted.</p>`
+    : `<div class="empty">No money moved in this period yet.</div>`;
+}
+function shareSummary() {
+  const P = pnl(), cash = sum(S.bal.filter((b) => b.class === "cash"), clo), bank = sum(S.bal.filter((b) => b.class === "bank"), clo);
+  const owed = sum(S.bal.filter((b) => b.class === "receivable"), clo), owe = sum(S.bal.filter((b) => b.class === "payable"), clo), G = gst();
+  const t = [`*${ctx().D.biz.name}: accounts summary*`, `${periodText()}`, ``, `Sales: ${inr(P.revenue)}`, `Other income: ${inr(P.totalIncome - P.revenue)}`, `Expenses: ${inr(P.totalExp)}`,
+    `*${P.net >= 0 ? "Profit" : "Loss"}: ${inr(Math.abs(P.net))}*`, ``, `Cash in hand: ${inr(cash)}`, `Bank: ${inr(bank)}`, owed > 0 ? `Customers owe us: ${inr(owed)}` : "", owe > 0 ? `We owe suppliers: ${inr(owe)}` : "",
+    Math.abs(G.net.all) >= 1 ? `GST ${G.net.all >= 0 ? "to pay" : "credit"}: ${inr(Math.abs(G.net.all))}` : ""].filter((x) => x !== "").join("\n");
+  window.open(`https://wa.me/?text=${encodeURIComponent(t)}`, "_blank", "noopener");
+}
+
 /* ---------- events ---------- */
 async function refresh(redraw = true) { await load(); if (redraw) draw(); }
 document.addEventListener("click", async (e) => {
@@ -494,6 +760,23 @@ document.addEventListener("click", async (e) => {
     if (a === "import-visits") importVisits();
     if (a === "import-salary") importSalary();
     if (a === "csv") await csv(id);
+    if (a === "au-save") { const src = [...$$(".au-src")].filter((x) => x.checked).map((x) => x.value);
+      if (src.includes("visits") && (src.includes("gaming") || src.includes("pos")) && !(await confirmBox("Count logged visits too?", "Gaming and POS bills already add a visit for loyalty. Turning on logged visits as well can count the same sale twice.", "Yes, count both"))) return;
+      el.disabled = true; const r = await q(sb.rpc("acc_settings_save", { p_business: BID(), p: { sources: src, sync_from: $("#au-from").value, gst_rate: +$("#au-gst").value,
+        money_map: { cash: $("#au-cash").value, upi: $("#au-upi").value, card: $("#au-card").value, visits: $("#au-vis").value } } }));
+      toast(src.length ? `Books updated: ${r?.entries || 0} entr${r?.entries === 1 ? "y" : "ies"} from your bills` : "Automatic sales switched off"); await refresh(); }
+    if (a === "au-sync") { el.disabled = true; const r = await q(sb.rpc("acc_sync", { p_business: BID(), p_from: S.from, p_to: S.to })); toast(`Checked ${periodText()}: ${r?.entries || 0} entries`); await refresh(); }
+    if (a === "rec-new") recForm();
+    if (a === "rec-edit") recForm(S.rec.find((r) => r.id === id));
+    if (a === "rec-del") { if (!(await confirmBox("Stop this monthly entry?", "Entries already added stay in the books. Nothing new is added from now on.", "Stop it", { danger: true }))) return; await q(sb.rpc("acc_recurring_delete", { p_business: BID(), p_id: id })); toast("Stopped"); await refresh(); }
+    if (a === "due-recv") { const [k, i] = id.split(":"); const D = S.dues; const b = D.open.find((x) => x.id === i);
+      const x = b ? { id: b.id, name: b.name, phone: b.phone, due: +b.due } : (() => { for (const P of D.recv) { const v = P.open.find((y) => y.id === i); if (v) return { id: v.id, name: P.name, phone: P.phone, due: v.open, what: v.invoice_no || v.narration }; } })();
+      if (x) settleForm(k, x); }
+    if (a === "sup-pay") { const P = S.dues.pay.find((x) => x.name === id); if (P) settleForm("supplier", { name: P.name, phone: P.phone, due: P.due }); }
+    if (a === "sup-bill") { closeModal(); entryForm("expense"); const sel = $("#ae-money"); if (sel && sys("creditors")) { sel.value = sys("creditors").id; sel.dispatchEvent(new Event("change", { bubbles: true })); } }
+    if (a === "cb-day") await cbDay(id);
+    if (a === "cb-count") await countForm();
+    if (a === "share-sum") shareSummary();
     if (a === "tally") await tally(id);
   } catch (err) { toast(err.message, "error"); }
 });
@@ -503,11 +786,12 @@ document.addEventListener("change", async (e) => {
   if (t.id === "ac-period") { S.period = t.value; if (t.value === "custom") { [S.from, S.to] = periodRange("fy"); } await refresh(); }
   if (t.id === "ac-from" || t.id === "ac-to") { S[t.id === "ac-from" ? "from" : "to"] = t.value; if (S.from && S.to && S.from <= S.to) await refresh(); }
   if (t.id === "ac-f") { S.f = t.value; $("#ac-body").innerHTML = VIEW.entries(); }
+  if (t.id === "cb-head") { S.cashHead = t.value; $("#ac-body").innerHTML = VIEW_EXTRA.cashbook(); }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "ac-q" && A?.isRoute("accounts")) { S.q = e.target.value; const pos = e.target.selectionStart; $("#ac-body").innerHTML = VIEW.entries(); const i = $("#ac-q"); i.focus(); i.setSelectionRange(pos, pos); } });
 
 export function registerAccounts(api) {
   A = api;
   api.VIEWS.accounts = () => `<div id="acc-view"><div class="loading"><span class="spinner"></span></div></div>`;
-  api.after.accounts = async () => { try { await load(); draw(); } catch (e) { $("#acc-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
+  api.after.accounts = async () => { S.autoRan = false; try { await load(); draw(); } catch (e) { $("#acc-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
 }
