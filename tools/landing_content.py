@@ -221,3 +221,92 @@ GUIDES = {
      ("Can customers review without a Google account?", "No. Google needs the customer to be signed in to a Google account to post a review. Most Android users already are."),
    ]),
 }
+
+GUIDES.update({
+ "digital-loyalty-card": dict(
+   title="Digital Loyalty Card vs Paper Stamp Card | Branditude",
+   desc="Paper stamp cards get lost and can be faked. How a digital loyalty card works for cafés, salons and shops in India, what rewards to set, and how to start.",
+   h1="Digital loyalty card vs paper stamp card",
+   lede="Paper stamp cards are cheap and familiar, but most of them end up lost in a wallet. Here's how a digital card compares, and how to set up rewards that bring people back.",
+   sections=[
+     ("The problem with paper cards", [
+       "Customers forget them, lose them or throw them away, so most cards never reach the reward. Stamps are easy to copy, and you can't see who your regulars are, how often they come or who has stopped coming.",
+     ]),
+     ("How a digital loyalty card works", [
+       "The card lives on the customer's phone, opened from a link or QR code, with no app to install. At the counter, staff find the customer by phone number or scan their card and add a stamp. The reward applies automatically when they reach it.",
+       "Because every stamp is linked to a phone number, you build a customer list as you go, and you can send a birthday offer or a \"we miss you\" message on WhatsApp.",
+     ]),
+     ("Setting rewards that work", [
+       "Keep the final reward close enough to feel reachable: for a café, a free coffee on the 8th or 10th visit; for a salon, a discount on the 5th service. Add a small reward early (for example on the 3rd visit) so new customers come back the second and third time, which is where most drop off.",
+       "Make the reward something with a good margin for you, and say exactly what it is (\"free cold coffee up to ₹150\") so there's no argument at the counter.",
+     ]),
+     ("Paper vs digital at a glance", [
+       "Paper: cheap to print, but easy to lose and copy, and you learn nothing about your customers. Digital: nothing to lose, can't be copied, shows your regulars and who's lapsing, and lets you message them. The cost is a small monthly fee and a few seconds at the counter.",
+     ]),
+   ],
+   cta=("loy", "Branditude's Loyalty Card gives you a digital stamp card, automatic rewards, birthday offers and win-back messages on WhatsApp."),
+   faq=[
+     ("Do customers need to download an app?", "No. The card opens in the phone's browser from a link or QR code and can be saved to the home screen."),
+     ("What if a customer doesn't have a smartphone?", "Staff can still find them by phone number and add the stamp at the counter."),
+     ("Can I give different rewards to different customers?", "Rewards are set per card, and you can send separate offers to tagged groups such as students or office regulars."),
+   ]),
+ "qr-code-menu-restaurant": dict(
+   title="How to Set Up a QR Code Menu for Your Restaurant | Branditude",
+   desc="Step-by-step guide for Indian restaurants and cafés: a QR code menu guests can order from at the table, how orders reach the kitchen, what to put on it and common mistakes.",
+   h1="How to set up a QR code menu for your restaurant",
+   lede="A QR menu lets guests browse and order from their own phone. Done well, it speeds up service on busy nights. Here's how to set one up properly.",
+   sections=[
+     ("View-only menu or table ordering?", [
+       "A view-only QR menu is just your menu on a web page, which is better than a PDF, but waiters still take every order. With table ordering, guests order from their phone and the order reaches the kitchen with the table number, so staff only serve and clear.",
+     ]),
+     ("Step 1: Put your menu in properly", [
+       "Add categories, items, prices and short descriptions. Add photos for your bestsellers at least. Mark veg and non-veg, spice level and portion size so guests don't need to call a waiter to ask.",
+     ]),
+     ("Step 2: One QR code per table", [
+       "Print a separate QR code for each table so every order arrives tagged with its table. Use a table tent or sticker at eye level, at least 3 cm wide, with a line like \"Scan to see the menu and order\".",
+     ]),
+     ("Step 3: Decide how orders are confirmed", [
+       "Orders should appear on a kitchen screen or tablet with a sound, and staff should be able to mark them preparing, ready and served. Hide sold-out items in one tap so guests can't order them.",
+     ]),
+     ("Step 4: Keep the bill simple", [
+       "Guests can keep ordering through the meal and pay once at the end. If you use a POS, table orders should join the table's bill automatically so nothing is missed.",
+     ]),
+     ("Common mistakes", [
+       "Uploading a PDF that's hard to read on a phone, one QR code for the whole restaurant (orders arrive without table numbers), no photos, and forgetting to update prices and sold-out items.",
+     ]),
+   ],
+   cta=("qr", "Branditude's QR Menu gives every table its own QR code, sends orders to a kitchen board with the table number, and joins them to the table's bill."),
+   faq=[
+     ("Do guests need an app to order?", "No. The menu opens in the phone's browser after scanning."),
+     ("Can waiters still take orders?", "Yes. The QR menu is an extra way to order; staff can still take orders by hand."),
+     ("Can I change prices or hide items quickly?", "Yes. Changes show on the menu immediately, and sold-out items can be hidden in one tap."),
+   ]),
+ "staff-attendance-salary": dict(
+   title="Track Staff Attendance & Salary Without a Register | Branditude",
+   desc="A practical guide for Indian shops, salons, cafés and clinics: replace the attendance register with phone check-in, handle late marks, leave and advances, and work out salary automatically.",
+   h1="How to track staff attendance and salary without a register",
+   lede="Registers get filled in later, buddy-punching happens, and month-end salary turns into an argument. Here's a simpler way for small teams.",
+   sections=[
+     ("Why the register causes disputes", [
+       "Entries are written from memory, late arrivals are rounded off, and advances paid in cash are forgotten by the time salary is due. Without a clear record, every month-end becomes a negotiation.",
+     ]),
+     ("Check-in that can't be faked easily", [
+       "Each employee checks in on their phone or a shared counter screen with a personal PIN. To stop check-ins from home, you can limit check-in to your shop's location or use a QR code on a shop screen that changes every few seconds.",
+     ]),
+     ("Set clear rules once", [
+       "Decide shift timings, how many minutes of grace before a late mark, how many late marks equal a half day, paid leaves per month and whether overtime is paid. Write them down and set them in the system so they apply the same way to everyone.",
+     ]),
+     ("Advances, tips and deductions", [
+       "Record every advance the day you give it, with the month it should be deducted from. Record tips too, and decide how they're split (one person, equally, or by days present).",
+     ]),
+     ("Salary in minutes, not hours", [
+       "With attendance, rules, leave, advances and tips recorded through the month, salary is a calculation, not a debate. Share a salary slip with each person, and let staff see their own attendance during the month so there are no surprises.",
+     ]),
+   ],
+   cta=("stf", "Branditude's Staff Attendance handles PIN or QR check-in, location limits, late marks, leave, advances, tips and salary slips."),
+   faq=[
+     ("Do staff need smartphones?", "No. They can check in on a shared counter phone or tablet with their own PIN."),
+     ("Can staff see their own attendance?", "Yes. Staff can see their own attendance and salary after entering their PIN, if you turn that on."),
+     ("Will staff see each other's salary?", "No. Only the owner and people you allow can see salary details."),
+   ]),
+})
