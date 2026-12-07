@@ -203,7 +203,7 @@ function drawBoard() {
       ${A.kpi("Playing now", `${b.sessions.length} / ${b.stations.length}`, "stations in use")}${t ? A.kpi("Pending today", inr(t.due), "pay later") : A.kpi("Bookings next 24 h", b.bookings.length, "")}</div>
     <div id="gb-due">${duesHtml(G.dues)}</div>
     ${b.bookings.length ? `<div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><b>📅 Next 24 hours</b><a href="#gbookings" class="small">All bookings</a></div>
-      <div class="chips" style="margin-top:8px">${b.bookings.slice(0, 10).map((k) => `<button type="button" class="chip" data-bk="${k.id}" style="${k.status === "pending" ? "border-color:var(--warn)" : ""}">${bkWhen(k)} · <b>${esc(k.customer_name)}</b> · ${esc(k.station_name || k.station_type || "Any station")} · ${mins(k.minutes)}${k.status === "pending" ? " · ⏳ approve" : ""}</button>`).join("")}</div></div>` : ""}
+      <div class="chips" style="margin-top:8px">${b.bookings.slice(0, 10).map((k) => `<button type="button" class="chip" data-bk="${k.id}" style="${k.status === "pending" ? "border-color:var(--warn)" : ""}">${bkWhen(k)} · <b>${esc(k.customer_name)}</b> · ${esc(k.station_name || k.station_type || "Any station")} · ${mins(k.minutes)}${k.status === "pending" ? " · ⏳ approve" : ""}</button>${w ? `<button type="button" class="chip" data-bksn="${k.id}" title="Add snacks before the game" style="margin-left:-4px">🍿 ＋ Snacks</button>` : ""}`).join("")}</div></div>` : ""}
     <div id="gb-cnt"></div>
     ${b.low_stock.length ? `<div class="card" style="margin-top:10px;border-color:var(--warn)">⚠️ <b>Low stock:</b> ${b.low_stock.map((p) => `${esc(p.name)} (${p.stock})`).join(", ")}</div>` : ""}
     <div class="row" style="justify-content:space-between;margin:18px 0 10px"><h2 style="margin:0">Stations</h2>
@@ -318,6 +318,7 @@ const findS = (id) => G.board?.sessions.find((s) => s.id === id);
 async function refresh() { await loadBoard(); drawBoard(); }
 
 document.addEventListener("click", async (e) => {
+  const bks = e.target.closest("[data-bksn]"); if (bks && $("#gb-view")?.contains(bks)) { const k = (G.board?.bookings || []).find((x) => x.id === bks.dataset.bksn); if (k) return snackModal(null, k, refresh); }
   const bk = e.target.closest("[data-bk]"); if (bk && $("#gb-view")?.contains(bk) && !e.target.closest("[data-g]")) { const k = (G.board?.bookings || []).find((x) => x.id === bk.dataset.bk); if (k) return bookingView(k); }
   const b = e.target.closest("[data-g]"); if (!b || !$("#main")?.contains(b)) return;
   const a = b.dataset.g, s = b.dataset.s ? findS(b.dataset.s) : null;
