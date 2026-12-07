@@ -704,6 +704,7 @@ function payBox(m, { players = [], total, shares }) {
 async function checkout(sid, btn) {
   const s = await guard(btn, async () => { let x = await rpc("gc_session", { p_session: sid }); if (["running", "paused"].includes(x.status)) x = await rpc("gc_action", { p_session: sid, p_action: "stop", p: {} }); return x; });
   if (!s) return; refresh().catch(() => {});
+  const pre = G.coPre?.sid === sid ? G.coPre : {}; G.coPre = null;
   let c = s.calc; const pl = s.lp_players || [], needTail = s.is_lp && c.tail && c.tail.minutes >= 1, mem = { id: null, bucket: 0, opts: [] };
   const headLine = () => `${esc(s.customer_name || "Walk-in")} · ${tm(s.start_at)}–${tm(s.end_at)} · played ${mins(c.active_minutes)} · charging <b>${c.bill_mode === "flat" && c.flat_label ? flatName() : c.charged_minutes + " min"}</b>`;
   const gameRow = (adj = 0) => `<td>🎮 ${esc(c.station.name)} · ${c.bill_mode === "flat" && c.flat_label ? `${flatName()} (${mins(c.active_minutes)} played)` : c.charged_minutes + " min"} ${c.bill_mode === "flat" ? "" : c.by_rule.length > 1 || c.by_rule[0]?.rule !== "Standard" ? c.by_rule.map((r) => `<span class="pill ${r.rule === "Standard" ? "" : "warn"}">${esc(r.rule)} ${mins(r.minutes)}</span>`).join(" ") : ""}</td><td class="num"><b>${inr2(c.amount + adj)}</b></td>`;
@@ -728,9 +729,10 @@ async function checkout(sid, btn) {
     <div class="table-wrap" style="margin-top:12px"><table><tbody>
       <tr id="g-gr">${gameRow()}</tr><tr id="g-mr" hidden></tr>
       ${c.items.map((i) => `<tr><td>🍿 ${+i.qty}× ${esc(i.name)} ${i.assigned_to ? `<span class="pill acc">${esc(i.assigned_to)}</span>` : ""}</td><td class="num">${inr2(i.qty * i.price)}</td></tr>`).join("")}</tbody></table></div>
+    ${ctx().canWrite ? `<div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="g-snk">＋🍿 Add snacks</button><span class="muted small">opens the snack list, then comes back to this bill</span></div>` : ""}
     ${s.is_lp ? `<h3 style="margin-top:14px">Who pays what</h3><div id="g-lpb"></div>` : ""}
-    <div class="fields" style="margin-top:10px"><div class="field"><label>Customer name</label><input id="g-cname" value="${esc(s.customer_name || "")}"></div>
-      <div class="field"><label>WhatsApp number</label>${phoneInput("g-cph", { value: s.customer_phone || "" })}</div>
+    <div class="fields" style="margin-top:10px"><div class="field"><label>Customer name</label><input id="g-cname" value="${esc(pre.name ?? s.customer_name ?? "")}"></div>
+      <div class="field"><label>WhatsApp number</label>${phoneInput("g-cph", { value: pre.phone ?? s.customer_phone ?? "" })}</div>
       ${discField()}
       <div class="field" id="g-loy"></div></div>
     <table class="gc-tot" style="width:100%;margin-top:8px"><tbody id="g-tots"></tbody></table>
@@ -755,6 +757,8 @@ async function checkout(sid, btn) {
     m.syncPay && m.syncPay(); };
   const getPays = payBox(m, { players: pl, total: () => totals(sub(), disc()).total, shares });
   draw(); wireDisc(m, draw);
+  const sk = $("#g-snk", m); if (sk) sk.onclick = () => { G.coPre = { sid, name: $("#g-cname", m).value, phone: readPhone("g-cph", m) || "" };
+    closeModal(); snackModal(sid, null, () => checkout(sid)); };
   // charge for: time played, the full booking, or other minutes
   const applyCalc = (v) => { c = v.calc; $("#g-hd", m).innerHTML = headLine(); $("#g-gr", m).innerHTML = gameRow(); drawOwn(); drawMem(); draw(); };
   const setTime = (mode, minutes, flat, qty) => guard(null, async () => applyCalc(await rpc("gc_bill_time", { p_session: sid, p_mode: mode, p_minutes: minutes ?? null, p_flat: flat ?? null, p_qty: qty ?? 1 })));
