@@ -66,6 +66,20 @@ const styles = `<style id="gc-css">
 .tl-now{position:absolute;top:0;bottom:0;width:2px;background:#e0413a;z-index:2;pointer-events:none}
 .tl-now.nl::before{display:none}
 .tl-now::before{content:"now";position:absolute;top:-1px;left:3px;font-size:10px;color:#e0413a;font-weight:700}
+.wk-strip{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.wk-d{flex:1 0 52px;text-align:center;border:1px solid var(--line);border-radius:12px;padding:6px 4px;cursor:pointer;background:var(--card);font-size:12px;color:var(--muted)}
+.wk-d b{display:block;font-size:17px;color:var(--ink,inherit)}.wk-d.on{background:#e0413a;border-color:#e0413a;color:#fff}.wk-d.on b{color:#fff}.wk-d.td:not(.on){border-color:#e0413a}
+.vg-wrap{overflow:auto;max-height:72vh;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.vg{display:grid;position:relative;min-width:max-content}
+.vg-h{position:sticky;top:0;z-index:4;background:var(--card);border-bottom:1px solid var(--line);padding:8px 6px;text-align:center;font-size:13px;line-height:1.2}.vg-h small{display:block;color:var(--muted);font-size:11px}
+.vg-c0{position:sticky;left:0;z-index:5;background:var(--card)}
+.vg-t{position:sticky;left:0;z-index:3;background:var(--card);border-right:1px solid var(--line);font-size:11px;color:var(--muted);text-align:right;padding:2px 6px 0 2px}
+.vg-col{position:relative;border-right:1px solid var(--line);cursor:pointer}
+.vg-col .hl{position:absolute;left:0;right:0;border-top:1px solid var(--line)}.vg-col .hl.half{border-top-style:dashed;opacity:.6}
+.vg-b{position:absolute;left:4px;right:4px;border-radius:8px;padding:4px 6px;font-size:12px;line-height:1.25;overflow:hidden;color:#fff;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.15);z-index:2}
+.vg-b small{display:block;opacity:.85;font-size:10.5px}
+.vg-b.bk{background:#1f3f8f}.vg-b.pend{background:repeating-linear-gradient(135deg,#d9902a 0 8px,#c98420 8px 16px)}.vg-b.play{background:#2f9b62}.vg-b.open{background:linear-gradient(180deg,#2f9b62 60%,rgba(47,155,98,.35))}
+.vg-now{position:absolute;left:0;right:0;height:2px;background:#e0413a;z-index:3;pointer-events:none}
 .tl-key{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 2px 0}
 .tl-key i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
 .av-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
@@ -881,28 +895,48 @@ async function drawAvail() {
     return ["free", "Free now", "nothing booked later today"]; };
   const S = rowsDef.filter((r) => r.st).map((r) => [r, stat(r)]), freeNow = S.filter(([, z]) => z[0] !== "busy").length;
   const openHrs = (h1 - h0) * st.length, bookedHrs = st.reduce((t, s) => t + (blocks[s.id] || []).reduce((u, b) => u + (Math.min(b.z, d0 + h1 * 36e5) - Math.max(b.a, d0 + h0 * 36e5)) / 36e5, 0), 0);
+  let mode = G.avMode; if (!mode) { try { mode = localStorage.getItem("gc_av_mode"); } catch {} } const grid = (G.avMode = mode || "grid") === "grid";
+  const wk0 = G.avWk && day >= G.avWk && day < addDays(G.avWk, 7) ? G.avWk : (G.avWk = day < todayISO() || day >= addDays(todayISO(), 7) ? day : todayISO());
+  const HH = 88, y = (t) => Math.max(0, Math.min((h1 - h0) * HH, (hrs(t) - h0) * HH)), colW = 120;
+  const vgHTML = () => `<div class="vg-wrap"><div class="vg" style="grid-template-columns:56px repeat(${rowsDef.length},minmax(${colW}px,1fr))">
+      <div class="vg-h vg-c0"><small>${isToday ? "Tap free<br>to book" : "Tap to book"}</small></div>${rowsDef.map((r) => `<div class="vg-h"><b>${esc(r.label)}</b><small>${esc(r.sub)}</small></div>`).join("")}
+      <div class="vg-t" style="height:${(h1 - h0) * HH}px">${Array.from({ length: h1 - h0 }, (_, i) => `<div style="height:${HH}px">${fmtH(h0 + i)}</div>`).join("")}</div>
+      ${rowsDef.map((r) => `<div class="vg-col" data-vk="${r.st ? r.key : ""}" style="height:${(h1 - h0) * HH}px">${Array.from({ length: (h1 - h0) * 2 }, (_, i) => `<div class="hl ${i % 2 ? "half" : ""}" style="top:${i * HH / 2}px"></div>`).join("")}
+        ${(blocks[r.key] || []).map((b, i) => `<div class="vg-b ${b.kind}" data-tb="${r.key}|${i}" style="top:${y(b.a) + 1}px;height:${Math.max(22, y(b.z) - y(b.a) - 2)}px" title="${esc(b.name)} · ${esc(b.sub)}"><b>${esc(b.name)}</b><small>${esc(b.sub)}</small></div>`).join("")}
+        ${isToday && hrs(now) >= h0 && hrs(now) <= h1 ? `<div class="vg-now" style="top:${y(now)}px"></div>` : ""}</div>`).join("")}
+    </div></div>`;
   el.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
       <div><h2 style="margin:0">Availability</h2><span class="muted small">${isToday ? `${freeNow} of ${st.length} station${st.length === 1 ? "" : "s"} free right now · ` : ""}${+bookedHrs.toFixed(1)} of ${openHrs} station-hours booked (${openHrs ? Math.round((bookedHrs / openHrs) * 100) : 0}%)</span></div>
-      <div class="row" style="gap:6px"><button class="btn sm" id="av-p">‹</button><button class="btn sm ${isToday ? "primary" : ""}" id="av-t">Today</button><b style="min-width:110px;text-align:center">${dayStr(day)}</b><button class="btn sm" id="av-n">›</button></div></div>
+      <div class="row" style="gap:6px"><span class="seg" style="display:inline-flex;gap:2px"><button class="btn sm ${grid ? "primary" : ""}" data-avm="grid" title="Stations side by side, time going down">▦ Grid</button><button class="btn sm ${grid ? "" : "primary"}" data-avm="line" title="Stations as rows, time going across">☰ Timeline</button></span><button class="btn sm" id="av-p">‹</button><button class="btn sm ${isToday ? "primary" : ""}" id="av-t">Today</button><b style="min-width:110px;text-align:center">${dayStr(day)}</b><button class="btn sm" id="av-n">›</button></div></div>
+    <div class="wk-strip">${Array.from({ length: 7 }, (_, i) => { const d = addDays(wk0, i), dt = new Date(d + "T12:00:00+05:30");
+      return `<div class="wk-d ${d === day ? "on" : ""} ${d === todayISO() ? "td" : ""}" data-wk="${d}">${dt.toLocaleDateString("en-IN", { weekday: "short" })}<b>${dt.getDate()}</b></div>`; }).join("")}</div>
     ${st.length ? `<div class="av-grid" style="margin-bottom:12px">${S.map(([r, z]) => `<div class="av ${z[0]}" data-avs="${r.key}"><b>${esc(r.label)}</b><span>${z[1]}</span>${z[2] ? `<div class="muted small">${z[2]}</div>` : ""}</div>`).join("")}</div>` : `<p class="muted">Add stations first in Stations & pricing.</p>`}
-    ${rowsDef.length ? `<div class="tl-wrap"><div class="tl">
+    ${rowsDef.length && grid ? vgHTML() : ""}
+    ${rowsDef.length && !grid ? `<div class="tl-wrap"><div class="tl">
       <div class="tl-row tl-head"><div class="tl-lab"><small>${isToday ? "Tap a free spot to book" : "Tap to book"}</small></div><div class="tl-track" style="width:${(h1 - h0) * W}px">${Array.from({ length: h1 - h0 }, (_, i) => `<span class="tl-hr" style="left:${i * W}px">${fmtH(h0 + i)}</span>`).join("")}</div></div>
       ${rowsDef.map((r, ri) => `<div class="tl-row"><div class="tl-lab"><b>${esc(r.label)}</b><small>${esc(r.sub)}</small></div><div class="tl-track" data-tk="${r.st ? r.key : ""}" style="width:${(h1 - h0) * W}px">
         ${(blocks[r.key] || []).map((b, i) => `<div class="tl-b ${b.kind}" data-tb="${r.key}|${i}" style="left:${x(b.a)}px;width:${Math.max(18, x(b.z) - x(b.a) - 2)}px" title="${esc(b.name)} · ${esc(b.sub)}">${esc(b.name)}<small>${esc(b.sub)}</small></div>`).join("")}
         ${isToday && hrs(now) >= h0 && hrs(now) <= h1 ? `<div class="tl-now ${ri ? "nl" : ""}" style="left:${x(now)}px"></div>` : ""}</div></div>`).join("")}
-    </div></div>
-    <div class="tl-key"><span><i style="background:#2f9b62"></i>Playing now</span><span><i style="background:#3b6fd8"></i>Booked</span><span><i style="background:#d9902a"></i>Waiting for approval</span><span><i style="background:var(--card);border:1px solid var(--line)"></i>Free</span></div>` : ""}</div>`;
+    </div></div>` : ""}
+    ${rowsDef.length ? `<div class="tl-key"><span><i style="background:#2f9b62"></i>Playing now</span><span><i style="background:#1f3f8f"></i>Booked</span><span><i style="background:#d9902a"></i>Waiting for approval</span><span><i style="background:var(--card);border:1px solid var(--line)"></i>Free</span></div>` : ""}</div>`;
   $("#av-p", el).onclick = () => { G.avDay = addDays(day, -1); drawAvail(); }; $("#av-n", el).onclick = () => { G.avDay = addDays(day, 1); drawAvail(); }; $("#av-t", el).onclick = () => { G.avDay = todayISO(); drawAvail(); };
   const wrap = $(".tl-wrap", el); if (wrap && isToday) wrap.scrollLeft = Math.max(0, x(now) - 180);
+  const vw = $(".vg-wrap", el); if (vw) vw.scrollTop = isToday ? Math.max(0, y(now) - 120) : Math.max(0, Math.min(...Object.values(blocks).flat().map((b) => y(b.a)), y(d0 + 14 * 36e5)) - 40);
   el.onclick = (e) => {
+    const m = e.target.closest("[data-avm]"); if (m) { G.avMode = m.dataset.avm; try { localStorage.setItem("gc_av_mode", G.avMode); } catch {} return drawAvail(); }
+    const wd = e.target.closest("[data-wk]"); if (wd) { G.avDay = wd.dataset.wk; return drawAvail(); }
     const b = e.target.closest("[data-tb]");
     if (b) { const [k, i] = b.dataset.tb.split("|"), bl = blocks[k][+i]; if (bl.bk) return bookingView({ ...bl.bk, station_name: st.find((s) => s.id === bl.bk.station_id)?.name }, drawBookings);
       location.hash = "#gboard"; return; }
+    const vk = e.target.closest("[data-vk]"); if (vk && vk.dataset.vk && ctx().canWrite) {
+      const r = vk.getBoundingClientRect(), h = h0 + (e.clientY - r.top) / HH, t = d0 + Math.floor(h * 2) / 2 * 36e5;
+      const when = new Date(Math.max(t, isToday ? Math.ceil(now / 9e5) * 9e5 : t)), ist = new Date(when.getTime() + 5.5 * 36e5).toISOString();
+      return bookingModal(() => { drawBookings(); }, { station_id: vk.dataset.vk, date: ist.slice(0, 10), time: ist.slice(11, 16) }); }
     const tk = e.target.closest("[data-tk]"); if (tk && tk.dataset.tk && ctx().canWrite) {
       const r = tk.getBoundingClientRect(), h = h0 + (e.clientX - r.left) / W, t = d0 + Math.round(h * 2) / 2 * 36e5;
       const when = new Date(Math.max(t, isToday ? Math.ceil(now / 9e5) * 9e5 : t)), ist = new Date(when.getTime() + 5.5 * 36e5).toISOString();
       return bookingModal(() => { drawBookings(); }, { station_id: tk.dataset.tk, date: ist.slice(0, 10), time: ist.slice(11, 16) }); }
-    const av = e.target.closest("[data-avs]"); if (av) { const row = $(`[data-tk="${av.dataset.avs}"]`, el); row?.scrollIntoView({ block: "nearest" }); row?.animate?.([{ background: "rgba(59,111,216,.15)" }, { background: "transparent" }], 900); }
+    const av = e.target.closest("[data-avs]"); if (av) { const row = $(`[data-tk="${av.dataset.avs}"],[data-vk="${av.dataset.avs}"]`, el); row?.scrollIntoView({ block: "nearest" }); row?.animate?.([{ background: "rgba(59,111,216,.15)" }, { background: "transparent" }], 900); }
   };
 }
 
@@ -953,24 +987,27 @@ async function bookingModal(after, pre = {}) {
 async function drawBills() {
   const el = $("#gi-view"); if (!el) return; const f = G.billQ;
   if (!G.board) await loadBoard().catch(() => {});
-  f.from = $("#gi-f")?.value || f.from || new Date(Date.parse(bizToday() + "T12:00:00Z") - 6 * 864e5).toISOString().slice(0, 10); f.to = $("#gi-t")?.value || f.to || bizToday(); f.status = $("#gi-s")?.value ?? f.status;
+  f.from = $("#gi-f")?.value || f.from || new Date(Date.parse(bizToday() + "T12:00:00Z") - 6 * 864e5).toISOString().slice(0, 10); f.to = $("#gi-t")?.value || f.to || bizToday(); f.status = $("#gi-s")?.value ?? f.status; f.st = $("#gi-st")?.value ?? f.st ?? "";
   let qy = sb.from("gc_bills").select("*").eq("business_id", BID()).gte("created_at", dayStart(f.from)).lt("created_at", dayStart(nextDay(f.to))).order("created_at", { ascending: false }).limit(500);
   if (f.status === "due") qy = qy.in("status", ["partial", "unpaid"]); else if (f.status) qy = qy.eq("status", f.status);
-  const rows = await q(qy), live = rows.filter((r) => r.status !== "void");
+  const stN = (r) => r.station_name || "", stOk = (r) => !f.st || (f.st === "~counter" ? !r.station_name : stN(r) === f.st || stN(r).startsWith(f.st + " ·"));
+  const allRows = await q(qy), rows = allRows.filter(stOk), live = rows.filter((r) => r.status !== "void");
+  const stNames = [...new Set([...(G.board?.stations || []).map((x) => x.name), ...allRows.map((r) => (r.station_name || "").split(" ·")[0]).filter(Boolean)])];
   const pend = await q(sb.from("gc_bills").select("customer_id,customer_name,customer_phone,due").eq("business_id", BID()).gte("due", 0.01).in("status", ["partial", "unpaid"])).catch(() => []);
   el.innerHTML = `${owner() ? `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn" data-g="past">＋ Add past entry</button></div>` : ""}<div class="grid g4">${A.kpi("Bills", live.length, "in these dates")}${canSales() ? A.kpi("Sales", inr(live.reduce((t, r) => t + +r.total, 0)), rows.length > live.length ? `${rows.length - live.length} cancelled not counted (${inr(rows.filter((r) => r.status === "void").reduce((t, r) => t + +r.total, 0))})` : "") : ""}${A.kpi("Pending (all time)", inr(pend.reduce((t, r) => t + +r.due, 0)), `${new Set(pend.map((p) => p.customer_id)).size} customers`)}
       ${A.kpi("WhatsApp follow-ups", hasWA() ? (G.board?.settings?.wa_followup !== false ? "Automatic" : "Off") : "Add-on", hasWA() ? "every few days until paid" : `<a href="#gsetup?wa">Turn on</a>`)}</div>
     <div class="row" style="justify-content:space-between;margin:14px 0 10px"><div class="row"><input type="date" id="gi-f" value="${f.from}"><input type="date" id="gi-t" value="${f.to}">
-      <select id="gi-s"><option value="">All</option><option value="due" ${f.status === "due" ? "selected" : ""}>Pending</option><option value="paid" ${f.status === "paid" ? "selected" : ""}>Paid</option><option value="void" ${f.status === "void" ? "selected" : ""}>Cancelled</option></select></div>
+      <select id="gi-s"><option value="">All</option><option value="due" ${f.status === "due" ? "selected" : ""}>Pending</option><option value="paid" ${f.status === "paid" ? "selected" : ""}>Paid</option><option value="void" ${f.status === "void" ? "selected" : ""}>Cancelled</option></select>
+      <select id="gi-st"><option value="">All stations</option>${stNames.map((n) => `<option ${f.st === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="~counter" ${f.st === "~counter" ? "selected" : ""}>Counter (snacks only)</option></select></div>
       <button class="btn" id="gi-x">Download CSV</button></div>
     ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Bill</th><th>When</th><th>Customer</th><th>Station</th><th class="num">Total</th><th class="num">Pending</th><th></th></tr></thead><tbody>
     ${rows.map((b) => `<tr data-bill="${b.id}" style="cursor:pointer${b.status === "void" ? ";opacity:.55" : ""}"><td><b>${esc(b.number)}</b>${b.lp ? ' <span class="pill acc">LP</span>' : ""}</td><td>${fmtDT(b.created_at)}</td><td>${esc(b.customer_name || "Walk-in")}<div class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</div></td>
       <td>${esc(b.station_name || "Counter")}</td><td class="num">${b.status === "void" ? `<s>${inr(b.total)}</s><div class="muted small">not in sales</div>` : `<b>${inr(b.total)}</b>`}</td><td class="num" style="${b.due > 0 ? "color:var(--bad);font-weight:700" : ""}">${b.due > 0 ? inr(b.due) : "—"}</td>
-      <td><span class="pill ${{ paid: "good", partial: "warn", unpaid: "warn", void: "bad" }[b.status]}">${b.status === "void" ? "cancelled" : b.status}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="card empty">No bills in these dates.</div>`}`;
-  ["#gi-f", "#gi-t", "#gi-s"].forEach((x) => ($(x).onchange = drawBills));
+      <td><span class="pill ${{ paid: "good", partial: "warn", unpaid: "warn", void: "bad" }[b.status]}">${b.status === "void" ? "cancelled" : b.status}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="card empty">No bills in these dates${f.st ? " for this station" : ""}.</div>`}`;
+  ["#gi-f", "#gi-t", "#gi-s", "#gi-st"].forEach((x) => ($(x).onchange = drawBills));
   $("#gi-x").onclick = () => { const head = "Bill,Date,Customer,Phone,Station,Total,Paid,Pending,Status\n";
     const csv = head + rows.map((b) => [b.number, fmtDT(b.created_at), b.customer_name, b.customer_phone, b.station_name || "Counter", b.total, b.paid, b.due, b.status].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = `bills_${f.from}_${f.to}.csv`; a.click(); };
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = `bills_${f.from}_${f.to}${f.st ? "_" + f.st.replace(/\W+/g, "") : ""}.csv`; a.click(); };
   el.onclick = (e) => { const r = e.target.closest("[data-bill]"); if (r) billModal(rows.find((x) => x.id === r.dataset.bill)); };
 }
 async function billModal(b) {
