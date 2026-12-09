@@ -511,12 +511,17 @@ function extendModal(s) {
   $("#g-go", m).onclick = () => guard($("#g-go", m), async () => { const v = +($("#g-exc", m).value || picked($("#g-ex", m))[0] || 0); if (!v) throw new Error("Choose how much time");
     await rpc("gc_action", { p_session: s.id, p_action: "extend", p: { minutes: v } }); closeModal(); toast(`Added ${mins(v)}`); await refresh(); });
 }
+const ist16 = (t) => new Date(Date.parse(t) + 5.5 * 36e5).toISOString().slice(0, 16);
 function editModal(s) {
+  const canStart = owner() && ["running", "paused", "billing"].includes(s.status);
   formModal({ title: `Edit · ${s.calc.station.name}`, submitLabel: "Save",
     fields: [{ key: "customer_name", label: "Customer name" }, { key: "customer_phone", label: "WhatsApp number", type: "phone" },
-      { key: "players", label: "Players", type: "number", min: 1 }, { key: "booked_minutes", label: "Booked minutes (0 = open)", type: "number", min: 0 }, { key: "notes", label: "Notes", full: true }],
-    values: { customer_name: s.customer_name, customer_phone: s.customer_phone || "", players: s.players, booked_minutes: s.booked_minutes, notes: s.notes },
-    onSave: async (v) => { await rpc("gc_action", { p_session: s.id, p_action: "update", p: v }); toast("Saved"); refresh(); } });
+      { key: "players", label: "Players", type: "number", min: 1 }, { key: "booked_minutes", label: "Booked minutes (0 = open)", type: "number", min: 0 },
+      ...(canStart ? [{ key: "start_local", label: "🔒 Started at (owner)", type: "datetime-local" }] : []), { key: "notes", label: "Notes", full: true }],
+    values: { customer_name: s.customer_name, customer_phone: s.customer_phone || "", players: s.players, booked_minutes: s.booked_minutes, notes: s.notes, start_local: ist16(s.start_at) },
+    onSave: async (v) => { const { start_local, ...rest } = v;
+      if (canStart && start_local && start_local !== ist16(s.start_at)) await rpc("gc_set_start", { p_session: s.id, p_start: new Date(start_local + ":00+05:30").toISOString() });
+      await rpc("gc_action", { p_session: s.id, p_action: "update", p: rest }); toast("Saved"); refresh(); } });
 }
 // offers (e.g. winter offer) this game can switch to: set on its station, and the game started inside the offer's days and hours
 function offersFor(s) {
