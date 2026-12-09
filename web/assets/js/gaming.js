@@ -191,15 +191,29 @@ function payManyModal(list) {
   const m = openModal(`<div class="modal-head"><h2>Mark ${list.length} bills paid</h2><button class="btn ghost" data-close>Close</button></div>
     <div style="margin:-2px 0 10px"><div class="muted small">Total to collect</div><div style="font-size:2rem;font-weight:800;color:var(--bad);line-height:1.1">${inr2(tot)}</div></div>
     <div class="table-wrap"><table style="min-width:0"><tbody>${list.map((b) => `<tr><td>${esc(b.number)} · ${esc(b.customer_name || "Walk-in")} <span class="pill info">${esc(b.station_name || "Counter")}</span></td><td class="num">${inr2(b.due)}</td></tr>`).join("")}<tr><td><b>Total · ${list.length} bills</b></td><td class="num"><b>${inr2(tot)}</b></td></tr></tbody></table></div>
-    <p style="margin:12px 0 6px"><b>Paid by</b></p><div class="row" style="gap:6px;flex-wrap:wrap"><button class="chip" data-md="cash" aria-pressed="true">💵 All cash</button><button class="chip" data-md="upi" aria-pressed="false">📱 All UPI</button><button class="chip" data-md="card" aria-pressed="false">💳 All card</button></div>
-    <p class="muted small" style="margin-top:8px">If some paid cash and some UPI, tick them in two goes, or use ✓ Mark paid on one bill to split cash + UPI.</p>
+    <p style="margin:12px 0 6px"><b>Paid by</b></p><div class="row" style="gap:6px;flex-wrap:wrap"><button class="chip" data-md="cash" aria-pressed="true">💵 All cash</button><button class="chip" data-md="upi" aria-pressed="false">📱 All UPI</button><button class="chip" data-md="card" aria-pressed="false">💳 All card</button><button class="chip" data-md="mix" aria-pressed="false">💵+📱 Cash + UPI</button></div>
+    <div id="pmn-mix" hidden style="margin-top:10px"><div class="fields"><div class="field"><label>💵 Cash received (₹)</label><input id="pmn-cash" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></div>
+      <div class="field"><label>📱 UPI / online (₹)</label><input id="pmn-upi" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></div></div><p id="pmn-sum" class="small" style="margin:6px 0 0"></p></div>
     <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="pmn-go">✓ Mark ${list.length} paid</button></div>`);
-  m.querySelectorAll("[data-md]").forEach((x) => (x.onclick = () => { mode = x.dataset.md; m.querySelectorAll("[data-md]").forEach((y) => y.setAttribute("aria-pressed", String(y === x))); }));
+  const nv = (id) => Math.max(0, +$(id, m).value || 0);
+  const mixDraw = () => { const d = Math.round((tot - nv("#pmn-cash") - nv("#pmn-upi")) * 100) / 100;
+    $("#pmn-sum", m).innerHTML = d === 0 ? `<span style="color:var(--good)">✓ Cash ${inr2(nv("#pmn-cash"))} + UPI ${inr2(nv("#pmn-upi"))} = ${inr2(tot)}</span>` : `<span style="color:var(--bad)">${d > 0 ? inr2(d) + " still to put in cash or UPI" : inr2(-d) + " more than the total"}</span>`; };
+  $("#pmn-cash", m).addEventListener("input", () => { $("#pmn-upi", m).value = Math.max(0, Math.round((tot - nv("#pmn-cash")) * 100) / 100) || ""; mixDraw(); });
+  $("#pmn-upi", m).addEventListener("input", mixDraw);
+  m.querySelectorAll("[data-md]").forEach((x) => (x.onclick = () => { mode = x.dataset.md; m.querySelectorAll("[data-md]").forEach((y) => y.setAttribute("aria-pressed", String(y === x)));
+    $("#pmn-mix", m).hidden = mode !== "mix"; if (mode === "mix") { mixDraw(); $("#pmn-cash", m).focus(); } }));
   $("#pmn-go", m).onclick = () => guard($("#pmn-go", m), async () => {
+    let cashLeft = 0;
+    if (mode === "mix") { if (Math.round((tot - nv("#pmn-cash") - nv("#pmn-upi")) * 100) !== 0) throw new Error(`Cash + UPI must add up to ${inr2(tot)}`); cashLeft = nv("#pmn-cash"); }
     let ok = 0; const bad = [];
-    for (const b of list) { try { await rpc("gc_bill_pay", { p_bill: b.id, p_mode: mode, p_amount: +b.due }); ok++; G.dueSel.delete(b.id); } catch (er) { bad.push(`${b.number}: ${er.message}`); } }
+    for (const b of list) { try {
+        // Cash + UPI: cash fills bills one by one, the rest of each bill is UPI
+        const parts = mode !== "mix" ? [[mode, +b.due]] : (() => { const c = Math.min(+b.due, cashLeft); cashLeft = Math.round((cashLeft - c) * 100) / 100; return [["cash", c], ["upi", Math.round((+b.due - c) * 100) / 100]].filter(([, a]) => a > 0); })();
+        for (const [md, a] of parts) await rpc("gc_bill_pay", { p_bill: b.id, p_mode: md, p_amount: a });
+        ok++; G.dueSel.delete(b.id); } catch (er) { bad.push(`${b.number}: ${er.message}`); } }
     closeModal(); await refreshDues();
-    if (bad.length) toast(`${ok} paid · ${bad.length} not saved — ${bad[0]}`, "error"); else toast(`${ok} bills paid ✓ (${mode === "upi" ? "UPI" : mode} ${inr(tot)})`);
+    const how = mode === "mix" ? `cash ${inr(nv("#pmn-cash"))} + UPI ${inr(nv("#pmn-upi"))}` : `${mode === "upi" ? "UPI" : mode} ${inr(tot)}`;
+    if (bad.length) toast(`${ok} paid · ${bad.length} not saved — ${bad[0]}`, "error"); else toast(`${ok} bills paid ✓ (${how})`);
   });
 }
 function wireDues(el) {
