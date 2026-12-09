@@ -126,8 +126,11 @@ const dueSplit = (b) => { const g = +b.game_amount > 0 ? +b.total - +b.items_amo
 function duesHtml(rows) {
   if (!rows?.length) return "";
   const tot = rows.reduce((t, b) => t + +b.due, 0), w = ctx().canWrite;
+  G.dueSel = new Set([...(G.dueSel || [])].filter((id) => rows.some((b) => b.id === id))); const ns = G.dueSel.size, st = rows.filter((b) => G.dueSel.has(b.id)).reduce((t, b) => t + +b.due, 0);
   return `<div class="card gc-dues" style="margin-top:14px;border-color:var(--warn);border-width:2px"><div class="row" style="justify-content:space-between"><b>📌 Unpaid bills · ${rows.length} · ${inr(tot)} to collect</b><a href="#gbills" class="small" data-dueall>All bills</a></div>
-    <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr><td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> ${dueSplit(b)} <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
+    ${w && rows.length > 1 ? `<div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap;align-items:center"><label class="check" style="margin:0"><input type="checkbox" data-duesall ${ns === rows.length ? "checked" : ""}> Select all</label>
+      <button class="btn sm primary" data-duepaysel ${ns ? "" : "disabled"}>✓ Mark ${ns ? `${ns} selected (${inr(st)})` : "selected"} paid</button></div>` : ""}
+    <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr>${w && rows.length > 1 ? `<td style="width:34px;vertical-align:middle"><input type="checkbox" data-duesel="${b.id}" ${G.dueSel.has(b.id) ? "checked" : ""} style="width:22px;height:22px" aria-label="Select ${esc(b.number)}"></td>` : ""}<td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> ${dueSplit(b)} <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
       <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 // fix how a bill was paid (e.g. entered as cash, was UPI); the amount paid stays the same
@@ -182,8 +185,33 @@ function payModal(b, after) {
 }
 // redraw the pinned list wherever it is on screen (live board, dashboard)
 async function refreshDues() { G.dues = await loadDues().catch(() => G.dues); ["#gb-due", "#gd-due"].forEach((id) => { const el = $(id); if (el) el.innerHTML = duesHtml(G.dues); }); }
+// mark many pending bills paid at once (same mode for all)
+function payManyModal(list) {
+  const tot = list.reduce((t, b) => t + +b.due, 0); let mode = "cash";
+  const m = openModal(`<div class="modal-head"><h2>Mark ${list.length} bills paid</h2><button class="btn ghost" data-close>Close</button></div>
+    <div style="margin:-2px 0 10px"><div class="muted small">Total to collect</div><div style="font-size:2rem;font-weight:800;color:var(--bad);line-height:1.1">${inr2(tot)}</div></div>
+    <div class="table-wrap"><table style="min-width:0"><tbody>${list.map((b) => `<tr><td>${esc(b.number)} · ${esc(b.customer_name || "Walk-in")} <span class="pill info">${esc(b.station_name || "Counter")}</span></td><td class="num">${inr2(b.due)}</td></tr>`).join("")}<tr><td><b>Total · ${list.length} bills</b></td><td class="num"><b>${inr2(tot)}</b></td></tr></tbody></table></div>
+    <p style="margin:12px 0 6px"><b>Paid by</b></p><div class="row" style="gap:6px;flex-wrap:wrap"><button class="chip" data-md="cash" aria-pressed="true">💵 All cash</button><button class="chip" data-md="upi" aria-pressed="false">📱 All UPI</button><button class="chip" data-md="card" aria-pressed="false">💳 All card</button></div>
+    <p class="muted small" style="margin-top:8px">If some paid cash and some UPI, tick them in two goes, or use ✓ Mark paid on one bill to split cash + UPI.</p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="pmn-go">✓ Mark ${list.length} paid</button></div>`);
+  m.querySelectorAll("[data-md]").forEach((x) => (x.onclick = () => { mode = x.dataset.md; m.querySelectorAll("[data-md]").forEach((y) => y.setAttribute("aria-pressed", String(y === x))); }));
+  $("#pmn-go", m).onclick = () => guard($("#pmn-go", m), async () => {
+    let ok = 0; const bad = [];
+    for (const b of list) { try { await rpc("gc_bill_pay", { p_bill: b.id, p_mode: mode, p_amount: +b.due }); ok++; G.dueSel.delete(b.id); } catch (er) { bad.push(`${b.number}: ${er.message}`); } }
+    closeModal(); await refreshDues();
+    if (bad.length) toast(`${ok} paid · ${bad.length} not saved — ${bad[0]}`, "error"); else toast(`${ok} bills paid ✓ (${mode === "upi" ? "UPI" : mode} ${inr(tot)})`);
+  });
+}
 function wireDues(el) {
+  el.addEventListener("change", (e) => {
+    const one = e.target.closest("[data-duesel]"), all = e.target.closest("[data-duesall]"); if (!one && !all) return;
+    G.dueSel = G.dueSel || new Set();
+    if (one) one.checked ? G.dueSel.add(one.dataset.duesel) : G.dueSel.delete(one.dataset.duesel);
+    if (all) G.dueSel = new Set(all.checked ? (G.dues || []).map((b) => b.id) : []);
+    const box = e.target.closest(".gc-dues"); if (box) box.outerHTML = duesHtml(G.dues);
+  });
   el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-duepaysel]")) { const list = (G.dues || []).filter((b) => G.dueSel?.has(b.id)); if (list.length) payManyModal(list); return; }
     const add = e.target.closest("[data-dueadd]"); if (add) return snackModal(null, null, refreshDues, add.dataset.dueadd);
     const pay = e.target.closest("[data-duepay]"), op = e.target.closest("[data-dueopen]"), wa = e.target.closest("[data-duewa]"); if (!pay && !op && !wa) return;
     const b = (G.dues || []).find((x) => x.id === (pay || op || wa).dataset[pay ? "duepay" : op ? "dueopen" : "duewa"]); if (!b) return;
