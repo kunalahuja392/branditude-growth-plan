@@ -4,7 +4,7 @@
 // Signed-in business user (Authorization: Bearer <token>):
 //   { action:"order",  payment_id }  → { key_id, order_id, amount, currency, name, description, prefill }
 //   { action:"verify", payment_id, razorpay_order_id, razorpay_payment_id, razorpay_signature } → { ok }
-// Razorpay webhook (events payment.captured / order.paid), header X-Razorpay-Signature.
+// Razorpay webhook (events payment.captured / order.paid), header X-Razorpay-Signature. Also confirms food-delivery orders (notes.fd_order → fd_mark_paid).
 // Secrets: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (webhook only).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -37,6 +37,13 @@ Deno.serve(async (req: Request) => {
     if (!["payment.captured", "order.paid"].includes(ev.event)) return json({ ok: true, ignored: ev.event });
     const p = ev.payload?.payment?.entity; const o = ev.payload?.order?.entity;
     const orderId = p?.order_id ?? o?.id, payId = p?.id, paise = p?.amount ?? o?.amount_paid;
+    // Food-delivery orders paid through Branditude's Razorpay (same webhook, so no second webhook is needed)
+    const fd = p?.notes?.fd_order ?? o?.notes?.fd_order;
+    if (fd) {
+      const { error: fe } = await admin.rpc("fd_mark_paid", { p_order: fd, p_gw_order: orderId, p_gw_payment: payId, p_paise: paise });
+      if (fe && !/Order does not match/.test(fe.message)) return json({ error: fe.message }, 400);
+      return json({ ok: true, food: true });
+    }
     const bgp = p?.notes?.payment_id ?? o?.notes?.payment_id;
     if (!orderId || !payId || !bgp) return json({ ok: true, skipped: "no notes" });
     const { error } = await admin.rpc("razorpay_paid", { p_payment: bgp, p_order: orderId, p_rzp_payment: payId, p_paise: paise });
