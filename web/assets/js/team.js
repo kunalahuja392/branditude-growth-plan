@@ -9,6 +9,7 @@ export const AREA_OF = {
   orders: "menu", pos: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounts",
   plan: "settings", profile: "settings", team: "settings",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "g_reports", gsetup: "settings",
+  cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cenq: "classes", ctests: "classes", cfees: "c_fees",
 };
 export const AREAS = [
   ["customers", "Customers & visits", "Log visits, scan loyalty cards, customers, offers, feedback"],
@@ -19,7 +20,10 @@ export const AREAS = [
   ["accounts", "Accounts", "Income, expenses, P&L, GST reports"],
   ["settings", "Business settings", "Business profile, plan and billing"],
   ["gaming", "Gaming front desk", "Start sessions, LP splits, snacks, bills and bookings"],
+  ["classes", "Classes front desk", "Students, batches, attendance, enquiries, tests and marks"],
 ];
+// Extra permission under "Classes front desk"
+export const CLASS_PERMS = [["c_fees", "Fees & receipts", "Take fees, give receipts, see what's due and collected"]];
 // Extra front-desk permissions (only when "Gaming front desk" is ticked)
 export const GAMING_PERMS = [
   ["g_sales", "See sales totals", "Today's sales on the live board and sales on the bills page"],
@@ -27,7 +31,7 @@ export const GAMING_PERMS = [
   ["g_stock", "Add items & stock", "Add or edit snacks, prices and stock, and snack categories"],
   ["g_discount", "Give discounts", "Discount in ₹ or % on bills"],
 ];
-const PERM_LABEL = Object.fromEntries([...AREAS, ...GAMING_PERMS].map(([k, l]) => [k, l]));
+const PERM_LABEL = Object.fromEntries([...AREAS, ...GAMING_PERMS, ...CLASS_PERMS].map(([k, l]) => [k, l]));
 const ROLE = { owner: ["Owner", "acc"], admin: ["Admin", "good"], staff: ["Staff", ""] };
 
 let A, T = null;
@@ -36,6 +40,8 @@ const joinLink = (email) => new URL(`login.html?join=1&email=${encodeURIComponen
 const inviteMsg = (email) => `Hi! I've added you to ${ctx().D.biz.name} on Branditude Growth Plan. Create your login with this email (${email}) here: ${joinLink(email)}`;
 
 const gamingBiz = () => ctx().D.biz?.categories?.slug === "gaming-club";
+const classBiz = () => ctx().D.biz?.categories?.slug === "coaching-education";
+const areaFits = (k) => (k === "gaming" ? gamingBiz() : k === "classes" ? classBiz() : true);
 async function callLogin(body) {
   const { data, error } = await sb.functions.invoke("team-login", { body });
   if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
@@ -95,13 +101,15 @@ function editor(cur = {}) {
         <label class="check"><input type="radio" name="tm-role" value="staff" ${cur.role !== "admin" ? "checked" : ""}> <span><b>Staff</b>: only the things you tick below</span></label>
         <label class="check"><input type="radio" name="tm-role" value="admin" ${cur.role === "admin" ? "checked" : ""} ${me === "owner" ? "" : "disabled"}> <span><b>Admin</b>: everything, including accounts, salaries and the team${me === "owner" ? "" : " (only the owner can add admins)"}</span></label></div>
       <fieldset id="tm-areas" style="border:0;padding:0;margin:14px 0 0"><legend class="small" style="font-weight:600;margin-bottom:6px">What can they do?</legend>
-        ${AREAS.map(([k, l, d]) => `<label class="check" style="align-items:flex-start"><input type="checkbox" value="${k}" ${(cur.perms || (gamingBiz() ? ["gaming"] : ["customers"])).includes(k) ? "checked" : ""}> <span><b>${esc(l)}</b><br><span class="muted small">${esc(d)}</span></span></label>
+        ${AREAS.filter(([k]) => areaFits(k) || (cur.perms || []).includes(k)).map(([k, l, d]) => `<label class="check" style="align-items:flex-start"><input type="checkbox" value="${k}" ${(cur.perms || (gamingBiz() ? ["gaming"] : classBiz() ? ["classes"] : ["customers"])).includes(k) ? "checked" : ""}> <span><b>${esc(l)}</b><br><span class="muted small">${esc(d)}</span></span></label>
+          ${k === "classes" ? `<div id="tm-csub" style="margin:0 0 8px 28px;padding:8px 10px;border-left:3px solid var(--line)">${CLASS_PERMS.map(([gk, gl, gd]) => `<label class="check" style="align-items:flex-start"><input type="checkbox" value="${gk}" ${(cur.perms || []).includes(gk) ? "checked" : ""}> <span><b>${esc(gl)}</b><br><span class="muted small">${esc(gd)}</span></span></label>`).join("")}</div>` : ""}
           ${k === "gaming" ? `<div id="tm-gsub" style="margin:0 0 8px 28px;padding:8px 10px;border-left:3px solid var(--line)">${GAMING_PERMS.map(([gk, gl, gd]) => `<label class="check" style="align-items:flex-start"><input type="checkbox" value="${gk}" ${(cur.perms || []).includes(gk) ? "checked" : ""}> <span><b>${esc(gl)}</b><br><span class="muted small">${esc(gd)}</span></span></label>`).join("")}</div>` : ""}`).join("")}
       </fieldset>
       <p class="err" id="tm-err"></p>
       <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">${isNew ? "Add" : "Save"}</button></div></form>`);
   const sync = () => { m.querySelector("#tm-areas").hidden = m.querySelector("input[name=tm-role]:checked").value === "admin";
     const g = m.querySelector('#tm-areas input[value="gaming"]'), gs = m.querySelector("#tm-gsub"); if (g && gs) { gs.hidden = !g.checked; if (!g.checked) $$("input", gs).forEach((x) => (x.checked = false)); }
+    const c = m.querySelector('#tm-areas input[value="classes"]'), cs = m.querySelector("#tm-csub"); if (c && cs) { cs.hidden = !c.checked; if (!c.checked) $$("input", cs).forEach((x) => (x.checked = false)); }
     const how = m.querySelector("input[name=tm-how]:checked")?.value; if (how) { m.querySelector("#tm-pw").hidden = how !== "pw"; m.querySelector("#tm-emailf").hidden = how === "pw"; } };
   $$("input[name=tm-role], input[name=tm-how], #tm-areas input", m).forEach((r) => (r.onchange = sync)); sync();
   m.querySelector("#tm-f").onsubmit = async (e) => {

@@ -10,6 +10,7 @@ import { rzpOn, payOnline } from "./razorpay.js";
 import { registerTeam, AREA_OF } from "./team.js";
 import { registerAccounts } from "./accounts.js";
 import { registerGaming } from "./gaming.js";
+import { registerClasses } from "./classes.js";
 import { scanCard } from "./card-scan.js";
 
 let C, D = {}, BID;
@@ -24,7 +25,7 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
@@ -32,6 +33,9 @@ const allowed = (r) => r === "signout" || (r === "password" ? ["owner", "admin"]
 const lockBadge = (r, badge) => (ROUTE_MOD[r] && !hasMod(ROUTE_MOD[r]) ? "🔒" : badge);
 const item = (r, label, icon, badge = "") => [r, label, icon, lockBadge(r, badge)];
 const ROUTES = () => [
+  // Coaching & tuition classes: students, batches, fees, attendance (business type "Coaching & Education" only)
+  ...((modInfo("classes")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Classes", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("cbatches", "Batches & timetable", "clock"),
+    item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("cenq", "Enquiries", "bell"), item("ctests", "Tests & marks", "book")] }] : []),
   // Gaming clubs: station timers, LP bills, bookings (business type "Gaming Club" only)
   ...((modInfo("gaming")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Gaming", items: [item("gboard", "Live board", "grid"), item("gbookings", "Bookings", "clock"), item("gbills", "Bills", "receipt"),
     item("gstock", "Snacks & stock", "box"), item("gmembers", "Memberships", "card"), item("gcash", "Cash & day close", "rupee"), item("greports", "Gaming reports", "chart"), item("gsetup", "Stations & pricing", "cog")] }] : []),
@@ -46,7 +50,7 @@ const hasMod = (m) => D.biz?.status === "trial" || (D.biz?.lifetime && D.biz?.st
 const modInfo = (k) => (D.mods || []).find((x) => x.key === k);
 // Hide features that don't fit this kind of business (e.g. table ordering for a salon). Set per module in modules.categories.
 const fitsBiz = (k) => { const m = modInfo(k), slug = D.biz?.categories?.slug; return !m?.categories || !slug || m.categories.includes(slug); };
-const route = () => { const h = location.hash.slice(1).split("?")[0], all = ROUTES().flatMap((g) => g.items).map((r) => r[0]); return all.includes(h) ? h : all.includes("gboard") ? "gboard" : all.includes("dashboard") ? "dashboard" : all[0]; };
+const route = () => { const h = location.hash.slice(1).split("?")[0], all = ROUTES().flatMap((g) => g.items).map((r) => r[0]); return all.includes(h) ? h : all.includes("gboard") ? "gboard" : all.includes("cdash") ? "cdash" : all.includes("dashboard") ? "dashboard" : all[0]; };
 
 export async function mount(ctx) {
   C = ctx;
@@ -1454,10 +1458,11 @@ document.addEventListener("click", async (e) => {
 });
 
 /* ---------- Staff, salary, QR menu, orders (separate modules) ---------- */
-const moduleApi = { VIEWS, after, head, kpi, can, hasMod, reload, render, ctx: () => ({ D, BID, canWrite: canWrite() }), isRoute: (r) => route() === r, setOrderBadge: (n) => { if (D.newOrders !== n) { D.newOrders = n; nav(); } } };
+const moduleApi = { VIEWS, after, head, kpi, can, hasMod, reload, render, softRender, ctx: () => ({ D, BID, canWrite: canWrite() }), isRoute: (r) => route() === r, setOrderBadge: (n) => { if (D.newOrders !== n) { D.newOrders = n; nav(); } } };
 registerStaff(moduleApi);
 registerMenu(moduleApi);
 registerPos(moduleApi);
 registerTeam(moduleApi);
 registerAccounts(moduleApi);
 registerGaming(moduleApi);
+registerClasses(moduleApi);
