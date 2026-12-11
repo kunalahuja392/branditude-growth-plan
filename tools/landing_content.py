@@ -191,10 +191,11 @@ GUIDES = {
      ("Do reviews in Hindi count?", "Yes. Customers can review in any language."),
    ]),
  "google-review-qr-code": dict(
-   title="How to Make a Google Review QR Code for Your Business | Branditude",
-   desc="Step-by-step: get your Google review link from Google Business Profile, turn it into a QR code, and where to place it in your shop to get more reviews.",
-   h1="How to make a Google review QR code",
-   lede="A review QR code takes customers straight to the box where they write a Google review for your business. Here is how to make one in a few minutes, and where to put it.",
+   title="Free Google Review QR Code Generator (+ How to Use It) | Branditude",
+   desc="Make a free Google review QR code in seconds: paste your review link or Place ID, download the QR or a print-ready counter card, and see where to place it to get more reviews.",
+   h1="Free Google review QR code generator",
+   lede="Paste your Google review link, get a QR code customers can scan to leave a review, and download a print-ready card for your counter. Free, no sign-up. The guide below shows how to get your link and where to put the QR.",
+   tool="review_qr",
    sections=[
      ("Step 1: Get your Google review link", [
        "Open Google Maps or Search while signed in to the Google account that manages your Business Profile, and search for your business name. In your profile, find \"Ask for reviews\" (sometimes shown under Read reviews or Customers). Copy the short link Google shows you.",

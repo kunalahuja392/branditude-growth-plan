@@ -450,3 +450,14 @@ footer .flogo{width:150px;margin-bottom:12px}
 .prose p{margin:0 0 16px}
 .prose a{color:#1f4f97;font-weight:600}
 footer .wrap{grid-template-columns:1.4fr repeat(4,1fr)}
+
+/* Free Google review QR tool (guides/google-review-qr-code) */
+.qrtool{background:#f5f8fe;border:1px solid #dfe8f8;border-radius:20px;padding:26px;margin:8px 0 36px}
+.qrtool input{display:block;width:100%;font:inherit;font-size:16px;padding:13px 14px;border:1px solid #c9d6ee;border-radius:12px;margin:8px 0 6px;background:#fff}
+.qrtool .btn{margin-top:10px}
+.qr-hint{font-size:14px;color:#5f6b7a;margin:2px 0 14px}
+.qr-err{color:#c62828;font-weight:600;min-height:1em;margin:8px 0 0}
+.qr-out{margin-top:18px;text-align:center}
+#qr-box{display:inline-block;padding:14px;background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+#qr-box img,#qr-box canvas{width:240px!important;height:240px!important}
+.qr-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px}

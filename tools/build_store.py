@@ -166,7 +166,7 @@ def head(title, desc, theme="#ffffff", path="/", crumbs=None, extra=None):
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Branditude">
 <script src="/assets/js/pwa.js" defer></script>
 {FONTS}
-<link rel="stylesheet" href="/assets/css/store.css?v=9">
+<link rel="stylesheet" href="/assets/css/store.css?v=10">
 </head>'''
 
 def header(cur=""):
@@ -583,6 +583,69 @@ def city():
           "address":{"@type":"PostalAddress","addressLocality":"Nagpur","addressRegion":"Maharashtra","addressCountry":"IN"},"areaServed":{"@type":"City","name":"Nagpur"},"parentOrganization":{"@id":SITE+"/#org"}}
     return head(c["title"], c["desc"], path=path, crumbs=[(c["name"], path)], extra=[lb]) + "\n" + body
 
+
+TOOL_REVIEW_QR = """<div class="qrtool" id="qrtool">
+  <h2 style="margin-top:0">Make your Google review QR code</h2>
+  <label for="qr-link"><b>Your Google review link or Place ID</b></label>
+  <input id="qr-link" type="text" inputmode="url" placeholder="https://g.page/r/... or ChIJ..." autocomplete="off">
+  <p class="qr-hint">Get it from your Google Business Profile: <b>Ask for reviews</b> → copy link. Or paste your Place ID (starts with ChIJ).</p>
+  <label for="qr-name"><b>Business name</b> <span class="qr-hint">(printed on the card, optional)</span></label>
+  <input id="qr-name" type="text" placeholder="e.g. Dripin Coffee, Nagpur" maxlength="60">
+  <button class="btn primary" id="qr-make" type="button">Create QR code</button>
+  <p class="qr-err" id="qr-err" role="alert"></p>
+  <div class="qr-out" id="qr-out" hidden>
+    <div id="qr-box" aria-label="Your Google review QR code"></div>
+    <div class="qr-actions">
+      <a class="btn primary" id="qr-png" download="google-review-qr.png">Download QR (PNG)</a>
+      <a class="btn line" id="qr-card" download="google-review-card.png">Download counter card</a>
+      <a class="btn line" id="qr-test" target="_blank" rel="noopener">Test the link</a>
+    </div>
+    <p class="qr-hint">Test with two phones before printing. Print at least 3 cm wide.</p>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  function toUrl(v){
+    v=(v||"").trim(); if(!v) return null;
+    if(/^ChIJ[\\w-]{10,}$/.test(v)) return "https://search.google.com/local/writereview?placeid="+v;
+    if(!/^https?:\\/\\//i.test(v)) v="https://"+v;
+    try{var u=new URL(v);}catch(e){return null}
+    var h=u.hostname.replace(/^www\\./,"");
+    if(/^(g\\.page|maps\\.app\\.goo\\.gl|goo\\.gl|search\\.google\\.com|google\\.com|maps\\.google\\.com|g\\.co)$/.test(h)) return u.href;
+    return null;
+  }
+  function card(qrCanvas,name){
+    var W=1200,H=1650,c=document.createElement("canvas");c.width=W;c.height=H;var x=c.getContext("2d");
+    x.fillStyle="#fff";x.fillRect(0,0,W,H);x.fillStyle="#1a73e8";x.fillRect(0,0,W,24);
+    x.textAlign="center";x.fillStyle="#202124";x.font="bold 84px Arial, sans-serif";x.fillText("Enjoyed your visit?",W/2,190);
+    x.font="56px Arial, sans-serif";x.fillStyle="#3c4043";x.fillText("Scan to review us on Google",W/2,280);
+    x.fillStyle="#fbbc04";x.font="90px Arial, sans-serif";x.fillText("\\u2605\\u2605\\u2605\\u2605\\u2605",W/2,400);
+    x.imageSmoothingEnabled=false;x.drawImage(qrCanvas,200,470,800,800);
+    if(name){x.fillStyle="#202124";x.font="bold 64px Arial, sans-serif";x.fillText(name,W/2,1390);}
+    x.fillStyle="#5f6368";x.font="40px Arial, sans-serif";x.fillText("Open your phone camera and point it at the code",W/2,1490);
+    x.fillStyle="#9aa0a6";x.font="30px Arial, sans-serif";x.fillText("QR by Branditude · scale.branditudeglobal.com",W/2,1600);
+    return c.toDataURL("image/png");
+  }
+  $("qr-make").addEventListener("click",function(){
+    var url=toUrl($("qr-link").value);$("qr-err").textContent="";
+    if(!url){$("qr-err").textContent="That doesn't look like a Google review link or Place ID. Copy it from Ask for reviews in your Business Profile.";$("qr-out").hidden=true;return}
+    if(typeof QRCode==="undefined"){$("qr-err").textContent="Still loading, please try again in a second.";return}
+    var box=$("qr-box");box.innerHTML="";
+    new QRCode(box,{text:url,width:512,height:512,correctLevel:QRCode.CorrectLevel.H});
+    setTimeout(function(){
+      var cv=box.querySelector("canvas"); if(!cv) return;
+      $("qr-png").href=cv.toDataURL("image/png");
+      $("qr-card").href=card(cv,$("qr-name").value.trim());
+      $("qr-test").href=url; $("qr-out").hidden=false;
+      if(window.gtag) gtag("event","review_qr_created");
+    },60);
+  });
+})();
+</script>
+"""
+
 def guide(slug):
     g = GUIDES[slug]; path = f"/guides/{slug}"
     secs = "".join(f'<h2>{html.escape(h)}</h2>' + "".join(f"<p>{html.escape(t)}</p>" for t in ps) for h, ps in g["sections"])
@@ -594,6 +657,7 @@ def guide(slug):
 <main id="main">
 {hero(("#eef3fb","#2f6bc4","#1f4f97"), [("Home","/"),("Guides","/guides/"),(g["h1"], path)], g["h1"], g["lede"], cta=False)}
 <section><div class="wrap"><article class="prose">
+{TOOL_REVIEW_QR if g.get("tool")=="review_qr" else ""}
 {secs}
 <div class="bundle" style="margin:40px 0"><div><h2 style="font-size:clamp(22px,2.6vw,30px);margin:0">Want this done for you?</h2><p>{html.escape(cta)}</p></div>
 <div class="row-cta" style="margin:0"><a class="btn primary" href="/{P[k]["file"][:-5]}">See {P[k]["name"]}</a><a class="btn line" href="/demo">Free demo</a></div></div>
@@ -604,7 +668,11 @@ def guide(slug):
     art = {"@type":"Article","headline":g["h1"],"description":g["desc"],"inLanguage":"en-IN","mainEntityOfPage":SITE+path,
            "author":{"@id":SITE+"/#org"},"publisher":{"@id":SITE+"/#org"},"image":SITE+"/assets/img/branditude-logo.png",
            "datePublished":"2026-12-05","dateModified":"2026-12-05"}
-    return head(g["title"], g["desc"], path=path, crumbs=[("Guides","/guides/"),(g["h1"], path)], extra=[art]) + "\n" + body
+    extra=[art]
+    if g.get("tool")=="review_qr":
+        extra.append({"@type":"WebApplication","name":"Google Review QR Code Generator","url":SITE+path,"applicationCategory":"BusinessApplication","operatingSystem":"Any (web browser)","isAccessibleForFree":True,
+                      "offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"provider":{"@id":SITE+"/#org"}})
+    return head(g["title"], g["desc"], path=path, crumbs=[("Guides","/guides/"),(g["h1"], path)], extra=extra) + "\n" + body
 
 def guides_hub():
     cards = "".join(f'<a class="pick p-gen" href="/guides/{s}"><b>{html.escape(g["h1"])}</b><span>{html.escape(g["lede"])}</span><i>Read the guide →</i></a>' for s, g in GUIDES.items())
