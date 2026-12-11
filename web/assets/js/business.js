@@ -11,6 +11,7 @@ import { registerTeam, AREA_OF } from "./team.js";
 import { registerAccounts } from "./accounts.js";
 import { registerGaming } from "./gaming.js";
 import { registerClasses } from "./classes.js";
+import { registerFood } from "./food.js";
 import { scanCard } from "./card-scan.js";
 
 let C, D = {}, BID;
@@ -25,7 +26,7 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
@@ -39,6 +40,9 @@ const ROUTES = () => [
   // Gaming clubs: station timers, LP bills, bookings (business type "Gaming Club" only)
   ...((modInfo("gaming")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Gaming", items: [item("gboard", "Live board", "grid"), item("gbookings", "Bookings", "clock"), item("gbills", "Bills", "receipt"),
     item("gstock", "Snacks & stock", "box"), item("gmembers", "Memberships", "card"), item("gcash", "Cash & day close", "rupee"), item("greports", "Gaming reports", "chart"), item("gsetup", "Stations & pricing", "cog")] }] : []),
+  // Online ordering & delivery (restaurants, cafés, bakeries, cloud kitchens): own website + app, orders feed POS and sales
+  ...(modInfo("food_online") && fitsBiz("food_online") && (hasMod("food_online") || /^food-/.test(D.biz?.packages?.slug || "")) ? [{ label: "Online ordering", items: [item("fdorders", "Online orders", "receipt", D.newOnline || ""),
+    item("fdstore", "Online store", "store"), item("fdoffers", "Coupons & banners", "tag"), item("fdmoney", "Online sales & payouts", "rupee")] }] : []),
   { label: "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
     ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food")] : []), item("staff", "Staff & attendance", "clock")] },
   { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
@@ -50,7 +54,7 @@ const hasMod = (m) => D.biz?.status === "trial" || (D.biz?.lifetime && D.biz?.st
 const modInfo = (k) => (D.mods || []).find((x) => x.key === k);
 // Hide features that don't fit this kind of business (e.g. table ordering for a salon). Set per module in modules.categories.
 const fitsBiz = (k) => { const m = modInfo(k), slug = D.biz?.categories?.slug; return !m?.categories || !slug || m.categories.includes(slug); };
-const route = () => { const h = location.hash.slice(1).split("?")[0], all = ROUTES().flatMap((g) => g.items).map((r) => r[0]); return all.includes(h) ? h : all.includes("gboard") ? "gboard" : all.includes("cdash") ? "cdash" : all.includes("dashboard") ? "dashboard" : all[0]; };
+const route = () => { const h = location.hash.slice(1).split("?")[0], all = ROUTES().flatMap((g) => g.items).map((r) => r[0]); return all.includes(h) ? h : all.includes("fdorders") && /^food-/.test(D.biz?.packages?.slug || "") ? "fdorders" : all.includes("gboard") ? "gboard" : all.includes("cdash") ? "cdash" : all.includes("dashboard") ? "dashboard" : all[0]; };
 
 export async function mount(ctx) {
   C = ctx;
@@ -66,6 +70,11 @@ export async function mount(ctx) {
   if (location.hash === "#templates") { WA.tab = "templates"; location.hash = "#whatsapp"; }
   if (location.hash === "#password") { history.replaceState(null, "", location.pathname); setTimeout(changePassword, 300); }
   await loadAll(); render(); mountAssistant();
+  if (hasMod("food_online")) {
+    const ftick = async () => { if (route() === "fdorders") return; try { const { count } = await sb.from("orders").select("id", { count: "exact", head: true }).eq("business_id", BID).eq("source", "online").eq("status", "new");
+      if ((count || 0) !== (D.newOnline || 0)) { D.newOnline = count || 0; nav(); } } catch {} };
+    ftick(); setInterval(ftick, 20000);
+  }
   if (hasMod("menu")) {
     const tick = async () => { if (route() === "orders") return; try { const n = await newOrderCount(BID); if (n !== (D.newOrders || 0)) { D.newOrders = n; nav(); } } catch {} };
     tick(); setInterval(tick, 30000);
@@ -1466,3 +1475,4 @@ registerTeam(moduleApi);
 registerAccounts(moduleApi);
 registerGaming(moduleApi);
 registerClasses(moduleApi);
+registerFood({ ...moduleApi, setOrderBadge: (n) => { if (D.newOnline !== n) { D.newOnline = n; nav(); } } });

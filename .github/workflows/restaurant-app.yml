@@ -1,0 +1,131 @@
+# Builds one restaurant's own app (food-delivery division, "Online Ordering + Apps" plan).
+# Started by the fd-app-build edge function when a restaurant pays its setup (or by the team from Admin → Food delivery).
+# The app is a Capacitor shell that opens the restaurant's ordering site; customers and the restaurant team use the same app.
+#
+# Android: signed .aab (Play Store) when ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD are set,
+#          otherwise a debug .apk for testing.
+# iOS:     unsigned Xcode archive. Signing + upload needs the restaurant's Apple developer account (Apple rule 4.2.6 for template apps):
+#          set APPLE_* secrets later or sign the archive in Xcode / Transporter.
+# Reports back with FD_BUILD_SECRET (same value as the Supabase secret).
+name: Restaurant app
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id: { description: "fd_app_builds.id", required: true }
+      platform: { description: "android or ios", required: true, default: android }
+      subdomain: { description: "store subdomain", required: true }
+      app_name: { description: "app name", required: true }
+      app_id: { description: "bundle id, e.g. in.branditude.rspicehub", required: true }
+      color: { description: "brand colour", required: false, default: "#e23744" }
+      logo_url: { description: "square logo (png/jpg)", required: false, default: "" }
+      store_url: { description: "ordering site the app opens", required: true }
+      version: { description: "version number", required: false, default: "1" }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.event.inputs.subdomain }}-${{ github.event.inputs.platform }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: ${{ github.event.inputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Prepare app
+        working-directory: apps/restaurant-shell
+        env:
+          IN: ${{ toJson(github.event.inputs) }}
+        run: node prepare.mjs
+      - name: Add Android
+        working-directory: apps/restaurant-shell
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx capacitor-assets generate --android || echo "icon generation skipped"
+          npx cap sync android
+          node set-version.mjs android
+      - name: Build
+        working-directory: apps/restaurant-shell/android
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+            ./gradlew bundleRelease -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+              -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
+            mkdir -p ../out && cp app/build/outputs/bundle/release/*.aab ../out/
+          else
+            ./gradlew assembleDebug
+            mkdir -p ../out && cp app/build/outputs/apk/debug/*.apk ../out/
+          fi
+      - id: up
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.inputs.subdomain }}-android-v${{ github.event.inputs.version }}
+          path: apps/restaurant-shell/out/*
+          retention-days: 90
+      - name: Report
+        if: always()
+        env:
+          SECRET: ${{ secrets.FD_BUILD_SECRET }}
+          STATUS: ${{ job.status == 'success' && 'built' || 'failed' }}
+          ART: ${{ steps.up.outputs.artifact-url }}
+        run: |
+          [ -z "$SECRET" ] && exit 0
+          curl -sS -X POST "https://dumninwceiqvevndpupc.supabase.co/functions/v1/fd-app-build" -H "Content-Type: application/json" -H "x-build-secret: $SECRET" \
+            -d "{\"action\":\"done\",\"build_id\":\"${{ github.event.inputs.build_id }}\",\"status\":\"$STATUS\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"artifact_url\":\"$ART\"}"
+
+  ios:
+    if: ${{ github.event.inputs.platform == 'ios' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Prepare app
+        working-directory: apps/restaurant-shell
+        env:
+          IN: ${{ toJson(github.event.inputs) }}
+        run: node prepare.mjs
+      - name: Add iOS
+        working-directory: apps/restaurant-shell
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add ios
+          npx capacitor-assets generate --ios || echo "icon generation skipped"
+          npx cap sync ios
+          node set-version.mjs ios
+      - name: Archive (unsigned)
+        working-directory: apps/restaurant-shell/ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -archivePath "$PWD/../../out/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          cd ../../out && zip -qr "${{ github.event.inputs.subdomain }}-ios.xcarchive.zip" App.xcarchive && rm -rf App.xcarchive
+      - id: up
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.inputs.subdomain }}-ios-v${{ github.event.inputs.version }}
+          path: apps/restaurant-shell/out/*
+          retention-days: 90
+      - name: Report
+        if: always()
+        env:
+          SECRET: ${{ secrets.FD_BUILD_SECRET }}
+          STATUS: ${{ job.status == 'success' && 'built' || 'failed' }}
+          ART: ${{ steps.up.outputs.artifact-url }}
+        run: |
+          [ -z "$SECRET" ] && exit 0
+          curl -sS -X POST "https://dumninwceiqvevndpupc.supabase.co/functions/v1/fd-app-build" -H "Content-Type: application/json" -H "x-build-secret: $SECRET" \
+            -d "{\"action\":\"done\",\"build_id\":\"${{ github.event.inputs.build_id }}\",\"status\":\"$STATUS\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"artifact_url\":\"$ART\",\"note\":\"Unsigned archive: sign and upload with the restaurant's Apple account\"}"

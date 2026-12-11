@@ -6,7 +6,7 @@ import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtDT, ago, daysSince, toast, ope
 let C, D = {};
 const isSuper = () => C.profile.role === "super_admin";
 const ROUTES = () => [
-  { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""]] },
+  { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""], ["food", "Food delivery", "food"]] },
   { label: "Catalogue", items: [["packages", "Packages", "box"], ["promos", "Package discounts", "tag"], ["categories", "Categories", "grid"], ["products", "Category services", "spark"], ["keywords", "Keyword suggestions", "star"], ["whatsapp", "WhatsApp", "wa"]] },
   { label: "Agency", items: [...(isSuper() ? [["agents", "Agents & referrals", "users"], ["team", "Team", "shield"], ["settings", "Settings", "cog"]] : []), ["signout", "Sign out", "out"]] },
 ];
@@ -259,7 +259,8 @@ function pkgForm(p = { active: true, features: [], modules: ["reviews", "custome
       { key: "tagline", label: "Tagline", full: true },
       { key: "monthly_price", label: "Monthly price ₹", type: "number", required: true, min: 0 }, { key: "yearly_price", label: "Yearly price ₹", type: "number", required: true, min: 0 },
       { key: "discount_percent", label: "Discount %", type: "number", min: 0, help: "0 for no sale" }, { key: "discount_label", label: "Discount label", placeholder: "Diwali sale" },
-      { key: "max_locations", label: "Locations included", type: "number", min: 1 }, { key: "sort", label: "Order on page", type: "number" },
+      { key: "max_locations", label: "Locations included", type: "number", min: 1 },
+      { key: "setup_fee", label: "One-time setup ₹ (0 = none)", type: "number", min: 0, help: "Charged once with the first plan payment; upgrading charges only the difference" }, { key: "setup_label", label: "Setup line on the bill", placeholder: "One-time setup: website & app" }, { key: "sort", label: "Order on page", type: "number" },
       { key: "features", label: "Features (one per line)", type: "lines", full: true },
       { key: "modules", label: "Modules switched on for this plan", type: "multiselect", options: (D.mods || []).map((m) => [m.key, m.name + (m.core ? " (core)" : "")]), full: true },
       { key: "categories", label: "Only for these business types (none ticked = every type)", type: "multiselect", options: (D.cats || []).map((c) => [c.slug, c.name]), full: true },
@@ -676,4 +677,45 @@ document.addEventListener("click", async (e) => {
           await q(sb.rpc("set_user_role", { p_email: el.dataset.email, p_role: el.dataset.role })); toast("Role changed"); render(); } break;
     }
   } catch (err) { toast(err.message, "error"); }
+});
+
+/* ---------------- Food delivery division: stores, money owed, app builds ---------------- */
+VIEWS.food = async () => {
+  const d = (D.fd = await q(sb.rpc("fd_admin")));
+  const site = (await q(sb.from("settings").select("value").eq("key", "food").maybeSingle()))?.value || {};
+  const owed = (x) => +x.collected - +x.fees - +x.paid_out;
+  const bstat = { queued: "warn", building: "info", built: "acc", submitted: "info", live: "good", failed: "bad" };
+  return head("Food delivery", "Restaurant ordering sites and apps (fooddeliveryapp.branditudeglobal.com): payouts from our gateway and app builds.", `<a class="btn" href="${esc(site.site_url || "#")}" target="_blank" rel="noopener">Open division site</a>`) + `
+  <div class="grid g4">${kpi("Restaurants", d.stores.length, `${d.stores.filter((x) => x.live).length} live`)}${kpi("Orders · 30 days", nfmt(d.stores.reduce((t, x) => t + +x.orders_30d, 0)), "")}
+    ${kpi("Gateway fees earned", inr(d.stores.reduce((t, x) => t + +x.fees, 0)), `${site.fee_pct ?? 4}% of online orders, all time`)}${kpi("To pay restaurants", inr(d.stores.reduce((t, x) => t + Math.max(0, owed(x)), 0)), "collected − fees − paid")}</div>
+  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Restaurants</h2>${isSuper() ? `<button class="btn sm" data-fda="site">Division settings</button>` : ""}</div>
+    ${d.stores.length ? `<div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Plan</th><th>Gateway</th><th class="num">Collected</th><th class="num">Fees</th><th class="num">Paid out</th><th class="num">To pay</th><th></th></tr></thead><tbody>
+    ${d.stores.map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.subdomain)} · ${x.live ? "live" : "not live"} · ${esc(x.status)}</span>${+x.refund_due ? `<br><span class="pill bad">Refund due ${inr(x.refund_due)}</span>` : ""}</td><td>${esc(x.package || "")}<br><span class="muted small">setup paid ${inr(x.setup_paid)}</span></td>
+      <td>${esc(x.gateway.replace("_", " "))}</td><td class="num">${inr(x.collected)}</td><td class="num">${inr(x.fees)}</td><td class="num">${inr(x.paid_out)}</td><td class="num"><b>${inr(owed(x))}</b></td>
+      <td>${isSuper() && owed(x) > 0 ? `<button class="btn sm primary" data-fda="pay" data-id="${x.business_id}">Record payout</button>` : ""}<br><span class="muted small">${esc(x.payout_upi || x.payout_bank || "no payout details yet")}</span></td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">No restaurants yet.</div>'}</div>
+  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Android &amp; iOS apps</h2></div>
+    <p class="small muted" style="margin-top:0">Paying the "Online Ordering + Apps" setup queues both apps. Builds start automatically every 5 minutes (needs GH_DISPATCH_TOKEN); the Android file is ready for Google Play, the iOS archive is signed and uploaded with the restaurant's Apple account.</p>
+    ${d.builds.length ? `<div class="list">${d.builds.map((b) => `<div class="item"><div class="grow"><b>${esc(b.name)} · ${b.platform === "android" ? "Android" : "iOS"} v${b.version}</b><span class="muted small">${esc(b.app_name || "")} · ${esc(b.subdomain || "")}${b.note ? " · " + esc(b.note) : ""}${b.run_url ? ` · <a href="${esc(b.run_url)}" target="_blank" rel="noopener">build log</a>` : ""}${b.artifact_url ? ` · <a href="${esc(b.artifact_url)}" target="_blank" rel="noopener">download</a>` : ""}${b.store_url ? ` · <a href="${esc(b.store_url)}" target="_blank" rel="noopener">store</a>` : ""}</span></div>
+      <span class="pill ${bstat[b.status] || ""}">${b.status}</span><button class="btn sm" data-fda="build" data-id="${b.id}">${b.status === "queued" || b.status === "failed" ? "Build now" : "Rebuild"}</button><button class="btn sm" data-fda="bset" data-id="${b.id}">Update</button></div>`).join("")}</div>` : '<div class="empty">No app builds yet.</div>'}</div>`;
+};
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-fda]"); if (!el) return; const a = el.dataset.fda, id = el.dataset.id;
+  const fn = async (body) => { const { data, error } = await sb.functions.invoke("fd-app-build", { body }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } if (data?.error) throw new Error(data.error); return data; };
+  try {
+    if (a === "pay") { const x = D.fd.stores.find((s) => s.business_id === id);
+      formModal({ title: `Payout to ${x.name}`, values: { amount: Math.max(0, +x.collected - +x.fees - +x.paid_out).toFixed(2), paid_on: new Date().toISOString().slice(0, 10) },
+        fields: [{ key: "amount", label: "Amount ₹", type: "number", required: true, min: 1, step: "0.01" }, { key: "paid_on", label: "Paid on", type: "date" }, { key: "utr", label: "UTR / reference", required: true }, { key: "note", label: "Note", placeholder: "Week of 8–14 Dec" }],
+        onSave: async (v) => { await q(sb.from("fd_payouts").insert({ business_id: id, amount: v.amount, paid_on: v.paid_on || null, utr: v.utr, note: v.note || "", created_by: C.user?.id })); toast("Payout recorded"); render(); } }); }
+    if (a === "site") { const cur = (await q(sb.from("settings").select("value").eq("key", "food").maybeSingle()))?.value || {};
+      formModal({ title: "Food delivery division", values: cur,
+        fields: [{ key: "site_url", label: "Site address", full: true }, { key: "fee_pct", label: "Our gateway fee %", type: "number", min: 0, step: "0.1" },
+          { key: "platform_gateway", label: "Our gateway", type: "select", options: [["razorpay", "Razorpay"], ["cashfree", "Cashfree"]] }, { key: "headline", label: "Headline on the division page", full: true },
+          { key: "wildcard", label: "Each restaurant gets its own subdomain (name.fooddeliveryapp…) — tick only after wildcard DNS + hosting are set up", type: "checkbox", full: true }],
+        onSave: async (v) => { await q(sb.from("settings").upsert({ key: "food", value: { ...cur, ...v, fee_pct: +v.fee_pct }, public: true })); toast("Saved"); render(); } }); }
+    if (a === "build") { el.disabled = true; const b = D.fd.builds.find((x) => x.id === id);
+      await fn(b.status === "queued" || b.status === "failed" ? { action: "dispatch", build_id: id } : { action: "rebuild", build_id: id }); toast("Build started on GitHub"); render(); }
+    if (a === "bset") { const b = D.fd.builds.find((x) => x.id === id);
+      formModal({ title: `${b.name} · ${b.platform}`, values: b, fields: [{ key: "status", label: "Status", type: "select", options: ["queued", "building", "built", "submitted", "live", "failed"] }, { key: "store_url", label: "Store link (Play / App Store)", full: true }, { key: "note", label: "Note", full: true }],
+        onSave: async (v) => { await fn({ action: "update", build_id: id, ...v }); toast("Updated"); render(); } }); }
+  } catch (err) { el.disabled = false; toast(err.message, "error"); }
 });

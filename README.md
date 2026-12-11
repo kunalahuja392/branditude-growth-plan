@@ -53,6 +53,19 @@ tests/
 - Database time zone is Asia/Kolkata, so "today", trial ends and renewals follow Indian dates.
 - **Customers** only ever see rows that match their own verified phone number.
 
+## Food delivery division (fooddeliveryapp.branditudeglobal.com)
+
+Each restaurant gets its own Zomato-style ordering site + web app (and, on the bigger plan, its own Android & iOS app) on the **same backend** as the Growth Plan. Migration `…064_food_delivery.sql`, test `tests/test_food.sql` ("FOOD TESTS PASSED").
+
+- **Plans** (`packages.setup_fee`): *Online Ordering* ₹6,999 one-time setup + ₹2,999/month; *Online Ordering + Apps* ₹29,999 setup + ₹2,999/month. `quote()` shows the setup line; later plan payments add only the setup still owed (upgrade web → apps = ₹23,000). Paying the setup sets `fd_settings.live` (store opens) and queues the app builds.
+- **Customer app** `o.html` (also served as `404.html`, so `/r/<name>` works on GitHub Pages; `<name>.fooddeliveryapp…` works once wildcard DNS + hosting exist and Admin → Food delivery → "subdomain" is ticked): menu with veg filter, bestsellers, offers, cart, delivery/pickup, saved addresses with GPS pin, coupons, online or cash, live tracking, my orders, reorder, rating (1–3★ also go to the feedback inbox). Customers sign in with their mobile (WhatsApp code). Prices, distance, fees and coupons are always worked out on the server (`fd_quote`, `fd_place_order`).
+- **Restaurant side, same app**: owners/staff signed in see a "Restaurant" tab with the live board (`fd-board.js`): accept with prep time, reject, ready, Book Porter / own rider, delivered, refund. The portal has the same board plus *Online store*, *Coupons & banners* and *Online sales & payouts* (`food.js`).
+- **Same backend**: online orders are `orders` rows (`source 'online'`) with a POS bill (`pos_bills`, "Online #n") so they show on the kitchen board, POS bills, sales, Accounts & GST, and the customer list (tag `online`). Cash on delivery marks the bill paid on delivery; rejected/cancelled orders void the bill.
+- **Payments** (`fd-pay`): Branditude's gateway (Razorpay, or Cashfree via Admin setting) at 4% (`orders.platform_fee`, optional "convenience fee" to the customer; payouts recorded in Admin → Food delivery), or the restaurant's own Razorpay/Cashfree keys (`fd_keys`, service-role only) at actual charges. Unpaid online orders expire after 30 min.
+- **Delivery** (`fd-porter`): Porter API (2-wheeler, prepaid only, so COD only with own riders/pickup), restaurant's own Porter key or `PORTER_API_KEY`; status via webhook `?k=<internal_secrets.porter_webhook>` and a 5-minute refresh. Own riders: name/phone on the order.
+- **Apps** (`fd-app-build` + `.github/workflows/restaurant-app.yml` + `apps/restaurant-shell`): Capacitor shell that opens the restaurant's store. Android: signed `.aab` with `ANDROID_KEYSTORE_*` secrets (else debug `.apk`). iOS: unsigned archive; Apple rule 4.2.6 means publishing under the restaurant's own Apple developer account.
+- **Secrets to add**: Supabase `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_ENV` (optional), `PORTER_API_KEY`, `PORTER_ENV` (`uat` for testing), `GH_DISPATCH_TOKEN`, `FD_BUILD_SECRET`; GitHub `FD_BUILD_SECRET`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Razorpay webhook (existing) also needs to point at `…/functions/v1/fd-pay` for food orders. Deploy `fd-pay`, `fd-porter`, `fd-app-build` with verify_jwt **off**.
+
 ## Gaming clubs (gamingclubs.branditudeglobal.com)
 
 Same database, logins, superadmin, payments and WhatsApp wallet as the Growth Plan. Migration `…029_gaming_clubs.sql`.

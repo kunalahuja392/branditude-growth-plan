@@ -34,6 +34,8 @@
 </div>
 <script type="module">
 import { sb, configured, friendly } from "./assets/js/sb.js";
+// ?next=/r/<restaurant>#restaurant sends restaurant staff back to their ordering app after signing in (same site only)
+const NEXT = (() => { const n = new URLSearchParams(location.search).get("next") || ""; return /^\/(?!\/)[\w\-./?=&#%]*$/.test(n) ? n : "app.html"; })();
 import { $, $$, esc, phoneInput, readPhone, phoneOk, phoneHint } from "./assets/js/ui.js";
 
 const err = (m) => { $("#err").textContent = m || ""; $("#ok").textContent = ""; };
@@ -87,7 +89,7 @@ function bindEmail() {
     try { sessionStorage.setItem("bgp_login_as", tab); } catch {}
     const { error } = await sb.auth.signInWithPassword({ email: $("#email").value.trim(), password: $("#password").value });
     if (error) { err(/Invalid login/i.test(error.message) ? "Wrong email or password." : friendly(error)); btn.disabled = false; return; }
-    location.href = "app.html";
+    location.href = NEXT;
   };
   $("#to-join")?.addEventListener("click", () => { joining = true; draw(); });
   $("#to-otp").onclick = () => { otpMode = true; draw(); };
@@ -105,7 +107,7 @@ function bindJoin() {
     const { data, error } = await sb.auth.signUp({ email, password: $("#j-pw").value, options: { data: { signup_as: "team" }, emailRedirectTo: new URL("app.html", location.href).href } });
     btn.disabled = false;
     if (error) { err(/already/i.test(error.message) ? "This email already has a login. Sign in instead, or use Forgot password." : friendly(error)); return; }
-    if (data?.session) { location.href = "app.html"; return; }
+    if (data?.session) { location.href = NEXT; return; }
     ok("Almost done: open the email we just sent to " + email + " and tap the link. Then sign in here.");
   };
 }
@@ -126,11 +128,11 @@ function bindPhone() {
       try { sessionStorage.setItem("bgp_login_as", tab); } catch {}
       const { error } = await sb.auth.verifyOtp({ phone, token: $("#otp").value.trim(), type: "sms" });
       if (error) { err("That code didn't work. Check it and try again."); btn.disabled = false; return; }
-      location.href = "app.html";
+      location.href = NEXT;
     }
   };
 }
-(async () => { const { data } = await sb.auth.getSession(); if (data?.session) location.href = "app.html"; })();
+(async () => { const { data } = await sb.auth.getSession(); if (data?.session) location.href = NEXT; })();
 draw();
 </script>
 </body>

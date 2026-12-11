@@ -11,6 +11,9 @@ const inr2 = (n) => "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigi
 const PAGE = document.body.dataset.page || "home";
 const GAMING_HOST = /^gamingclubs\./.test(location.hostname) || new URLSearchParams(location.search).get("for") === "gaming-club";
 if (GAMING_HOST && PAGE === "home") location.replace("/gaming" + location.search.replace(/([?&])for=gaming-club&?/, "$1").replace(/\?$/, ""));
+// Food delivery division: fooddeliveryapp.branditudeglobal.com opens the restaurant ordering page
+const FOOD_HOST = /^fooddeliveryapp\./.test(location.hostname) || new URLSearchParams(location.search).get("for") === "food-delivery";
+if (FOOD_HOST && PAGE === "home") location.replace("/restaurant-app" + location.search.replace(/([?&])for=food-delivery&?/, "$1").replace(/\?$/, ""));
 
 // Product colour + name for each module (keeps the site and the plan chips in one language)
 const PROD = { reviews: ["p-rev", "Review & Feedback"], loyalty: ["p-loy", "Loyalty Card"], attendance: ["p-stf", "Staff Attendance"], menu: ["p-qr", "QR Menu"] };
@@ -19,6 +22,7 @@ const per = () => (billing === "yearly" ? "/year" : "/month");
 const price = (p, b = billing) => (b === "yearly" ? +p.yearly_price : +p.monthly_price) * (1 - (+p.discount_percent || 0) / 100);
 const plans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && !p.categories);
 const gamingPlans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && (p.categories || []).includes("gaming-club"));
+const foodPlans = () => PKGS.filter((p) => /^food-/.test(p.slug));
 const bySlug = (s) => PKGS.find((p) => p.slug === s);
 const mod = (k) => MODS.find((m) => m.key === k);
 const worth = (p) => (p.modules || []).reduce((t, k) => t + (mod(k) && !mod(k).core ? +mod(k).addon_price || 0 : 0), 0) * (billing === "yearly" ? 10 : 1);
@@ -48,19 +52,20 @@ function drawAll() {
   $$("[data-gst]").forEach((el) => (el.textContent = gr > 0 ? `Prices exclude ${Math.round(gr * 100)}% GST, added at checkout.` : "Prices are in Indian rupees. No GST is charged."));
   if (TRIAL) $$("[data-trial]").forEach((el) => { el.hidden = false; el.textContent = `${TRIAL}-day free trial`; });
   if (TRIAL) $$("[data-trialnote]").forEach((el) => { el.hidden = false; el.innerHTML = `<b>Try it free for ${TRIAL} days.</b> Sign up and use everything now, no payment needed to start.`; });
-  drawPlans(); drawGaming(); drawAddons(); drawTables();
+  drawPlans(); drawGaming(); drawFood(); drawAddons(); drawTables();
 }
 function planCard(p, dark) {
   const w = worth(p), pr = price(p), chips = (p.modules || []).filter((k) => PROD[k]).map((k) => `<span class="${PROD[k][0]}">${PROD[k][1]}</span>`).join("");
   return `<article class="plan${p.is_popular ? " pop" : ""}">${p.is_popular ? `<span class="badge">${dark ? "Best value" : "Most popular"}</span>` : ""}
     <div><h3>${esc(p.name)}</h3><p class="for">${esc(p.tagline || "")}</p></div>
-    <div class="amt"><b class="num">${inr(pr)}</b><span>${per()}</span></div>
+    ${+p.setup_fee ? `<div class="amt"><b class="num">${inr(p.setup_fee)}</b><span>one-time setup</span></div><p class="worth" style="margin-top:-4px">then <b class="num">${inr(pr)}</b>${per()}</p>` : `<div class="amt"><b class="num">${inr(pr)}</b><span>${per()}</span></div>`}
     ${!dark && w > pr ? `<p class="worth">Bought separately <s class="num">${inr(w)}</s>. You save <b class="num">${inr(w - pr)}</b>${per()}.</p>` : ""}
     ${chips ? `<div class="incl">${chips}</div>` : ""}
     <ul>${(p.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
     <button class="btn ${p.is_popular ? "primary" : dark ? "line" : "dark"} block" data-buy="${p.slug}">Get ${esc(p.name)}</button></article>`;
 }
 function drawPlans() { const el = $("[data-plans=main]"); if (el) el.innerHTML = plans().map((p) => planCard(p)).join(""); }
+function drawFood() { const el = $("[data-plans=food]"); if (el) el.innerHTML = foodPlans().map((p) => planCard(p)).join(""); }
 function drawGaming() { const el = $("[data-plans=gaming]"); if (el) el.innerHTML = gamingPlans().map((p) => planCard(p, true)).join(""); }
 function drawAddons() {
   const el = $("[data-addons]"); if (!el) return;

@@ -243,7 +243,7 @@ def home():
   <div><span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>For restaurants <span class="new-tag">New</span></span>
   <h2>Your own food ordering app. Porter delivers.</h2><p class="lede" style="margin-top:14px">Take delivery orders on your own app with 0% commission. Orders come to you, and a Porter rider is booked automatically.</p>
   <div class="row-cta"><a class="btn primary" href="/restaurant-app">See how it works</a><a class="btn line" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with Porter delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">Book a free demo</a></div></div>
-  <div><span style="font-weight:700;color:var(--ink-3)">Starting</span><div class="big">₹1,499<span style="font-size:20px;color:var(--ink-3)">/month</span></div><p class="muted" style="font-size:14px">Delivery and payment charges as actual.</p></div>
+  <div><span style="font-weight:700;color:var(--ink-3)">₹6,999 setup, then</span><div class="big">₹2,999<span style="font-size:20px;color:var(--ink-3)">/month</span></div><p class="muted" style="font-size:14px">0% commission. Own Android &amp; iOS apps: ₹29,999 setup.</p></div>
 </div></div></section>
 
 <section class="plans-sec" id="plans"><div class="wrap">
@@ -397,12 +397,13 @@ def restaurant():
     ph = f'<div class="phone" aria-hidden="true"><div class="screen"><div class="sbar"><span>9:41</span><span>●●● 5G</span></div><div class="sc">{scr}</div></div></div>'
     feats = [("Your own ordering app","Your name, logo, menu and photos. Customers order from a link or QR, and can add it to their home screen like an app."),
              ("Orders straight to you","New orders ring on your phone or counter tablet. Accept, set the cooking time, and mark it ready."),
-             ("Porter delivery, booked for you","When the food is ready, a Porter rider is booked automatically. No riders of your own needed."),
-             ("Live tracking on WhatsApp","Your customer gets the order status and the rider's live tracking link on WhatsApp."),
-             ("Online payment or cash","Customers pay by UPI or card when they order, or cash on delivery if you allow it."),
-             ("Your customers stay yours","Every order builds your own customer list for repeat offers, birthday coupons and loyalty stamps.")]
+             ("Porter delivery or your own riders","Book a Porter rider in one tap when the food is ready, or send it with your own delivery boy. Pickup works too."),
+             ("Orders go into your POS and accounts","Every online order lands on your kitchen board and POS, with its bill in your sales and GST accounts. No double entry."),
+             ("Online payment or cash","UPI, cards and netbanking through our gateway (4%, nothing to set up) or your own Razorpay / Cashfree account at its actual charges. Cash for pickup and own riders."),
+             ("Coupons, banners and your customers","Run coupons and offer banners like Zomato, and every order builds your own customer list for WhatsApp offers and loyalty stamps."),
+             ("Your own Android & iOS app","On the bigger plan your restaurant gets its own app on Google Play and the App Store. Your team takes orders in the same app.")]
     fg = "".join(f'<div class="feat"><span class="dot" style="background:#fff1e8;color:#c2510f">{ICON["bike" if "Porter" in t or "tracking" in t else "rest"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
-    steps = [("Customer orders from your app","They open your link or scan your QR, pick dishes and pay."),("You accept the order","It rings on your phone or tablet. Tap accept and start cooking."),("Porter delivers automatically","A rider is booked when the food is ready, and the customer can track it live.")]
+    steps = [("Pay once, your store goes live","Your ordering site opens on your own link the moment the setup is paid. Add your menu and photos, or we load it for you."),("Customers order and pay","From your link, QR, Instagram or Google profile. They pay online or cash and track the order live."),("You accept, cook and send","It rings on your phone or tablet. Accept, mark ready, then book Porter or send your own rider.")]
     st = "".join(f'<div class="step"><h3>{t}</h3><p>{d}</p></div>' for t, d in steps)
     body = f'''<body data-page="restaurant" class="p-rest">
 {header("rest")}
@@ -412,9 +413,9 @@ def restaurant():
   <span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>Restaurant app + Porter delivery <span class="new-tag">New</span></span>
   <h1 style="font-size:clamp(38px,5.4vw,64px)">Your own food ordering app. Porter delivers.</h1>
   <p class="lede" style="margin-top:18px">Take delivery orders on your own app instead of paying 20–30% commission to food apps. Customers order and pay, you cook, and a Porter rider is booked automatically.</p>
-  <div class="buybox"><div class="row"><div class="amt"><span style="display:block;font-size:14px;color:var(--ink-3);font-weight:700">Starting</span><b class="num">₹1,499</b> <span>/month</span></div>
-  <a class="btn primary" href="/demo?for=restaurant">Book a free demo</a></div>
-  <p class="note"><b>0% commission</b> on your orders. Porter delivery and online payment charges are paid as actual. We're setting up restaurants now: book a demo and we'll give you your start date.</p></div></div>
+  <div class="buybox"><div class="row"><div class="amt"><span style="display:block;font-size:14px;color:var(--ink-3);font-weight:700">Website &amp; web app</span><b class="num">₹6,999</b> <span>setup + <span data-price="food-web">₹2,999</span>/month</span></div>
+  <a class="btn primary" href="#fplans">See the 2 plans</a></div>
+  <p class="note"><b>0% commission</b> on your orders. With your own Android &amp; iOS apps: ₹29,999 setup + ₹2,999/month. Porter trips are billed to you as actual.</p></div></div>
   {ph}
 </div></section>
 
@@ -427,9 +428,13 @@ def restaurant():
   <div class="sec-head"><h2>Keep the commission. Keep your customers.</h2><p class="lede" style="margin-top:14px">An example for a restaurant doing ₹1,00,000 of delivery orders a month.</p></div>
   <div class="compare">
     <div class="cbox bad"><span>Food delivery app</span><b>₹20,000–30,000</b><p>20–30% commission every month, and the customer's details stay with the app.</p></div>
-    <div class="cbox good"><span>Your own app with Branditude</span><b>₹1,499</b><p>Plus Porter delivery and payment charges as actual. You can add a delivery fee to the bill, and every customer is yours.</p></div>
+    <div class="cbox good"><span>Your own app with Branditude</span><b>₹2,999</b><p>A month, after a one-time setup. Plus Porter trips and payment charges. You can add a delivery fee to the bill, and every customer is yours.</p></div>
   </div>
   <p class="muted" style="font-size:14px;margin-top:10px">Commission rates vary by app and city. This is an example, not a quote.</p>
+</div></section>
+
+<section id="fplans" style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Two plans. Pay the setup once, then monthly.</h2><p class="lede" style="margin-top:14px">Your store goes live on your own link as soon as the setup is paid. Moving up to the apps later costs only the difference.</p></div>
+  <div class="plans" data-plans="food"><p class="muted">Loading prices…</p></div><p class="muted" data-gst style="font-size:14px;margin-top:10px"></p>
 </div></section>
 
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>What you get</h2></div><div class="feat-grid">{fg}</div>
@@ -451,18 +456,19 @@ def restaurant():
 
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Questions from restaurant owners</h2></div><div class="faq">{faq([
   ("Is this like Swiggy or Zomato?","It's your own ordering app, not a marketplace. Customers come to it from your link, QR codes, Instagram, Google profile and WhatsApp. You don't pay commission on the orders."),
-  ("Who delivers the food?","Porter. When an order is ready, a rider is booked automatically and the customer gets a live tracking link. You don't need your own delivery staff."),
+  ("Who delivers the food?","Your choice: book a Porter 2-wheeler from the order screen in one tap (the customer gets live tracking), send it with your own rider, or let customers pick up. Porter takes prepaid orders only, so cash on delivery works with your own riders."),
   ("What does delivery cost?","Porter's charge for each trip, as actual, depending on distance. You can add a delivery fee to the customer's bill to cover it."),
-  ("How do customers pay?","UPI, cards or netbanking at checkout through Razorpay, or cash on delivery if you switch it on. Payment gateway charges are as actual."),
-  ("What does ₹1,499 a month include?","Your ordering app with your menu and branding, the order screen for your phone or tablet, automatic Porter booking, WhatsApp order updates and your customer list. Bigger setups may cost more; we'll confirm on the demo."),
-  ("When can I start?","We're setting up restaurants one by one. Book a demo and we'll give you your start date and help you load your menu.")])}</div></div></section>
+  ("How do customers pay?","UPI, cards or netbanking. Use our gateway with nothing to set up: 4% per online order, and we send the rest to your bank every week. Or connect your own Razorpay or Cashfree account and pay only their actual charges. Cash at the counter or on delivery with your own riders."),
+  ("What does it cost?","Website & web app: ₹6,999 one-time setup + ₹2,999 a month. With your own Android & iOS apps: ₹29,999 one-time setup + ₹2,999 a month. GST extra if applicable. Apple and Google charge their own developer fees for publishing apps (Google ₹2,100 once, Apple $99 a year)."),
+  ("Do online orders show in my POS and accounts?","Yes. It's the same system as your POS, QR menu and kitchen board: every online order gets a bill, counts in today's sales and goes into your GST accounts and customer list automatically."),
+  ("When can I start?","Today. Pay the setup and your store is live on your own link at once. Add your menu or send us your menu card and we load it for you.")])}</div></div></section>
 
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Also for restaurants</h2></div><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">{"".join(f'<a class="pick {P[o]["cls"]}" href="/{P[o]["file"][:-5]}"><span class="dot">{ICON[o]}</span><b>{P[o]["name"]}</b><span>{P[o]["tile"]}</span><i>From <span data-price="{P[o]["slug"]}">{PRICE[P[o]["slug"]]}</span>/month</i></a>' for o in ["qr","loy","rev"])}</div></div></section>
 {CONTACT}
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#callback">Call me back</a><a class="btn wa" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with Porter delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    return head("Restaurant Ordering App, 0% Commission | Branditude", "Take delivery orders on your own app with 0% commission. Orders come to you, Porter delivers automatically. Starting ₹1,499/month.", "#ffffff", path="/restaurant-app", crumbs=[("Restaurant app","/restaurant-app")], extra=[offer("Restaurant ordering app with Porter delivery","Your own 0% commission food ordering app with automatic Porter delivery.","/restaurant-app",1499)]) + "\n" + body
+    return head("Restaurant Ordering App, 0% Commission | Branditude", "Your own Zomato-style ordering website and app with 0% commission. Porter or own delivery, online payment, coupons, POS and GST accounts. ₹6,999 setup + ₹2,999/month.", "#ffffff", path="/restaurant-app", crumbs=[("Restaurant app","/restaurant-app")], extra=[offer("Restaurant ordering website & app","Your own 0% commission food ordering website and app with Porter or own delivery, online payment, coupons, POS and GST accounts.","/restaurant-app",2999)]) + "\n" + body
 
 def demo():
     prods = [("Review & Feedback","rev"),("Loyalty Card","loy"),("Staff Attendance & Salary","stf"),("QR Menu","qr"),("Restaurant app + Porter delivery","rest"),("Gaming Club software","game"),("Not sure yet","")]

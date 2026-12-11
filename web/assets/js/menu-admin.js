@@ -358,7 +358,10 @@ async function onOrder(el) {
   const o = O.list.find((x) => x.id === el.dataset.id); if (!o) return; const st = el.dataset.or;
   if (st === "kot") return kot(o);
   if (st === "cancelled" && !(await confirmBox(`Cancel order #${o.order_no}?`, "", "Cancel order", { danger: true }))) return;
-  try { el.disabled = true; await q(sb.from("orders").update({ status: st, updated_at: new Date().toISOString() }).eq("id", o.id)); o.status = st; drawOrders(); A.setOrderBadge?.(O.list.filter((x) => x.status === "new").length); }
+  try { el.disabled = true;
+    // online (website / app) orders move through fd_set_status so bills, cash and refunds stay right; "served" = delivered / picked up
+    if (o.source === "online") { const to = st === "served" ? "delivered" : st; await q(sb.rpc("fd_set_status", { p_order: o.id, p_status: to, p_prep: null, p_reason: st === "cancelled" ? "Cancelled by the restaurant" : "", p_rider: null })); o.status = to === "delivered" ? "served" : to; }
+    else await q(sb.from("orders").update({ status: st, updated_at: new Date().toISOString() }).eq("id", o.id)); o.status = o.status === st || o.source !== "online" ? st : o.status; drawOrders(); A.setOrderBadge?.(O.list.filter((x) => x.status === "new").length); }
   catch (err) { el.disabled = false; toast(err.message, "error"); }
 }
 
