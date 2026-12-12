@@ -30,7 +30,7 @@ do $$ declare b uuid := current_setting('t.biz')::uuid; j jsonb; k2 jsonb; bill 
   assert (j->>'total')::numeric = 498 and j->>'label' = 'T1', j::text;
   assert (select status from orders where id = (j->>'order_id')::uuid) = 'preparing', 'KOT should show on kitchen board as preparing';
   k2 := pos_kot(b, jsonb_build_object('table_id', current_setting('t.t1'), 'items', jsonb_build_array(jsonb_build_object('item_id', current_setting('t.fr')))));
-  perform pos_remove_item((select id from order_items where order_id = (k2->>'order_id')::uuid));
+  perform pos_remove_item((select id from order_items where order_id = (k2->>'order_id')::uuid), null, 'Customer changed mind');
   assert (select status from orders where id = (k2->>'order_id')::uuid) = 'cancelled', 'empty KOT should be cancelled';
 end $$;
 reset role;
