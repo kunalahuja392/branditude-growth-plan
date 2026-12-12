@@ -18,11 +18,15 @@ export const bleConnected = () => !!(ch && dev?.gatt?.connected);
 const ESC = 0x1b, GS = 0x1d;
 const plain = (s) => String(s ?? "").replace(/₹/g, "Rs.").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/×/g, "x").replace(/→/g, "->").normalize("NFKD").replace(/[^\x0a\x20-\x7e]/g, "");
 const wrap = (s, w) => { const out = []; let line = ""; for (const word of plain(s).split(" ")) { if ((line + " " + word).trim().length > w) { if (line) out.push(line); line = word.slice(0, w); } else line = (line + " " + word).trim(); } if (line) out.push(line); return out.length ? out : [""]; };
-// lines: [{text, bold?, big?, center?} | {left, right, bold?} | {rule:true}]
+// lines: [{text, bold?, big?, center?} | {left, right, bold?} | {rule:true} | {qr: text, size?}]
 export function escpos(lines, width = 32) {
   const bytes = [ESC, 0x40]; const push = (s) => { for (const c of plain(s)) bytes.push(c.charCodeAt(0)); };
   for (const l of lines) {
     if (l.rule) { push("-".repeat(width)); bytes.push(0x0a); continue; }
+    if (l.qr) { // native ESC/POS QR (model 2, size 6, error level M), centred
+      const d = [...new TextEncoder().encode(String(l.qr))].slice(0, 700), n = d.length + 3;
+      bytes.push(ESC, 0x61, 1, GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0x00, GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, l.size || 6, GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31,
+        GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...d, GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30, 0x0a, ESC, 0x61, 0); continue; }
     bytes.push(ESC, 0x61, l.center ? 1 : 0, ESC, 0x45, l.bold ? 1 : 0, GS, 0x21, l.big ? 0x11 : 0x00);
     const w = l.big ? Math.floor(width / 2) : width;
     if (l.left != null) { const r = plain(l.right ?? ""), left = wrap(l.left, w - r.length - 1); left.forEach((t, i) => { push(i === left.length - 1 ? t.padEnd(w - r.length) + r : t); bytes.push(0x0a); }); }

@@ -466,3 +466,7 @@ body.pos-mode #pos-view{display:flex;flex-direction:column;height:100%;min-heigh
 .pos-app{display:inline-block;font-style:normal;font-size:11px;font-weight:800;padding:2px 7px;border-radius:5px;color:#fff;vertical-align:middle}
 .pos-app.app-zomato{background:#e23744}.pos-app.app-swiggy{background:#fc8019}
 .pos-tab[data-kind="zomato"][aria-pressed="false"]{border-color:#e23744}.pos-tab[data-kind="swiggy"][aria-pressed="false"]{border-color:#fc8019}
+.pos-qr{display:flex;align-items:center;gap:12px;padding:10px;margin:6px 0;border:1.5px dashed var(--line);border-radius:10px;background:#fff;color:#111}
+.pos-qr img{flex:none;border-radius:4px}.pos-qr div{display:flex;flex-direction:column;gap:2px}.pos-qr b{font-size:16px}
+.pq-n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--line);font-weight:700;font-size:13px}
+.pq-row .grow>span{display:block}

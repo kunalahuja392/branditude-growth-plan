@@ -5,6 +5,7 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 // Note: modals don't stack here, so confirmations inside the order screen are "tap again" buttons.
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
+import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
 import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected } from "./btprint.js";
 
 let A;
@@ -49,7 +50,7 @@ function topBar() {
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
     <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
-    <button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
+    <button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
 function draw() {
   const el = $("#pos-view"); if (!el || !P.d) return;
@@ -154,6 +155,15 @@ async function sendKot() {
   const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, channel: x.ref ? null : x.channel || null, channel_ref: x.ref ? null : x.channel_ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) } }));
   printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = []; await refreshOpen(); toast(`KOT ${r.order_no} sent`);
 }
+// QR on screen for the customer to scan: exact amount, QR picked by the rules
+async function showQr(box, S, amount, note) {
+  amount = Math.round(+amount * 100) / 100;
+  if (S.qrAmt !== amount) { S.qrAmt = amount; S.qr = undefined; box.innerHTML = '<p class="small muted">Finding the right QR…</p>'; S.qr = await pickQr(BID(), amount); if (S.qrAmt !== amount || !box.isConnected) return; }
+  if (S.qr === undefined) return;
+  if (!S.qr) { box.innerHTML = `<p class="small">No payment QR for ${inr(amount)}. <button type="button" class="btn sm ghost" data-p="qrs">Set up QR codes</button></p>`; return; }
+  const img = qrDataUrl(upiFor(S.qr, amount, note), 220);
+  box.innerHTML = `${img ? `<img src="${img}" width="168" height="168" alt="UPI QR for ${inr(amount)}">` : ""}<div><b>Scan to pay ${inr(amount)}</b><span class="small">${esc(S.qr.label)}</span><span class="small muted">${esc(S.qr.vpa)}</span></div>`;
+}
 function drawAppSettle(el) {
   const S = P.settle, x = P.x, rate = +(P.d.settings.channels?.[x.channel]?.commission || 0), c = calc(sentLines(x), S.disc), comm = Math.round(c.total * rate * 1.18) / 100;
   el.innerHTML = `<div class="pos-ch"><b>Close · ${esc(x.label)}</b><button class="btn sm ghost" data-set="back">← Order</button></div>
@@ -186,6 +196,7 @@ function drawSettle(el) {
       <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
     <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"], ["nc", "NC"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}" ${k === "nc" ? 'title="Complimentary (no charge)"' : ""}>${l}</button>`).join("")}</div>
     ${S.mode === "split" ? `<div class="pos-split">${MODES.map(([k, l]) => `<label>${l}<input data-sp="${k}" type="number" min="0" step="1" value="${S.split[k] || ""}" placeholder="0"></label>`).join("")}<p class="small">${paidSplit === c.total ? `<span style="color:var(--good)">✓ Adds up</span>` : paidSplit < c.total ? `${inr(c.total - paidSplit)} left (stays due)` : `<span style="color:var(--bad)">${inr(paidSplit - c.total)} too much</span>`}</p></div>` : ""}
+    ${S.mode === "upi" || (S.mode === "split" && S.split.upi > 0) ? `<div id="ps-qr" class="pos-qr"></div>` : ""}
     <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${nc ? "Save complimentary & print" : S.mode === "unpaid" ? "Save unpaid & print" : S.mode === "split" ? "Settle & print" : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)} · print`}</button></div>`;
   const re = () => { const pos = document.activeElement?.id; drawCart(); if (pos) { const f = $("#" + pos); if (f) { f.focus(); const v = f.value; if (f.setSelectionRange && f.type !== "number") f.setSelectionRange(v.length, v.length); } } };
   const d = $("#ps-d", el); if (d) d.oninput = (e) => { S.disc = +e.target.value || 0; S.pts = Math.min(S.pts, maxPts(S, calc(sentLines(P.x), S.disc, S.pct))); re(); };
@@ -200,6 +211,7 @@ function drawSettle(el) {
   el.oninput = (e) => { if (e.target.dataset.sp) { S.split[e.target.dataset.sp] = +e.target.value || 0; re(); } };
   $("#ps-go", el).onclick = (e) => guardBtn(e.currentTarget, () => { S.phone = readPhone("ps-p", el) || ""; return settle(S); });
   if (S.phone && !S.cust) findCustomer(S).then(() => { if (S.cust && P.settle === S) re(); });
+  const qb = $("#ps-qr", el); if (qb) showQr(qb, S, S.mode === "split" ? S.split.upi : c.total, "Bill " + P.x.label);
 }
 const newSettle = () => { const o = (P.x?.orders || []).find((y) => y.customer_phone); return { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: o?.customer_name || "", phone: o?.customer_phone || "", pts: 0, cust: null, ncWhy: "" }; };
 // look up the customer as soon as a full mobile number is typed: name, visits, points
@@ -221,6 +233,9 @@ async function settle(S) {
   else if (S.mode === "split") b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, payments: Object.entries(S.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })) } }));
   else { b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, unpaid: true } }));
     if (S.mode !== "unpaid" && +b.due > 0) { const pe = b.points_earned; b = { ...(await q(sb.rpc("pos_bill_pay", { p_bill: b.id, p_mode: S.mode, p_amount: +b.due }))), points_earned: pe }; } }
+  const upiPaid = (b.payments || []).some((p) => p.mode === "upi"), qid = S.qr?.id || x.qr;
+  if (upiPaid && qid) await q(sb.rpc("pos_bill_qr", { p_bill: b.id, p_qr: qid })).catch(() => {});
+  else if (upiPaid) { const pk = await pickQr(BID(), (b.payments || []).filter((p) => p.mode === "upi").reduce((t, p) => t + +p.amount, 0)); if (pk) await q(sb.rpc("pos_bill_qr", { p_bill: b.id, p_qr: pk.id })).catch(() => {}); }
   printBill(b); toast(b.nc ? `Bill ${b.bill_no} saved as complimentary` : (b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`) + (+b.points_earned ? ` · ⭐ +${b.points_earned} points` : ""));
   P.view = "tables"; P.x = null; P.settle = null; await reload();
 }
@@ -279,7 +294,8 @@ function cancelForm(line) {
 }
 
 // ---------- bill ----------
-function printBill(b) {
+async function printBill(b) {
+  const qr = !b.channel && !b.nc && +b.due > 0 ? await billQr(b.due, "Bill " + b.bill_no) : null;
   const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
   const R = (n) => "Rs." + (+n).toFixed(2), when = new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
   const lines = [{ text: biz.name, big: true, bold: true, center: true }, ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true },
@@ -288,12 +304,12 @@ function printBill(b) {
     ...(+b.discount - +(b.points_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0)) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
     ...(+b.tax ? [{ left: `CGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
     { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
-    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
+    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
   return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b>${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
     ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0))) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${row(`CGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
-    ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}<hr>
+    ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}${qr ? qr.html : ""}<hr>
     <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`));
 }
 // ---------- split a table's bill ----------
@@ -320,16 +336,25 @@ function splitForm(x) {
   });
   draw2();
 }
+// UPI QR (exact amount) to print on a bill, when "Print the QR on bills" is on and a QR's rules allow the amount
+async function billQr(amount, note) {
+  if (!P.d.settings.bill_qr || !(+amount > 0)) return null;
+  const qr = await pickQr(BID(), amount); if (!qr) return null;
+  const uri = upiFor(qr, amount, note), img = qrDataUrl(uri, 180);
+  return { id: qr.id, lines: [{ rule: true }, { text: `Scan to pay Rs.${(+amount).toFixed(2)}`, bold: true, center: true }, { qr: uri }, { text: qr.payee || qr.vpa, center: true }],
+    html: `<hr><div style="text-align:center"><b>Scan to pay ${inr2(amount)}</b><br>${img ? `<img src="${img}" width="150" height="150" alt="UPI QR">` : ""}<br>${esc(qr.payee || qr.vpa)}</div>` };
+}
 // pre-bill for the customer to check (not paid yet)
-function printCheck(x) {
+async function printCheck(x) {
   const st = P.d.settings, biz = ctx().D.biz, lines = sentLines(x), c = calc(lines), R = (n) => "Rs." + (+n).toFixed(2), when = new Date().toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const merged = Object.values(lines.reduce((m, l) => { const k = l.name + "|" + l.price; m[k] = m[k] ? { ...m[k], qty: m[k].qty + l.qty } : { ...l }; return m; }, {}));
+  const qr = await billQr(c.total, "Bill " + x.label); if (qr) x.qr = qr.id;
   return tryPrint([{ text: biz.name, big: true, bold: true, center: true }, ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true }, { left: "BILL (not paid)", right: x.label, bold: true }, { text: when }, { rule: true },
     ...merged.map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.qty * l.price) })), { rule: true }, { left: "Subtotal", right: R(c.sub) }, ...(c.serv ? [{ left: "Service charge", right: R(c.serv) }] : []),
-    ...(c.tax ? [{ left: `CGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }, { left: `SGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }] : []), { left: "TOTAL", right: "Rs." + c.total, bold: true }, { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }],
+    ...(c.tax ? [{ left: `CGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }, { left: `SGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }] : []), { left: "TOTAL", right: "Rs." + c.total, bold: true }, { rule: true }, ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }],
     () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b></div><hr><b>BILL (not paid) · ${esc(x.label)}</b><br>${when}<hr>
       ${merged.map((l) => `<div style="display:flex;justify-content:space-between"><span>${l.qty} × ${esc(l.name)}</span><span>${inr2(l.qty * l.price)}</span></div>`).join("")}<hr>
-      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div></div>`, `Bill ${x.label}`));
+      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div>${qr ? qr.html : ""}</div>`, `Bill ${x.label}`));
 }
 
 // ---------- day-end report ----------
@@ -337,7 +362,8 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 async function drawReport() {
   const el = $("#pos-rep"); if (!el) return;
   const t = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); P.repFrom = P.repFrom || t; P.repTo = P.repTo || t;
-  let r, ch = null; try { [r, ch] = await Promise.all([q(sb.rpc("pos_day_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })), q(sb.rpc("pos_channel_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })).catch(() => null)]); } catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  let r, ch = null, qrs = []; try { [r, ch, qrs] = await Promise.all([q(sb.rpc("pos_day_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })), q(sb.rpc("pos_channel_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })).catch(() => null),
+    q(sb.rpc("pos_qr_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })).catch(() => [])]); } catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
   P.rep = r; const bm = r.by_mode || {}, bk = r.by_kind || {}, mx = Math.max(1, ...r.hours.map((h) => +h.amount));
   const row = (a, b, strong) => `<div class="pos-rr${strong ? " g" : ""}"><span>${a}</span><span class="num">${b}</span></div>`;
   el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px"><label class="small">From <input type="date" id="rp-f" value="${P.repFrom}" max="${t}" style="width:auto"></label><label class="small">To <input type="date" id="rp-t" value="${P.repTo}" max="${t}" style="width:auto"></label>
@@ -350,6 +376,10 @@ async function drawReport() {
         ${row(`Complimentary <span class="muted small">${plural(r.nc.count, "bill")}</span>`, inr2(r.nc.amount))}${row(`Cancelled bills <span class="muted small">${r.cancelled.count}</span>`, inr2(r.cancelled.amount))}</div>
       <div class="card"><div class="card-head"><h2>By hour</h2></div>${r.hours.length ? `<div class="pos-hours">${r.hours.map((h) => `<div title="${h.bills} bills · ${inr(h.amount)}"><i style="height:${Math.round((+h.amount / mx) * 100)}%"></i><span>${(h.h % 12) || 12}${h.h < 12 ? "a" : "p"}</span></div>`).join("")}</div>` : '<p class="muted small">No sales.</p>'}</div>
     </div>
+    ${qrs.length ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>UPI by QR</h2><button class="btn sm ghost" data-p="qrs">Manage QRs</button></div>
+      <div class="table-wrap"><table style="min-width:0"><thead><tr><th>QR</th><th style="text-align:right">In these dates</th><th style="text-align:right">Today</th><th style="text-align:right">This month</th></tr></thead><tbody>
+      ${qrs.map((x) => `<tr><td><b>${esc(x.label)}</b>${x.active ? "" : ' <span class="pill">off</span>'}<br><span class="small muted">${esc(x.vpa)}</span></td><td class="num" style="text-align:right">${inr2(x.range)}</td>
+        <td class="num" style="text-align:right">${inr2(x.day)}${x.daily_cap ? `<br><span class="small muted">of ${inr(x.daily_cap)}</span>` : ""}</td><td class="num" style="text-align:right">${inr2(x.month)}${x.monthly_cap ? `<br><span class="small muted">of ${inr(x.monthly_cap)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
     ${ch && (Object.keys(ch.range).length || Object.keys(ch.pending).length) ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Zomato &amp; Swiggy</h2><span class="muted small">commission includes 18% GST</span></div>
       <div class="table-wrap"><table style="min-width:0"><thead><tr><th>App</th><th style="text-align:right">Orders</th><th style="text-align:right">Order value</th><th style="text-align:right">Commission</th><th style="text-align:right">You get</th><th style="text-align:right">Payout not received yet</th><th></th></tr></thead><tbody>
       ${Object.keys(APPS).filter((k) => ch.range[k] || ch.pending[k]).map((k) => { const a = ch.range[k] || {}, pd = ch.pending[k]; return `<tr><td><span class="pos-app app-${k}">${APPS[k]}</span></td><td class="num" style="text-align:right">${a.bills || 0}</td><td class="num" style="text-align:right">${inr2(a.sales || 0)}</td><td class="num" style="text-align:right">−${inr2(a.commission || 0)}</td><td class="num" style="text-align:right"><b>${inr2(a.payout || 0)}</b></td>
@@ -430,6 +460,7 @@ document.addEventListener("click", async (e) => {
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
     if (a === "rep-print") return printDayClose();
+    if (a === "qrs") return qrManager(BID(), P.d.settings, () => load().catch(() => {}));
     if (a === "app-paid") { if (!(await confirmBox(`${APPS[id]} payout received?`, `Marks every ${APPS[id]} order up to today as paid out. Check the amount in your ${APPS[id]} payout statement first.`, "Mark as received"))) return;
       const n = await q(sb.rpc("pos_channel_settle", { p_business: BID(), p_channel: id, p_upto: new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10) })); toast(`${plural(n, "order")} marked as paid out`); return drawReport(); }
     if (a === "rep-day") { P.repFrom = P.repTo = id; return drawReport(); }
