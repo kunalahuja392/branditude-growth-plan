@@ -1,38 +1,55 @@
-# Builds one restaurant's own app (food-delivery division, "Online Ordering + Apps" plan).
-# Started by the fd-app-build edge function when a restaurant pays its setup (or by the team from Admin → Food delivery).
-# The app is a Capacitor shell that opens the restaurant's ordering site; customers and the restaurant team use the same app.
+# Builds restaurants' own apps (food-delivery division, "Online Ordering + Apps" plan). Nothing to set up:
+# every 10 minutes this asks the fd-app-build function for the next queued build, proving who it is with GitHub's
+# own OIDC token (no stored secrets), builds it and reports back. Paying the apps setup queues Android + iOS.
 #
-# Android: signed .aab (Play Store) when ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD are set,
-#          otherwise a debug .apk for testing.
-# iOS:     unsigned Xcode archive. Signing + upload needs the restaurant's Apple developer account (Apple rule 4.2.6 for template apps):
-#          set APPLE_* secrets later or sign the archive in Xcode / Transporter.
-# Reports back with FD_BUILD_SECRET (same value as the Supabase secret).
+# Android: signed .aab (for Google Play) + signed .apk (to try on a phone). The restaurant's upload key is made on
+#          its first build and kept in Supabase (private bucket app-keys); later versions reuse it. Never in logs or artifacts.
+# iOS:     unsigned Xcode archive. Publishing needs the restaurant's own Apple developer account (Apple rule 4.2.6).
+# This repo is public, so build logs are public: every secret value is masked and only travels to/from Supabase.
 name: Restaurant app
 
 on:
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_dispatch:
-    inputs:
-      build_id: { description: "fd_app_builds.id", required: true }
-      platform: { description: "android or ios", required: true, default: android }
-      subdomain: { description: "store subdomain", required: true }
-      app_name: { description: "app name", required: true }
-      app_id: { description: "bundle id, e.g. in.branditude.rspicehub", required: true }
-      color: { description: "brand colour", required: false, default: "#e23744" }
-      logo_url: { description: "square logo (png/jpg)", required: false, default: "" }
-      store_url: { description: "ordering site the app opens", required: true }
-      version: { description: "version number", required: false, default: "1" }
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
-  group: app-${{ github.event.inputs.subdomain }}-${{ github.event.inputs.platform }}
+  group: restaurant-app
   cancel-in-progress: false
 
+env:
+  FN: https://dumninwceiqvevndpupc.supabase.co/functions/v1/fd-app-build
+
 jobs:
-  android:
-    if: ${{ github.event.inputs.platform == 'android' }}
+  claim:
     runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.c.outputs.build }}
+      platform: ${{ steps.c.outputs.platform }}
+    steps:
+      - id: c
+        name: Next queued app
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=fd-app-build" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          curl -sS -X POST "$FN" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"action":"claim"}' > r.json
+          B=$(jq -c '.build // empty' r.json)
+          if [ -z "$B" ]; then echo "Nothing queued."; jq -c '{error}' r.json; exit 0; fi
+          echo "build=$B" >> "$GITHUB_OUTPUT"
+          echo "platform=$(jq -r .build.platform r.json)" >> "$GITHUB_OUTPUT"
+          echo "Building $(jq -r '.build.platform + " app for " + .build.subdomain + " v" + .build.version' r.json)"
+          rm -f r.json
+
+  android:
+    needs: claim
+    if: ${{ needs.claim.outputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    env:
+      IN: ${{ needs.claim.outputs.build }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,8 +58,6 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - name: Prepare app
         working-directory: apps/restaurant-shell
-        env:
-          IN: ${{ toJson(github.event.inputs) }}
         run: node prepare.mjs
       - name: Add Android
         working-directory: apps/restaurant-shell
@@ -52,52 +67,71 @@ jobs:
           npx capacitor-assets generate --android || echo "icon generation skipped"
           npx cap sync android
           node set-version.mjs android
+      - name: Signing key
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=fd-app-build" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          BID=$(echo "$IN" | jq -r .id)
+          curl -sS -X POST "$FN" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"action\":\"key\",\"build_id\":\"$BID\"}" > "$RUNNER_TEMP/k.json"
+          if [ "$(jq -r '.keystore.b64 // empty' "$RUNNER_TEMP/k.json")" != "" ]; then
+            SP=$(jq -r .keystore.store_pass "$RUNNER_TEMP/k.json"); KP=$(jq -r .keystore.key_pass "$RUNNER_TEMP/k.json"); AL=$(jq -r .keystore.alias "$RUNNER_TEMP/k.json")
+            echo "::add-mask::$SP"; echo "::add-mask::$KP"
+            jq -r .keystore.b64 "$RUNNER_TEMP/k.json" | base64 -d > "$RUNNER_TEMP/up.jks"
+            echo "NEWKEY=0" >> "$GITHUB_ENV"; echo "Using this restaurant's saved key."
+          else
+            SP=$(openssl rand -hex 16); KP=$SP; AL=upload
+            echo "::add-mask::$SP"
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/up.jks" -storetype PKCS12 -alias "$AL" -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$SP" -keypass "$KP" -dname "CN=$(echo "$IN" | jq -r .app_name | tr -dc 'A-Za-z0-9 '), O=Branditude Global, L=Nagpur, C=IN" >/dev/null 2>&1
+            echo "NEWKEY=1" >> "$GITHUB_ENV"; echo "Made a new upload key for this restaurant."
+          fi
+          rm -f "$RUNNER_TEMP/k.json"
+          { echo "KS_PASS=$SP"; echo "KEY_PASS=$KP"; echo "KEY_ALIAS=$AL"; } >> "$GITHUB_ENV"
       - name: Build
         working-directory: apps/restaurant-shell/android
-        env:
-          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ -n "$KS" ]; then
-            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-            ./gradlew bundleRelease -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
-              -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
-            mkdir -p ../out && cp app/build/outputs/bundle/release/*.aab ../out/
-          else
-            ./gradlew assembleDebug
-            mkdir -p ../out && cp app/build/outputs/apk/debug/*.apk ../out/
-          fi
+          SIGN="-Pandroid.injected.signing.store.file=$RUNNER_TEMP/up.jks -Pandroid.injected.signing.store.password=$KS_PASS -Pandroid.injected.signing.key.alias=$KEY_ALIAS -Pandroid.injected.signing.key.password=$KEY_PASS"
+          ./gradlew bundleRelease assembleRelease $SIGN -q
+          mkdir -p ../out
+          cp app/build/outputs/bundle/release/*.aab ../out/
+          cp app/build/outputs/apk/release/*.apk ../out/ 2>/dev/null || true
+          ls -la ../out
       - id: up
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event.inputs.subdomain }}-android-v${{ github.event.inputs.version }}
+          name: ${{ fromJSON(needs.claim.outputs.build).subdomain }}-android-v${{ fromJSON(needs.claim.outputs.build).version }}
           path: apps/restaurant-shell/out/*
           retention-days: 90
       - name: Report
         if: always()
         env:
-          SECRET: ${{ secrets.FD_BUILD_SECRET }}
           STATUS: ${{ job.status == 'success' && 'built' || 'failed' }}
           ART: ${{ steps.up.outputs.artifact-url }}
         run: |
-          [ -z "$SECRET" ] && exit 0
-          curl -sS -X POST "https://dumninwceiqvevndpupc.supabase.co/functions/v1/fd-app-build" -H "Content-Type: application/json" -H "x-build-secret: $SECRET" \
-            -d "{\"action\":\"done\",\"build_id\":\"${{ github.event.inputs.build_id }}\",\"status\":\"$STATUS\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"artifact_url\":\"$ART\"}"
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=fd-app-build" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          KEY='null'
+          if [ "$STATUS" = built ] && [ "${NEWKEY:-0}" = 1 ] && [ -f "$RUNNER_TEMP/up.jks" ]; then
+            KEY=$(jq -n --arg b "$(base64 -w0 "$RUNNER_TEMP/up.jks")" --arg s "$KS_PASS" --arg k "$KEY_PASS" --arg a "$KEY_ALIAS" '{b64:$b, store_pass:$s, key_pass:$k, alias:$a}')
+          fi
+          jq -n --arg id "$(echo "$IN" | jq -r .id)" --arg st "$STATUS" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --arg art "$ART" --argjson key "$KEY" \
+            '{action:"done", build_id:$id, status:$st, run_url:$run, artifact_url:$art, keystore:$key, note:(if $st=="built" then "Signed .aab for Google Play + .apk to test" else "Build failed: see the log" end)}' > "$RUNNER_TEMP/done.json"
+          curl -sS -X POST "$FN" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data @"$RUNNER_TEMP/done.json" | jq -c '{ok,error}'
+          rm -f "$RUNNER_TEMP/done.json" "$RUNNER_TEMP/up.jks"
 
   ios:
-    if: ${{ github.event.inputs.platform == 'ios' }}
+    needs: claim
+    if: ${{ needs.claim.outputs.platform == 'ios' }}
     runs-on: macos-latest
+    env:
+      IN: ${{ needs.claim.outputs.build }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Prepare app
         working-directory: apps/restaurant-shell
-        env:
-          IN: ${{ toJson(github.event.inputs) }}
         run: node prepare.mjs
       - name: Add iOS
         working-directory: apps/restaurant-shell
@@ -111,21 +145,22 @@ jobs:
         working-directory: apps/restaurant-shell/ios/App
         run: |
           xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -archivePath "$PWD/../../out/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
-          cd ../../out && zip -qr "${{ github.event.inputs.subdomain }}-ios.xcarchive.zip" App.xcarchive && rm -rf App.xcarchive
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive -quiet
+          cd ../../out && zip -qr app-ios.xcarchive.zip App.xcarchive && rm -rf App.xcarchive
       - id: up
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event.inputs.subdomain }}-ios-v${{ github.event.inputs.version }}
+          name: ${{ fromJSON(needs.claim.outputs.build).subdomain }}-ios-v${{ fromJSON(needs.claim.outputs.build).version }}
           path: apps/restaurant-shell/out/*
           retention-days: 90
       - name: Report
         if: always()
         env:
-          SECRET: ${{ secrets.FD_BUILD_SECRET }}
           STATUS: ${{ job.status == 'success' && 'built' || 'failed' }}
           ART: ${{ steps.up.outputs.artifact-url }}
         run: |
-          [ -z "$SECRET" ] && exit 0
-          curl -sS -X POST "https://dumninwceiqvevndpupc.supabase.co/functions/v1/fd-app-build" -H "Content-Type: application/json" -H "x-build-secret: $SECRET" \
-            -d "{\"action\":\"done\",\"build_id\":\"${{ github.event.inputs.build_id }}\",\"status\":\"$STATUS\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"artifact_url\":\"$ART\",\"note\":\"Unsigned archive: sign and upload with the restaurant's Apple account\"}"
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=fd-app-build" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          jq -n --arg id "$(echo "$IN" | jq -r .id)" --arg st "$STATUS" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --arg art "$ART" \
+            '{action:"done", build_id:$id, status:$st, run_url:$run, artifact_url:$art, note:(if $st=="built" then "Unsigned archive: sign and upload with the restaurant'"'"'s Apple account" else "Build failed: see the log" end)}' \
+            | curl -sS -X POST "$FN" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data @- | jq -c '{ok,error}'
