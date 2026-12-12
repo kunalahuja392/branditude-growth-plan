@@ -56,7 +56,7 @@ function tabItems() {
 function tabTables() {
   const t = M.d.tables;
   return `<div class="card" style="margin-bottom:16px"><form id="tbl-form" class="row" style="flex-wrap:wrap;align-items:flex-end">
-      <div class="field"><label for="tb-prefix">Name</label><input id="tb-prefix" value="Table " style="width:130px"></div>
+      <div class="field"><label for="tb-prefix">Name</label><input id="tb-prefix" value="Table " style="width:130px"></div><div class="field"><label for="tb-sec">Section <span class="muted small">optional</span></label><input id="tb-sec" placeholder="AC, Outdoor…" style="width:130px"></div>
       <div class="field"><label for="tb-from">From</label><input id="tb-from" type="number" min="1" value="${t.length + 1}" style="width:90px"></div>
       <div class="field"><label for="tb-to">To</label><input id="tb-to" type="number" min="1" value="${t.length + 10}" style="width:90px"></div>
       <button class="btn primary" ${can() ? "" : "disabled"}>Add tables</button>
@@ -216,7 +216,8 @@ function itemForm(it = {}) {
       <label class="check"><input type="checkbox" id="it-avail" ${it.available !== false ? "checked" : ""}> Available</label>
       <label class="check"><input type="checkbox" id="it-best" ${it.bestseller ? "checked" : ""}> Mark as bestseller</label>
       <div class="field"><label for="it-sort">Sort order</label><input id="it-sort" type="number" value="${esc(it.sort ?? 100)}"></div>
-      <div class="field" style="grid-column:1/-1"><label for="it-opts">Options for online orders (sizes, add-ons) <span class="muted small">optional</span></label>
+      <div class="field"><label for="it-code">Short code for POS <span class="muted small">optional</span></label><input id="it-code" maxlength="12" value="${esc(it.short_code || "")}" placeholder="e.g. 12 or CAP"><span class="small muted">Type it in the POS search and press Enter to add this item.</span></div>
+      <div class="field" style="grid-column:1/-1"><label for="it-opts">Options: sizes, add-ons (POS and online orders) <span class="muted small">optional</span></label>
         <textarea id="it-opts" rows="3" placeholder="Size*: Half, Full +80&#10;Add-ons (up to 3): Extra cheese +30, Raita +25">${esc(optsToText(it.options))}</textarea>
         <span class="small muted">One group per line: <b>Name: choice, choice +price</b>. Add <b>*</b> after the name if the customer must choose one; <b>(up to N)</b> lets them pick several. Prices are added to the dish price.</span></div></div>
       <p class="err" id="it-err"></p>
@@ -246,7 +247,7 @@ function itemForm(it = {}) {
       if (image_url && !/^https?:\/\//.test(image_url)) throw new Error("Image link must start with https://");
       const row = { business_id: BID, category_id, name: m.querySelector("#it-name").value.trim(), price: +m.querySelector("#it-price").value || 0, food_type: m.querySelector("#it-type").value,
         description: m.querySelector("#it-desc").value.trim(), image_url, available: m.querySelector("#it-avail").checked, bestseller: m.querySelector("#it-best").checked, sort: +m.querySelector("#it-sort").value || 100,
-        options: textToOpts(m.querySelector("#it-opts").value), updated_at: new Date().toISOString() };
+        short_code: m.querySelector("#it-code").value.trim().toUpperCase(), options: textToOpts(m.querySelector("#it-opts").value), updated_at: new Date().toISOString() };
       if (isNew) await q(sb.from("menu_items").insert(row)); else await q(sb.from("menu_items").update(row).eq("id", it.id));
       closeModal(); toast(isNew ? "Item added" : "Saved"); await load(); drawMenu();
     } catch (ex) { err.textContent = ex.message || String(ex); btn.disabled = false; btn.textContent = isNew ? "Add item" : "Save"; }
@@ -262,9 +263,9 @@ function catForm(c = {}) {
       toast("Saved"); await load(); drawMenu(); } });
 }
 function tableForm(t) {
-  formModal({ title: `Edit ${t.label}`, values: t, fields: [{ key: "label", label: "Name", required: true }, { key: "sort", label: "Order", type: "number" }, { key: "active", label: "QR works (untick to stop orders from this table)", type: "checkbox" }],
+  formModal({ title: `Edit ${t.label}`, values: t, fields: [{ key: "label", label: "Name", required: true }, { key: "section", label: "Section (POS groups tables by it)", placeholder: "e.g. AC, Outdoor, Rooftop" }, { key: "sort", label: "Order", type: "number" }, { key: "active", label: "QR works (untick to stop orders from this table)", type: "checkbox" }],
     extraFoot: `<button type="button" class="btn ghost" data-mn="tbl-del" data-id="${t.id}" style="margin-right:auto;color:var(--bad)">Delete</button>`,
-    onSave: async (v) => { await q(sb.from("dining_tables").update({ label: v.label, sort: v.sort ?? 100, active: v.active }).eq("id", t.id)); toast("Saved"); await load(); drawMenu(); } });
+    onSave: async (v) => { await q(sb.from("dining_tables").update({ label: v.label, section: (v.section || "").trim(), sort: v.sort ?? 100, active: v.active }).eq("id", t.id)); toast("Saved"); await load(); drawMenu(); } });
 }
 
 /* =================== Orders (kitchen screen) =================== */
@@ -349,7 +350,7 @@ document.addEventListener("submit", async (e) => {
       const prefix = $("#tb-prefix").value, from = +$("#tb-from").value, to = +$("#tb-to").value;
       if (!(from >= 1 && to >= from && to - from < 200)) throw new Error("Check the numbers (up to 200 tables at a time)");
       const have = new Set(M.d.tables.map((t) => t.label.toLowerCase()));
-      const rows = []; for (let n = from; n <= to; n++) { const label = `${prefix}${n}`.trim(); if (!have.has(label.toLowerCase())) rows.push({ business_id: ctx().BID, label, sort: n }); }
+      const rows = []; for (let n = from; n <= to; n++) { const label = `${prefix}${n}`.trim(); if (!have.has(label.toLowerCase())) rows.push({ business_id: ctx().BID, label, sort: n, section: ($("#tb-sec")?.value || "").trim() }); }
       if (!rows.length) throw new Error("Those tables already exist");
       await q(sb.from("dining_tables").insert(rows)); toast(`${rows.length} table${rows.length > 1 ? "s" : ""} added`); await load(); drawMenu();
     } else {

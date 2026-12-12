@@ -8,7 +8,7 @@ import { foodMark } from "./menu-admin.js";
 import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected } from "./btprint.js";
 
 let A;
-const P = { d: null, view: "tables", cat: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null };
+const P = { d: null, view: "tables", cat: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null, rep: null, repFrom: null, repTo: null };
 const ctx = () => A.ctx();
 const can = () => ctx().canWrite;
 const BID = () => ctx().BID;
@@ -18,21 +18,22 @@ const todayStart = () => { const d = new Date(Date.now() + 5.5 * 36e5); d.setUTC
 
 async function load() {
   const b = BID(), from24 = new Date(Date.now() - 24 * 36e5).toISOString();
-  const [tables, items, cats, settings, open, bills] = await Promise.all([
-    q(sb.from("dining_tables").select("id,label,active,sort").eq("business_id", b).eq("active", true).order("sort").order("label")),
-    q(sb.from("menu_items").select("id,name,price,food_type,available,category_id,sort").eq("business_id", b).order("sort").order("name")),
+  const [tables, items, cats, settings, open, bills, loy] = await Promise.all([
+    q(sb.from("dining_tables").select("id,label,active,sort,section").eq("business_id", b).eq("active", true).order("sort").order("label")),
+    q(sb.from("menu_items").select("id,name,price,food_type,available,category_id,sort,short_code,options").eq("business_id", b).order("sort").order("name")),
     q(sb.from("menu_categories").select("id,name,sort,active").eq("business_id", b).eq("active", true).order("sort")),
     q(sb.from("menu_settings").select("*").eq("business_id", b).maybeSingle()).catch(() => null),
-    q(sb.from("orders").select("id,order_no,table_id,table_label,kind,pos_ref,source,status,total,created_at,customer_name,customer_phone,order_items(id,name,qty,price,note,food_type)").eq("business_id", b).is("bill_id", null).neq("status", "cancelled").gte("created_at", from24).order("created_at")),
+    q(sb.from("orders").select("id,order_no,table_id,table_label,kind,pos_ref,source,status,total,created_at,printed_at,customer_name,customer_phone,order_items(id,name,qty,price,note,food_type)").eq("business_id", b).is("bill_id", null).neq("status", "cancelled").gte("created_at", from24).order("created_at")),
     q(sb.from("pos_bills").select("*").eq("business_id", b).gte("created_at", todayStart()).order("created_at", { ascending: false })),
+    q(sb.from("loyalty_programs").select("enabled,points_enabled,point_value,points_min_redeem,points_max_pct,points_per_100").eq("business_id", b).maybeSingle()).catch(() => null),
   ]);
   const unpaid = await q(sb.from("pos_bills").select("*").eq("business_id", b).in("status", ["unpaid", "partial"]).lt("created_at", todayStart()).order("created_at")).catch(() => []);
-  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid };
+  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid, loy: loy || {} };
 }
 // open bills: one per table, one per takeaway / delivery ref
 const groups = () => { const g = new Map();
   for (const o of P.d.open) { const k = o.table_id ? "t:" + o.table_id : "r:" + (o.pos_ref || o.id); const x = g.get(k) || { key: k, table_id: o.table_id, ref: o.pos_ref, label: o.table_label, kind: o.kind, orders: [], total: 0, first: o.created_at };
-    x.orders.push(o); x.total += +o.total; g.set(k, x); }
+    x.orders.push(o); x.total += +o.total; x.printed = x.orders.every((y) => y.printed_at); g.set(k, x); }
   return g; };
 
 // ---------- full-screen POS: top bar + tables / order / bills ----------
@@ -41,38 +42,42 @@ function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
   const pc = printerCfg(), pr = pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
-  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${v === "tables" || v === "bills" ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && P.x?.kind === v)}">${l}</button>`;
+  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && P.x?.kind === v)}">${l}</button>`;
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
-    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${tab("bills", `Bills ${L.length}`)}</nav>
+    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
     <button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
 function draw() {
   const el = $("#pos-view"); if (!el || !P.d) return;
   if (P.view === "order" && P.x) return drawOrder();
-  el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : tablesView()}</div>`;
+  el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : P.view === "report" ? `<div id="pos-rep"><div class="loading"><span class="spinner"></span></div></div>` : tablesView()}</div>`;
+  if (P.view === "report") drawReport();
 }
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
-  const tile = (x, t) => { const run = x && x.total > 0, mins = run ? (Date.now() - Date.parse(x.first)) / 6e4 : 0;
-    return `<button class="pos-t ${run ? (mins > 90 ? "busy late" : "busy") : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${esc(x ? x.label : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${since(x.first)}${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
+  const tile = (x, t) => { const run = x && x.total > 0, mins = run ? (Date.now() - Date.parse(x.first)) / 6e4 : 0, n = run ? x.orders.reduce((a, o) => a + o.order_items.reduce((b, i) => b + +i.qty, 0), 0) : 0;
+    return `<button class="pos-t ${run ? (x.printed ? "busy printed" : mins > 90 ? "busy late" : "busy") : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${esc(x ? x.label : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${x.printed ? "Bill printed · " : ""}${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
   if (!P.d.tables.length && !others.length) return `<div class="card empty">No tables yet. Add them under <a href="#menu">QR menu → Tables</a>, or tap <b>+ Takeaway</b>.</div>`;
-  return `<div class="pos-grid">${P.d.tables.map((t) => tile(g.get("t:" + t.id), t)).join("")}</div>
+  const secs = [...new Set(P.d.tables.map((t) => t.section || ""))], free = P.d.tables.filter((t) => !g.get("t:" + t.id)).length;
+  return `<p class="small muted" style="margin:0 0 10px">${P.d.tables.length - free} running · ${free} free</p>${secs.map((sec) => `${secs.length > 1 ? `<h3 class="pos-h">${esc(sec || "Other tables")}</h3>` : ""}<div class="pos-grid">${P.d.tables.filter((t) => (t.section || "") === sec).map((t) => tile(g.get("t:" + t.id), t)).join("")}</div>`).join("")}
     ${others.length ? `<h3 class="pos-h">Takeaway &amp; delivery</h3><div class="pos-grid">${others.map((x) => tile(x)).join("")}</div>` : ""}
     ${unpaid.length ? `<h3 class="pos-h">📌 Unpaid bills</h3><div class="card"><div class="list">${unpaid.map(billRow).join("")}</div></div>` : ""}
-    <p class="small muted" style="margin-top:14px">🟧 running · 🟥 running over 90 min · QR = customer ordered from the table QR</p>`;
+    <p class="small muted" style="margin-top:14px"><span class="pos-key"></span> free · <span class="pos-key busy"></span> running · <span class="pos-key printed"></span> bill printed, not paid · <span class="pos-key late"></span> running over 90 min · QR = ordered from the table QR</p>`;
 }
 const billRow = (b) => `<div class="item"><div class="grow"><b>Bill ${b.bill_no} · ${esc(b.table_label)}</b><span class="muted small">${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${b.customer_name ? " · " + esc(b.customer_name) : ""}${(b.payments || []).length ? " · " + b.payments.map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ") : ""}</span></div>
-  <span class="pill ${b.status === "paid" ? "good" : b.status === "void" ? "" : "warn"}">${b.status === "void" ? "cancelled" : b.status === "paid" ? "paid" : "due " + inr(b.due)}</span><b class="num">${inr(b.total)}</b>
+  <span class="pill ${b.nc ? "" : b.status === "paid" ? "good" : b.status === "void" ? "" : "warn"}">${b.status === "void" ? "cancelled" : b.nc ? "complimentary" : b.status === "paid" ? "paid" : "due " + inr(b.due)}</span><b class="num">${inr(b.total)}</b>
   ${+b.due > 0 && b.status !== "void" && can() ? `<button class="btn sm primary" data-p="collect" data-id="${b.id}">Collect</button>` : ""}<button class="btn sm" data-p="reprint" data-id="${b.id}">Print</button>${b.status !== "void" && ctx().D.me?.role !== "staff" ? `<button class="btn sm ghost" data-p="void" data-id="${b.id}">Cancel</button>` : ""}</div>`;
 const billsView = () => `<div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
 
 // money maths for the screen (the database does the same when it saves the bill)
-function calc(lines, disc = 0, pct = false) {
-  const st = P.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0), d = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc));
+function calc(lines, disc = 0, pct = false, pts = 0, nc = false) {
+  const st = P.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0);
+  if (nc) return { sub, disc: sub, serv: 0, tax: 0, round: 0, total: 0, pval: 0 };
+  const d0 = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc)), pval = Math.round(pts * (+P.d.loy.point_value || 1) * 100) / 100, d = d0 + pval;
   const serv = Math.round((sub - d) * (+st.service_charge || 0)) / 100, base = sub - d + serv; let tax = 0, tot = base;
   if (+st.gst_rate) { if (st.gst_inclusive) tax = Math.round((base - base / (1 + st.gst_rate / 100)) * 100) / 100; else { tax = Math.round(base * st.gst_rate) / 100; tot = base + tax; } }
-  const r = Math.round(tot); return { sub, disc: d, serv, tax, round: +(r - tot).toFixed(2), total: r };
+  const r = Math.round(tot); return { sub, disc: d0, pval, serv, tax, round: +(r - tot).toFixed(2), total: r };
 }
 const sentLines = (x) => x.orders.flatMap((o) => o.order_items.map((i) => ({ ...i, qty: +i.qty, price: +i.price, src: o.source })));
 const allLines = (x) => [...sentLines(x), ...P.cart];
@@ -94,9 +99,11 @@ function drawOrder() {
   drawItems(); drawCart();
 }
 function drawItems() {
-  const s = P.search.trim().toLowerCase(), list = P.d.items.filter((i) => (!P.cat || i.category_id === P.cat) && (!s || i.name.toLowerCase().includes(s)));
+  const s = P.search.trim().toLowerCase(), code = (i) => (i.short_code || "").toLowerCase();
+  const list = P.d.items.filter((i) => (!P.cat || i.category_id === P.cat || s) && (!s || i.name.toLowerCase().includes(s) || (code(i) && code(i).startsWith(s))))
+    .sort((a, b) => (s ? (code(b) === s) - (code(a) === s) || (a.name.toLowerCase().startsWith(s) ? -1 : 0) - (b.name.toLowerCase().startsWith(s) ? -1 : 0) : 0));
   const inCart = (id) => P.cart.filter((c) => c.item_id === id).reduce((t, c) => t + c.qty, 0);
-  $("#pos-items").innerHTML = list.map((i) => { const n = inCart(i.id); return `<button type="button" class="pos-i ${n ? "in" : ""}" data-it="${i.id}" ${i.available ? "" : "disabled"}>${n ? `<em class="pos-n">${n}</em>` : ""}<span class="pos-in">${foodMark(i.food_type)} ${esc(i.name)}</span><b class="num">${inr(i.price)}</b>${i.available ? "" : "<small>sold out</small>"}</button>`; }).join("")
+  $("#pos-items").innerHTML = list.map((i) => { const n = inCart(i.id); return `<button type="button" class="pos-i ${n ? "in" : ""}" data-it="${i.id}" ${i.available ? "" : "disabled"}>${n ? `<em class="pos-n">${n}</em>` : ""}<span class="pos-in">${foodMark(i.food_type)} ${esc(i.name)}</span><b class="num">${inr(i.price)}${(i.options || []).length ? '<small class="pos-opt"> + options</small>' : ""}</b>${i.short_code ? `<small class="pos-code">${esc(i.short_code)}</small>` : ""}${i.available ? "" : "<small>sold out</small>"}</button>`; }).join("")
     || `<p class="muted small">${P.d.items.length ? "No item matches." : "No items yet. Add them under QR menu."}</p>`;
 }
 function drawCart() {
@@ -115,7 +122,9 @@ function drawCart() {
       <button class="btn" id="pos-kot" ${can() && P.cart.length ? "" : "disabled"}>🧾 KOT${P.cart.length ? ` (${P.cart.reduce((t, l) => t + l.qty, 0)})` : ""}</button>
       <button class="btn" id="pos-bill" ${can() && items ? "" : "disabled"}>₹ Bill…</button>
       <button class="btn primary pos-cash" id="pos-cash" ${can() && items ? "" : "disabled"}>✓ Cash ${inr(c.total)}</button>
-      ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move table</button>` : ""}</div>`;
+      <div class="pos-more">${sent.length ? `<button class="btn ghost sm" id="pos-check" ${can() ? "" : "disabled"}>🖨️ Print bill</button>` : ""}
+      ${x.table_id && sent.reduce((t, l) => t + l.qty, 0) > 1 ? `<button class="btn ghost sm" id="pos-split" ${can() ? "" : "disabled"}>Split bill</button>` : ""}
+      ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move / merge</button>` : ""}</div></div>`;
   wireCart(el);
 }
 function wireCart(el) {
@@ -124,51 +133,74 @@ function wireCart(el) {
     const i = e.target.closest("[data-inc]"), d = e.target.closest("[data-dec]"), rm = e.target.closest("[data-rm]");
     if (i) { P.cart[+i.dataset.inc].qty++; drawCart(); drawItems(); return; }
     if (d) { const c = P.cart[+d.dataset.dec]; c.qty--; if (c.qty <= 0) P.cart.splice(+d.dataset.dec, 1); drawCart(); drawItems(); return; }
-    if (rm) { if (!rm.dataset.sure) { rm.dataset.sure = 1; rm.textContent = "Remove?"; rm.classList.add("sure"); setTimeout(() => { if (rm.isConnected) { delete rm.dataset.sure; rm.textContent = "✕"; rm.classList.remove("sure"); } }, 4000); return; }
-      try { await q(sb.rpc("pos_remove_item", { p_item: rm.dataset.rm })); await refreshOpen(); toast("Removed"); } catch (err) { toast(err.message, "error"); } return; }
+    if (rm) { const line = sentLines(x).find((l) => l.id === rm.dataset.rm); if (line) cancelForm(line); return; }
   };
   el.oninput = (e) => { const n = e.target.dataset.note; if (n != null) P.cart[+n].note = e.target.value; };
   const kot = $("#pos-kot", el); if (kot) kot.onclick = () => guardBtn(kot, sendKot);
-  const bill = $("#pos-bill", el); if (bill) bill.onclick = () => guardBtn(bill, async () => { if (P.cart.length) await sendKot(); P.settle = { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: "", phone: "" }; drawCart(); });
-  const cash = $("#pos-cash", el); if (cash) cash.onclick = () => guardBtn(cash, async () => { if (P.cart.length) await sendKot(); await settle({ mode: "cash", disc: 0, pct: false }); });
-  const mv = $("#pos-move", el); if (mv) mv.onclick = () => formModal({ title: `Move ${x.label} to`, submitLabel: "Move", fields: [{ key: "to", label: "Table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, t.label + (groups().get("t:" + t.id) ? " (running: joins it)" : "")]) }],
+  const bill = $("#pos-bill", el); if (bill) bill.onclick = () => guardBtn(bill, async () => { if (P.cart.length) await sendKot(); P.settle = newSettle(); drawCart(); });
+  const cash = $("#pos-cash", el); if (cash) cash.onclick = () => guardBtn(cash, async () => { if (P.cart.length) await sendKot(); await settle({ ...newSettle(), mode: "cash" }); });
+  const ck = $("#pos-check", el); if (ck) ck.onclick = () => guardBtn(ck, async () => { if (P.cart.length) await sendKot(); printCheck(P.x); await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: P.x.table_id || null, p_ref: P.x.table_id ? null : P.x.ref })); await refreshOpen(); toast("Bill printed. The table shows blue until it's paid."); });
+  const sp = $("#pos-split", el); if (sp) sp.onclick = () => splitForm(P.x);
+  const mv = $("#pos-move", el); if (mv) mv.onclick = () => formModal({ title: `Move ${x.label} to`, submitLabel: "Move / merge", fields: [{ key: "to", label: "Table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, t.label + (groups().get("t:" + t.id) ? " (running: joins it)" : "")]) }],
     onSave: async (v) => { const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to })); toast(`Moved to ${r.to}`); P.view = "tables"; P.x = null; await reload(); } });
 }
 const guardBtn = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message, "error"); } if (btn.isConnected) btn.disabled = false; };
 async function sendKot() {
   const x = P.x, cart = P.cart;
-  const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note })) } }));
+  const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) } }));
   printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = []; await refreshOpen(); toast(`KOT ${r.order_no} sent`);
 }
 function drawSettle(el) {
-  const S = P.settle, c = calc(sentLines(P.x), S.disc, S.pct);
-  const paidSplit = Object.values(S.split).reduce((t, v) => t + v, 0);
+  const S = P.settle, nc = S.mode === "nc", c = calc(sentLines(P.x), S.disc, S.pct, S.pts, nc), L = P.d.loy;
+  const paidSplit = Object.values(S.split).reduce((t, v) => t + v, 0), mp = S.cust && !nc ? maxPts(S, calc(sentLines(P.x), S.disc, S.pct)) : 0;
+  const cust = S.cust ? (S.cust.new ? `<span class="small muted">New customer: saved with this bill${L.points_enabled ? `, earns ${Math.floor((c.total * (+L.points_per_100 || 0)) / 100)} points` : ""}</span>`
+      : `<span class="small"><b>${esc(S.cust.name)}</b> · ${S.cust.visits || 0} visit${S.cust.visits === 1 ? "" : "s"}${L.points_enabled ? ` · ⭐ ${S.cust.points || 0} pts` : ""}</span>`) : "";
   el.innerHTML = `<div class="pos-ch"><b>Bill · ${esc(P.x.label)}</b><button class="btn sm ghost" data-set="back">← Order</button></div>
+    <div class="pos-cust">${phoneInput("ps-p", { value: S.phone, placeholder: "Customer mobile (for visits & points)" })}<input id="ps-n" value="${esc(S.name)}" placeholder="Name"></div>
+    ${cust ? `<div class="pos-custinfo">${cust}${mp > 0 ? `<span class="row" style="gap:6px;flex-wrap:nowrap;margin-left:auto"><input id="ps-pts" type="number" min="0" max="${mp}" value="${S.pts || ""}" placeholder="Use pts" style="width:84px"><button type="button" class="btn sm" data-set="maxpts">Max ${mp}</button></span>` : ""}</div>` : ""}
     <div class="pos-lines">${sentLines(P.x).map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}</span><span class="num">${inr2(i.qty * i.price)}</span></div>`).join("")}</div>
-    <div class="pos-set"><label>Discount <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"><select id="ps-dt" style="width:auto"><option value="amount">₹</option><option value="percent" ${S.pct ? "selected" : ""}>%</option></select></span></label>
-      <details ${S.name || S.phone ? "open" : ""}><summary class="small">+ Customer (name, WhatsApp)</summary><div class="row" style="gap:6px;margin-top:6px"><input id="ps-n" value="${esc(S.name)}" placeholder="Name" style="flex:1">${phoneInput("ps-p", { value: S.phone, placeholder: "WhatsApp number" })}</div></details></div>
-    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
+    ${nc ? `<div class="pos-set"><label>Why complimentary <input id="ps-nc" value="${esc(S.ncWhy)}" placeholder="Staff meal, owner's guest, complaint…" list="ps-ncl"></label><datalist id="ps-ncl"><option>Staff meal</option><option>Owner's guest</option><option>Customer complaint</option><option>Tasting / trial</option></datalist></div>`
+      : `<div class="pos-set"><label>Discount <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"><select id="ps-dt" style="width:auto"><option value="amount">₹</option><option value="percent" ${S.pct ? "selected" : ""}>%</option></select></span></label></div>`}
+    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${nc ? `<div><span>Complimentary</span><span class="num">−${inr2(c.sub)}</span></div>` : ""}${!nc && c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.pval ? `<div><span>⭐ ${S.pts} points</span><span class="num">−${inr2(c.pval)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
       <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
-    <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}">${l}</button>`).join("")}</div>
+    <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"], ["nc", "NC"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}" ${k === "nc" ? 'title="Complimentary (no charge)"' : ""}>${l}</button>`).join("")}</div>
     ${S.mode === "split" ? `<div class="pos-split">${MODES.map(([k, l]) => `<label>${l}<input data-sp="${k}" type="number" min="0" step="1" value="${S.split[k] || ""}" placeholder="0"></label>`).join("")}<p class="small">${paidSplit === c.total ? `<span style="color:var(--good)">✓ Adds up</span>` : paidSplit < c.total ? `${inr(c.total - paidSplit)} left (stays due)` : `<span style="color:var(--bad)">${inr(paidSplit - c.total)} too much</span>`}</p></div>` : ""}
-    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${S.mode === "unpaid" ? "Save unpaid & print" : S.mode === "split" ? "Settle & print" : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)} · print`}</button></div>`;
+    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${nc ? "Save complimentary & print" : S.mode === "unpaid" ? "Save unpaid & print" : S.mode === "split" ? "Settle & print" : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)} · print`}</button></div>`;
   const re = () => { const pos = document.activeElement?.id; drawCart(); if (pos) { const f = $("#" + pos); if (f) { f.focus(); const v = f.value; if (f.setSelectionRange && f.type !== "number") f.setSelectionRange(v.length, v.length); } } };
-  $("#ps-d", el).oninput = (e) => { S.disc = +e.target.value || 0; re(); }; $("#ps-dt", el).onchange = (e) => { S.pct = e.target.value === "percent"; re(); };
+  const d = $("#ps-d", el); if (d) d.oninput = (e) => { S.disc = +e.target.value || 0; S.pts = Math.min(S.pts, maxPts(S, calc(sentLines(P.x), S.disc, S.pct))); re(); };
+  const dt = $("#ps-dt", el); if (dt) dt.onchange = (e) => { S.pct = e.target.value === "percent"; re(); };
+  const ncI = $("#ps-nc", el); if (ncI) ncI.oninput = (e) => (S.ncWhy = e.target.value);
+  const pi = $("#ps-pts", el); if (pi) pi.oninput = (e) => { S.pts = Math.max(0, Math.min(mp, Math.floor(+e.target.value || 0))); re(); };
   $("#ps-n", el).oninput = (e) => (S.name = e.target.value);
-  el.onclick = (e) => { const b = e.target.closest("[data-pm]"); if (b) { S.mode = b.dataset.pm; if (S.mode === "split" && !paidSplit) S.split.cash = calc(sentLines(P.x), S.disc, S.pct).total; drawCart(); }
-    if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); } };
+  const ph = $("#ps-p", el); ph.oninput = async () => { S.phone = ph.value; const had = S.cust?.phone; await findCustomer(S); if ((S.cust?.phone || null) !== (had || null)) re(); };
+  el.onclick = (e) => { const b = e.target.closest("[data-pm]"); if (b) { S.mode = b.dataset.pm; if (S.mode === "split" && !paidSplit) S.split.cash = calc(sentLines(P.x), S.disc, S.pct, S.pts).total; drawCart(); }
+    if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); }
+    if (e.target.closest('[data-set="maxpts"]')) { S.pts = mp; re(); } };
   el.oninput = (e) => { if (e.target.dataset.sp) { S.split[e.target.dataset.sp] = +e.target.value || 0; re(); } };
   $("#ps-go", el).onclick = (e) => guardBtn(e.currentTarget, () => { S.phone = readPhone("ps-p", el) || ""; return settle(S); });
+  if (S.phone && !S.cust) findCustomer(S).then(() => { if (S.cust && P.settle === S) re(); });
 }
+const newSettle = () => { const o = (P.x?.orders || []).find((y) => y.customer_phone); return { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: o?.customer_name || "", phone: o?.customer_phone || "", pts: 0, cust: null, ncWhy: "" }; };
+// look up the customer as soon as a full mobile number is typed: name, visits, points
+async function findCustomer(S) {
+  const d = String(S.phone || "").replace(/\D/g, ""), ph = d.length === 10 ? "91" + d : d;
+  if (ph.length < 12) { S.cust = null; return; }
+  if (S.cust?.phone === ph) return;
+  const c = await q(sb.from("customers").select("id,name,phone,visits,points,last_visit").eq("business_id", BID()).eq("phone", ph).maybeSingle()).catch(() => null);
+  S.cust = c || { phone: ph, new: true }; if (c && !S.name) S.name = c.name; S.pts = 0;
+}
+const maxPts = (S, c) => { const L = P.d.loy; if (!L.points_enabled || !S.cust?.points || S.cust.points < (+L.points_min_redeem || 0)) return 0;
+  return Math.max(0, Math.min(S.cust.points, Math.floor(((c.sub - c.disc) * (+L.points_max_pct || 50)) / 100 / (+L.point_value || 1)))); };
 // Save the bill. Single payment modes are saved as "unpaid" then paid in full, so the amount always matches the database's total exactly.
 async function settle(S) {
   const x = P.x;
-  const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "" };
+  const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "", points_use: S.pts || 0 };
   let b;
-  if (S.mode === "split") b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, payments: Object.entries(S.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })) } }));
+  if (S.mode === "nc") { if ((S.ncWhy || "").trim().length < 2) throw new Error("Say why this bill is complimentary"); b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, points_use: 0, discount: 0, nc: true, nc_reason: S.ncWhy.trim() } })); }
+  else if (S.mode === "split") b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, payments: Object.entries(S.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })) } }));
   else { b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, unpaid: true } }));
-    if (S.mode !== "unpaid" && +b.due > 0) b = await q(sb.rpc("pos_bill_pay", { p_bill: b.id, p_mode: S.mode, p_amount: +b.due })); }
-  printBill(b); toast(b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`);
+    if (S.mode !== "unpaid" && +b.due > 0) { const pe = b.points_earned; b = { ...(await q(sb.rpc("pos_bill_pay", { p_bill: b.id, p_mode: S.mode, p_amount: +b.due }))), points_earned: pe }; } }
+  printBill(b); toast(b.nc ? `Bill ${b.bill_no} saved as complimentary` : (b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`) + (+b.points_earned ? ` · ⭐ +${b.points_earned} points` : ""));
   P.view = "tables"; P.x = null; P.settle = null; await reload();
 }
 async function refreshOpen() { const x = P.x; await load(); const g = groups().get(x.table_id ? "t:" + x.table_id : "r:" + x.ref); x.orders = g ? g.orders : []; x.total = g ? g.total : 0; if (g) x.label = g.label; drawCart(); drawItems(); }
@@ -182,23 +214,142 @@ function printKot(r, cart, x) {
     ${cart.map((c) => `<div><b>${c.qty} × ${esc(c.name)}</b>${c.note ? `<br>&nbsp;&nbsp;→ ${esc(c.note)}` : ""}</div>`).join("")}<hr></div>`, `KOT ${r.order_no}`));
 }
 
+// ---------- sizes & add-ons ----------
+// o = [[group, choice]…]; the database prices it again when the KOT is sent
+function addLine(m, o, qty) {
+  const key = m.id + JSON.stringify(o), c = P.cart.find((y) => y.key === key && !y.note);
+  let price = +m.price, label = "";
+  o.forEach(([g, ci]) => { const ch = m.options[g]?.c?.[ci]; if (ch) { price += +ch.p || 0; label += (label ? ", " : "") + ch.n; } });
+  if (c) c.qty += qty; else P.cart.push({ key, item_id: m.id, name: m.name + (label ? ` (${label})` : ""), price, qty, note: "", o });
+  P.settle = null; drawCart(); drawItems();
+}
+function optPicker(m) {
+  const sel = m.options.map((g) => (+g.min >= 1 && +g.max === 1 ? [0] : []));
+  const md = openModal(`<div class="modal-head"><h2>${esc(m.name)}</h2><button class="btn ghost" data-close>Close</button></div><div id="op-body"></div>
+    <div class="modal-foot" style="justify-content:space-between"><span class="pos-qty"><button type="button" id="op-dec" aria-label="One less">−</button><b class="num" id="op-q">1</b><button type="button" id="op-inc" aria-label="One more">+</button></span>
+    <button class="btn primary" id="op-add">Add</button></div>`);
+  let qty = 1;
+  const draw2 = () => {
+    let price = +m.price; sel.forEach((cs, g) => cs.forEach((ci) => (price += +m.options[g].c[ci].p || 0)));
+    md.querySelector("#op-body").innerHTML = m.options.map((g, gi) => `<div class="field" style="margin-bottom:12px"><label>${esc(g.n)} <span class="muted small">${+g.min >= 1 ? (+g.max === 1 ? "choose 1" : `choose ${g.min}–${g.max}`) : +g.max > 1 ? `optional, up to ${g.max}` : "optional"}</span></label>
+      <div class="chips">${g.c.map((c, ci) => `<button type="button" class="chip" data-g="${gi}" data-c="${ci}" aria-pressed="${sel[gi].includes(ci)}">${esc(c.n)}${+c.p ? ` <span class="muted">+${inr(c.p)}</span>` : ""}</button>`).join("")}</div></div>`).join("");
+    md.querySelector("#op-q").textContent = qty; md.querySelector("#op-add").textContent = `Add ${qty} · ${inr(price * qty)}`;
+  };
+  md.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-g]");
+    if (c) { const gi = +c.dataset.g, ci = +c.dataset.c, g = m.options[gi], cur = sel[gi];
+      if (+g.max === 1) sel[gi] = cur[0] === ci && +g.min < 1 ? [] : [ci];
+      else if (cur.includes(ci)) cur.splice(cur.indexOf(ci), 1); else if (cur.length < +g.max) cur.push(ci); else toast(`Up to ${g.max} in ${g.n}`, "error");
+      draw2(); }
+    if (e.target.id === "op-inc") { qty = Math.min(99, qty + 1); draw2(); }
+    if (e.target.id === "op-dec") { qty = Math.max(1, qty - 1); draw2(); }
+    if (e.target.id === "op-add") { const bad = m.options.find((g, gi) => sel[gi].length < (+g.min || 0)); if (bad) return toast(`Choose ${bad.n.toLowerCase()}`, "error");
+      closeModal(); addLine(m, sel.flatMap((cs, gi) => cs.map((ci) => [gi, ci])), qty); }
+  });
+  draw2();
+}
+const CANCEL_WHY = ["Customer changed mind", "Ordered by mistake", "Out of stock", "Taking too long", "Quality issue"];
+function cancelForm(line) {
+  formModal({ title: `Cancel ${line.name}`, submitLabel: "Cancel item", values: { qty: line.qty, why: CANCEL_WHY[0], other: "" },
+    fields: [...(line.qty > 1 ? [{ key: "qty", label: `How many (of ${line.qty})`, type: "number", min: 1, max: line.qty }] : []),
+      { key: "why", label: "Why", type: "select", options: [...CANCEL_WHY.map((w) => [w, w]), ["other", "Other…"]] }, { key: "other", label: "Other reason", placeholder: "Only if you picked Other" }],
+    onSave: async (v) => { const why = v.why === "other" ? (v.other || "").trim() : v.why; if (why.length < 2) throw new Error("Say why it is cancelled");
+      await q(sb.rpc("pos_remove_item", { p_item: line.id, p_qty: +v.qty || line.qty, p_reason: why })); await refreshOpen(); toast("Cancelled · shows in the day report"); } });
+}
+
 // ---------- bill ----------
 function printBill(b) {
   const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
   const R = (n) => "Rs." + (+n).toFixed(2), when = new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
   const lines = [{ text: biz.name, big: true, bold: true, center: true }, ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true },
-    { left: `Bill ${b.bill_no}`, right: b.table_label }, { text: when }, ...(b.customer_name ? [{ text: b.customer_name }] : []), { rule: true },
+    { left: `Bill ${b.bill_no}`, right: b.table_label }, { text: when }, ...(b.customer_name ? [{ text: b.customer_name + (b.customer_phone ? " " + b.customer_phone.slice(-10) : "") }] : []), ...(b.nc ? [{ text: "COMPLIMENTARY: " + (b.nc_reason || ""), bold: true }] : []), { rule: true },
     ...(b.items || []).map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.amount) })), { rule: true }, { left: "Subtotal", right: R(b.subtotal) },
-    ...(+b.discount ? [{ left: "Discount", right: "-" + R(b.discount) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
+    ...(+b.discount - +(b.points_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0)) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
     ...(+b.tax ? [{ left: `CGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
     { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
-    { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
+    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
   return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b>${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
-    ${row("Subtotal", inr2(b.subtotal))}${+b.discount ? row("Discount", "−" + inr2(b.discount)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${row(`CGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
+    ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0))) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${row(`CGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
     ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}<hr>
     <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`));
+}
+// ---------- split a table's bill ----------
+function splitForm(x) {
+  const lines = sentLines(x), pick = Object.fromEntries(lines.map((l) => [l.id, 0]));
+  const md = openModal(`<div class="modal-head"><h2>Split ${esc(x.label)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="small muted" style="margin-top:0">Pick what goes on the first bill. The rest stays on ${esc(x.label)} for the next bill.</p><div class="list" id="sp-l"></div>
+    <div class="modal-foot" style="justify-content:space-between"><b class="num" id="sp-t"></b><button class="btn primary" id="sp-go">Bill these</button></div>`, { wide: true });
+  const draw2 = () => { md.querySelector("#sp-l").innerHTML = lines.map((l) => `<div class="item"><div class="grow"><b>${esc(l.name)}</b><span class="muted small">${l.qty} on the table · ${inr2(l.price)} each</span></div>
+      <span class="pos-qty"><button type="button" data-sd="${l.id}" aria-label="One less">−</button><b class="num">${pick[l.id]}</b><button type="button" data-si="${l.id}" aria-label="One more">+</button></span><button type="button" class="btn sm ghost" data-sa="${l.id}">All</button></div>`).join("");
+    const t = calc(lines.filter((l) => pick[l.id]).map((l) => ({ ...l, qty: pick[l.id] }))).total; md.querySelector("#sp-t").textContent = `First bill ${inr(t)}`; };
+  md.addEventListener("click", async (e) => {
+    const i = e.target.closest("[data-si]"), d = e.target.closest("[data-sd]"), a = e.target.closest("[data-sa]");
+    if (i) { const l = lines.find((y) => y.id === i.dataset.si); pick[l.id] = Math.min(l.qty, pick[l.id] + 1); draw2(); }
+    if (d) { pick[d.dataset.sd] = Math.max(0, pick[d.dataset.sd] - 1); draw2(); }
+    if (a) { const l = lines.find((y) => y.id === a.dataset.sa); pick[l.id] = pick[l.id] === l.qty ? 0 : l.qty; draw2(); }
+    if (e.target.id === "sp-go") { const items = Object.entries(pick).filter(([, n]) => n > 0).map(([id, qty]) => ({ id, qty }));
+      if (!items.length) return toast("Pick at least one item", "error");
+      if (items.length === lines.length && items.every((it) => lines.find((l) => l.id === it.id).qty === it.qty)) return toast("That's everything. Just tap Bill instead.", "error");
+      e.target.disabled = true;
+      try { const r = await q(sb.rpc("pos_split", { p_business: BID(), p_table: x.table_id, p_items: items })); closeModal(); await load();
+        const g = groups().get("r:" + r.ref); P.x = g; P.view = "order"; P.cart = []; P.settle = newSettle(); draw(); toast(`${r.label}: bill it now`);
+      } catch (err) { toast(err.message, "error"); e.target.disabled = false; } }
+  });
+  draw2();
+}
+// pre-bill for the customer to check (not paid yet)
+function printCheck(x) {
+  const st = P.d.settings, biz = ctx().D.biz, lines = sentLines(x), c = calc(lines), R = (n) => "Rs." + (+n).toFixed(2), when = new Date().toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const merged = Object.values(lines.reduce((m, l) => { const k = l.name + "|" + l.price; m[k] = m[k] ? { ...m[k], qty: m[k].qty + l.qty } : { ...l }; return m; }, {}));
+  return tryPrint([{ text: biz.name, big: true, bold: true, center: true }, ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true }, { left: "BILL (not paid)", right: x.label, bold: true }, { text: when }, { rule: true },
+    ...merged.map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.qty * l.price) })), { rule: true }, { left: "Subtotal", right: R(c.sub) }, ...(c.serv ? [{ left: "Service charge", right: R(c.serv) }] : []),
+    ...(c.tax ? [{ left: `CGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }, { left: `SGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }] : []), { left: "TOTAL", right: "Rs." + c.total, bold: true }, { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }],
+    () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b></div><hr><b>BILL (not paid) · ${esc(x.label)}</b><br>${when}<hr>
+      ${merged.map((l) => `<div style="display:flex;justify-content:space-between"><span>${l.qty} × ${esc(l.name)}</span><span>${inr2(l.qty * l.price)}</span></div>`).join("")}<hr>
+      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div></div>`, `Bill ${x.label}`));
+}
+
+// ---------- day-end report ----------
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function drawReport() {
+  const el = $("#pos-rep"); if (!el) return;
+  const t = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); P.repFrom = P.repFrom || t; P.repTo = P.repTo || t;
+  let r; try { r = await q(sb.rpc("pos_day_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })); } catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  P.rep = r; const bm = r.by_mode || {}, bk = r.by_kind || {}, mx = Math.max(1, ...r.hours.map((h) => +h.amount));
+  const row = (a, b, strong) => `<div class="pos-rr${strong ? " g" : ""}"><span>${a}</span><span class="num">${b}</span></div>`;
+  el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px"><label class="small">From <input type="date" id="rp-f" value="${P.repFrom}" max="${t}" style="width:auto"></label><label class="small">To <input type="date" id="rp-t" value="${P.repTo}" max="${t}" style="width:auto"></label>
+      <button class="btn" data-p="rep-day" data-id="${t}">Today</button><span style="flex:1"></span><button class="btn" data-p="rep-print">🖨️ Print day close</button></div>
+    <div class="grid g4" style="margin-bottom:14px">${A.kpi("Net sales", inr(r.net), `${r.bills} bill${r.bills === 1 ? "" : "s"} · avg ${inr(r.avg)}`)}${A.kpi("Discounts", inr(r.discount), r.points_value ? `incl. ${inr(r.points_value)} in points` : "")}
+      ${A.kpi("GST collected", inr(r.tax), r.service ? `service charge ${inr(r.service)}` : "")}${A.kpi("Still unpaid", inr(r.due), r.covers_customers ? `${r.covers_customers} customer${r.covers_customers === 1 ? "" : "s"} saved` : "")}</div>
+    <div class="grid g4" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start">
+      <div class="card"><div class="card-head"><h2>Payments</h2></div>${row("Cash", inr2(bm.cash || 0))}${row("UPI", inr2(bm.upi || 0))}${row("Card", inr2(bm.card || 0))}${row("Unpaid", inr2(r.due))}${row("Total", inr2(r.net), true)}</div>
+      <div class="card"><div class="card-head"><h2>Order types</h2></div>${[["dine_in", "Dine-in"], ["takeaway", "Takeaway"], ["delivery", "Delivery"]].map(([k, l]) => row(`${l} <span class="muted small">${plural(bk[k]?.bills || 0, "bill")}</span>`, inr2(bk[k]?.amount || 0))).join("")}
+        ${row(`Complimentary <span class="muted small">${plural(r.nc.count, "bill")}</span>`, inr2(r.nc.amount))}${row(`Cancelled bills <span class="muted small">${r.cancelled.count}</span>`, inr2(r.cancelled.amount))}</div>
+      <div class="card"><div class="card-head"><h2>By hour</h2></div>${r.hours.length ? `<div class="pos-hours">${r.hours.map((h) => `<div title="${h.bills} bills · ${inr(h.amount)}"><i style="height:${Math.round((+h.amount / mx) * 100)}%"></i><span>${(h.h % 12) || 12}${h.h < 12 ? "a" : "p"}</span></div>`).join("")}</div>` : '<p class="muted small">No sales.</p>'}</div>
+    </div>
+    <div class="grid g2" style="margin-top:16px">
+      <div class="card"><div class="card-head"><h2>Categories</h2></div>${r.cats.length ? `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Category</th><th style="text-align:right">Qty</th><th style="text-align:right">Sales</th></tr></thead><tbody>${r.cats.map((c) => `<tr><td>${esc(c.cat)}</td><td class="num" style="text-align:right">${+c.qty}</td><td class="num" style="text-align:right">${inr2(c.amount)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted small">No sales.</p>'}</div>
+      <div class="card"><div class="card-head"><h2>Items</h2><span class="muted small">best sellers first</span></div>${r.items.length ? `<div class="table-wrap" style="max-height:420px;overflow:auto"><table style="min-width:0"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Sales</th></tr></thead><tbody>${r.items.map((c) => `<tr><td>${esc(c.name)}<br><span class="small muted">${esc(c.cat)}</span></td><td class="num" style="text-align:right">${+c.qty}</td><td class="num" style="text-align:right">${inr2(c.amount)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted small">No sales.</p>'}</div>
+    </div>
+    ${r.voids.length || r.nc.list.length || r.cancelled.list.length ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Cancellations & complimentary</h2></div><div class="list">
+      ${r.voids.map((v) => `<div class="item"><div class="grow"><b>${v.qty} × ${esc(v.item)}</b><span class="muted small">Cancelled after KOT · ${esc(v.label)} · ${new Date(v.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} · ${esc(v.reason)}</span></div><span class="num">${inr2(v.amount)}</span></div>`).join("")}
+      ${r.nc.list.map((v) => `<div class="item"><div class="grow"><b>Bill ${v.no} · ${esc(v.label)}</b><span class="muted small">Complimentary · ${esc(v.reason)}</span></div><span class="num">${inr2(v.amount)}</span></div>`).join("")}
+      ${r.cancelled.list.map((v) => `<div class="item"><div class="grow"><b>Bill ${v.no} · ${esc(v.label)}</b><span class="muted small">Bill cancelled${v.note ? " · " + esc(v.note) : ""}</span></div><span class="num">${inr2(v.amount)}</span></div>`).join("")}</div></div>` : ""}`;
+  $("#rp-f").onchange = (e) => { P.repFrom = e.target.value; if (P.repTo < P.repFrom) P.repTo = P.repFrom; drawReport(); };
+  $("#rp-t").onchange = (e) => { P.repTo = e.target.value; if (P.repTo < P.repFrom) P.repFrom = P.repTo; drawReport(); };
+}
+function printDayClose() {
+  const r = P.rep; if (!r) return; const biz = ctx().D.biz, R = (n) => "Rs." + (+n).toFixed(2), bm = r.by_mode || {};
+  const span = P.repFrom === P.repTo ? P.repFrom : `${P.repFrom} to ${P.repTo}`;
+  const lines = [{ text: biz.name, big: true, bold: true, center: true }, { text: "DAY CLOSE " + span, bold: true, center: true }, { text: "Printed " + new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" }), center: true }, { rule: true },
+    { left: "Bills", right: String(r.bills) }, { left: "Gross sales", right: R(r.gross) }, { left: "Discounts", right: "-" + R(r.discount) }, ...(+r.service ? [{ left: "Service charge", right: R(r.service) }] : []),
+    { left: "GST", right: R(r.tax) }, { left: "NET SALES", right: R(r.net), bold: true }, { rule: true }, { left: "Cash", right: R(bm.cash || 0) }, { left: "UPI", right: R(bm.upi || 0) }, { left: "Card", right: R(bm.card || 0) }, { left: "Unpaid", right: R(r.due) },
+    { rule: true }, { left: `Complimentary (${r.nc.count})`, right: R(r.nc.amount) }, { left: `Cancelled bills (${r.cancelled.count})`, right: R(r.cancelled.amount) }, { left: `Items cancelled (${r.voids.length})`, right: R(r.voids.reduce((t, v) => t + +v.amount, 0)) },
+    { rule: true }, { text: "CATEGORIES", bold: true }, ...r.cats.map((c) => ({ left: `${c.cat} (${+c.qty})`, right: R(c.amount) })), { rule: true }, { text: "ITEMS", bold: true }, ...r.items.map((c) => ({ left: `${+c.qty} x ${c.name}`, right: R(c.amount) })), { rule: true }];
+  const row = (a, b, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700" : ""}"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
+  tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px">${lines.map((l) => (l.rule ? "<hr>" : l.left != null ? row(l.left, l.right, l.bold) : `<div style="${l.center ? "text-align:center;" : ""}${l.bold ? "font-weight:700;" : ""}">${esc(l.text)}</div>`)).join("")}</div>`, `Day close ${span}`));
 }
 function printerForm() {
   const c = printerCfg();
@@ -235,8 +386,7 @@ function settingsForm() {
 document.addEventListener("click", async (e) => {
   if (!$("#pos-view")) return;
   const cat = e.target.closest("#pos-cats [data-cat]"); if (cat) { P.cat = cat.dataset.cat; $$("#pos-cats [data-cat]").forEach((y) => y.setAttribute("aria-pressed", y === cat)); return drawItems(); }
-  const it = e.target.closest("#pos-items [data-it]"); if (it) { const m = P.d.items.find((i) => i.id === it.dataset.it), c = P.cart.find((y) => y.item_id === m.id && !y.note);
-    if (c) c.qty++; else P.cart.push({ item_id: m.id, name: m.name, price: +m.price, qty: 1, note: "" }); P.settle = null; drawCart(); drawItems(); return; }
+  const it = e.target.closest("#pos-items [data-it]"); if (it) { const m = P.d.items.find((i) => i.id === it.dataset.it); if ((m.options || []).length) return optPicker(m); addLine(m, [], 1); return; }
   const el = e.target.closest("[data-p]"); if (!el || !$("#pos-view").contains(el)) return;
   const a = el.dataset.p, id = el.dataset.id;
   try {
@@ -245,6 +395,8 @@ document.addEventListener("click", async (e) => {
     if (a === "open") return openOrder(id);
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
+    if (a === "rep-print") return printDayClose();
+    if (a === "rep-day") { P.repFrom = P.repTo = id; return drawReport(); }
     if (a === "printer") return printerForm();
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
     if (a === "reprint") return printBill(b);
@@ -273,6 +425,6 @@ export function registerPos(api) {
     try { await load(); draw(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     clearInterval(P.timer);
     P.timer = setInterval(async () => { if (!A.isRoute("pos")) { document.body.classList.remove("pos-mode"); return clearInterval(P.timer); }
-      if (document.querySelector(".modal") || P.view === "order") return; try { await load(); draw(); } catch {} }, 15000);
+      if (document.querySelector(".modal") || P.view === "order" || P.view === "report") return; try { await load(); draw(); } catch {} }, 15000);
   };
 }

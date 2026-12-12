@@ -445,3 +445,21 @@ body.pos-mode #pos-view{display:flex;flex-direction:column;height:100%;min-heigh
 .flow-key{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
 .age-b{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .age-b b{font-size:18px}
+/* POS upgrade: printed tables, legend, short codes, options, extra actions, report */
+.pos-t.printed{border-color:#2563eb;background:color-mix(in srgb,#2563eb 12%,transparent)}
+.pos-sec{margin:14px 0 6px;font-size:14px;color:var(--muted)}
+.pos-keys{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.pos-key{display:inline-flex;align-items:center;gap:5px}.pos-key::before{content:"";width:12px;height:12px;border-radius:3px;border:2px solid var(--good);background:var(--good-soft)}
+.pos-key.busy::before{border-color:var(--accent);background:var(--accent-soft)}.pos-key.printed::before{border-color:#2563eb;background:color-mix(in srgb,#2563eb 12%,transparent)}.pos-key.late::before{border-color:var(--bad);background:var(--bad-soft)}
+.pos-code{font-size:11px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--line);color:var(--ink)}
+.pos-opt{font-size:11px;color:var(--accent)}
+.pos-more{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.pos-more .btn{flex:1}
+.pos-cust{display:grid;grid-template-columns:1.5fr 1fr;gap:6px;margin-bottom:6px}.pos-cust .phone-in{min-width:0}
+.pos-custinfo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:8px;background:var(--accent-soft);margin-bottom:6px}
+.pos-chips{display:flex;flex-wrap:wrap;gap:6px}.pos-chips button{padding:8px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);font:inherit;cursor:pointer}
+.pos-chips button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:700}
+.pos-rr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}.pos-rr.g{font-weight:800;border:0}
+.pos-hours{display:flex;align-items:flex-end;gap:4px;height:140px}.pos-hours div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:10px;color:var(--muted)}
+.pos-hours i{display:block;width:100%;min-height:2px;border-radius:4px 4px 0 0;background:var(--accent)}
+@media (max-width:600px){.pos-cust{grid-template-columns:1fr}}
+.pos-hours div{max-width:46px}
