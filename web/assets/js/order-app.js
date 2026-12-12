@@ -23,6 +23,8 @@ function subFromUrl() {
   return "";
 }
 const SUB = subFromUrl();
+// All-restaurants app (Zomato-style home): /eat, or the fooddeliveryapp home page
+const MARKET = !SUB && (/^\/eat\/?$/.test(location.pathname) || (/^fooddeliveryapp\./.test(location.hostname) && /^\/(index\.html)?$/.test(location.pathname)));
 const CK = `fd_cart_${SUB}`;
 const S = { store: null, user: null, cart: load(CK, {}), veg: false, qtext: "", cat: "", mode: load("fd_mode", "delivery"), pay: "online", coupon: "", addr: null, quote: null, note: "", board: null };
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
@@ -31,9 +33,24 @@ function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; 
 const route = () => location.hash.slice(1).split("=")[0] || "menu";
 const items = () => S.store?.items || [];
 const itemById = (id) => items().find((i) => i.id === id);
-const cartList = () => Object.entries(S.cart).map(([id, qty]) => ({ it: itemById(id), qty })).filter((x) => x.it && x.qty > 0);
+// cart: { key: { id, qty, o:[[group, choice]…] } }, key = id|options (older carts were { id: qty })
+const okey = (id, o = []) => id + "|" + JSON.stringify(o);
+function optInfo(it, o = []) {
+  let unit = +it.price; const names = [];
+  for (const [g, c] of o) { const ch = it.options?.[g]?.c?.[c]; if (!ch) return null; unit += +ch.p || 0; names.push(ch.n); }
+  return { unit, label: names.join(", ") };
+}
+const cartList = () => Object.entries(S.cart).map(([key, v]) => {
+  const x = typeof v === "number" ? { id: key.split("|")[0], qty: v, o: [] } : v; const it = itemById(x.id); const oi = it && optInfo(it, x.o || []);
+  return { key, it, qty: x.qty, o: x.o || [], unit: oi?.unit, label: oi?.label || "" };
+}).filter((x) => x.it && x.qty > 0 && x.unit != null);
 const cartCount = () => cartList().reduce((t, x) => t + x.qty, 0);
-const cartSum = () => cartList().reduce((t, x) => t + x.qty * x.it.price, 0);
+const cartSum = () => cartList().reduce((t, x) => t + x.qty * x.unit, 0);
+const itemQty = (id) => cartList().filter((x) => x.it.id === id).reduce((t, x) => t + x.qty, 0);
+function addToCart(id, o = [], d = 1) {
+  const k = okey(id, o), cur = S.cart[k]; const q = Math.max(0, Math.min(50, (typeof cur === "number" ? cur : cur?.qty || 0) + d));
+  if (q) S.cart[k] = { id, qty: q, o }; else delete S.cart[k]; save(CK, S.cart);
+}
 const ft = (t) => `<span class="ft ${t === "nonveg" ? "nonveg" : t === "egg" ? "egg" : ""}" title="${t === "nonveg" ? "Non-veg" : t === "egg" ? "Egg" : "Veg"}"></span>`;
 async function fn(name, body) {
   const { data, error } = await sb.functions.invoke(name, { body });
@@ -45,6 +62,7 @@ const rpc = async (f, a) => { const { data, error } = await sb.rpc(f, a); if (er
 
 /* ---------------- boot ---------------- */
 async function boot() {
+  if (MARKET) return bootMarket();
   if (!SUB) { $("#app").innerHTML = `<div class="empty"><h2>Page not found</h2><p>Check the link you were given.</p><p><a href="/">Go to the home page</a></p></div>`; return; }
   const { data: ss } = await sb.auth.getSession(); S.user = ss?.session?.user || null;
   sb.auth.onAuthStateChange((_e, s) => { const was = S.user?.id; S.user = s?.user || null; if (was !== S.user?.id) refresh(); });
@@ -60,7 +78,7 @@ async function refresh() {
   document.title = `${S.store.name} · Order online`;
   if (!S.store.live && !S.store.owner) { $("#app").innerHTML = `<div class="empty">${S.store.logo_url ? `<img src="${esc(S.store.logo_url)}" style="width:80px;border-radius:18px">` : ""}<h2>${esc(S.store.name)}</h2><p>Online ordering is coming soon.</p></div>`; return; }
   // drop cart lines that are no longer on the menu
-  for (const id of Object.keys(S.cart)) if (!itemById(id)) delete S.cart[id];
+  for (const k of Object.keys(S.cart)) { const v = S.cart[k]; const id = typeof v === "number" ? k : v.id; if (!itemById(id)) delete S.cart[k]; else if (typeof v === "number") { delete S.cart[k]; S.cart[okey(id)] = { id, qty: v, o: [] }; } }
   render();
 }
 
@@ -97,13 +115,14 @@ function menuView() {
   const offers = [...(st.banners || []).map((b) => `<div class="offer" ${b.image_url ? `style="background-image:linear-gradient(90deg,#000a,#0003),url('${esc(b.image_url)}')"` : ""}><b>${esc(b.title)}</b><span>${esc(b.subtitle)}</span>${b.coupon_code ? `<br><code>${esc(b.coupon_code)}</code>` : ""}</div>`),
     ...(st.coupons || []).map((c) => `<div class="offer cp"><b>${c.kind === "percent" ? `${+c.value}% OFF${c.max_off ? ` up to ${inr(c.max_off)}` : ""}` : c.kind === "flat" ? `${inr(c.value)} OFF` : "FREE DELIVERY"}</b><span>${esc(c.title || "")}${+c.min_order ? ` On orders above ${inr(c.min_order)}.` : ""}${c.first_order ? " First order only." : ""}</span><br><code>${esc(c.code)}</code></div>`)];
   const dish = (i) => {
-    const n = S.cart[i.id] || 0;
+    const n = itemQty(i.id), hasOpt = (i.options || []).length > 0;
     const btn = !i.available ? `<div class="so">Sold out</div>` : n ? `<div class="add has"><button data-a="minus" data-id="${i.id}" aria-label="Remove one">−</button><span class="n">${n}</span><button data-a="plus" data-id="${i.id}" aria-label="Add one">+</button></div>` : `<div class="add"><button data-a="plus" data-id="${i.id}" style="width:100%">ADD</button></div>`;
+    const custom = hasOpt && i.available ? `<div class="small muted" style="margin-top:4px">customisable</div>` : "";
     return `<div class="dish"><div class="i">${ft(i.food_type)}${i.bestseller ? '<span class="best">★ Bestseller</span>' : ""}<div class="nm">${esc(i.name)}</div><div class="pr">${inr(i.price)}</div>${i.description ? `<div class="ds">${esc(i.description)}</div>` : ""}</div>
-      <div class="pic ${i.image_url ? "" : "nopic"}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : ""}${btn}</div></div>`;
+      <div class="pic ${i.image_url ? "" : "nopic"}">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : ""}${btn}${custom}</div></div>`;
   };
   return `<header class="hero" style="${st.cover_url ? `background-image:url('${esc(st.cover_url)}')` : `background:linear-gradient(135deg,var(--brand),#ff8a3d)`}">
-      <div class="tb"><span></span>${st.phone ? `<a class="pillbtn" href="tel:+${esc(st.phone)}">📞 Call</a>` : ""}</div></header>
+      <div class="tb">${!IN_APP && st.on_market ? `<a class="pillbtn" href="/eat">‹ All restaurants</a>` : "<span></span>"}${st.phone ? `<a class="pillbtn" href="tel:+${esc(st.phone)}">📞 Call</a>` : ""}</div></header>
     <div class="wrap"><div class="info">${st.logo_url ? `<img src="${esc(st.logo_url)}" alt="">` : ""}<div style="flex:1;min-width:0"><h1>${esc(st.name)}</h1><div class="cu">${esc(st.cuisines || st.tagline || "")}</div>
       <div class="row">${st.rating?.count ? `<span class="rate">${st.rating.avg} ★</span><span>${st.rating.count} ratings</span>·` : ""}<span>🕒 ${deliveryTxt}</span>·<span>${esc(st.city || "")}</span></div></div></div>
     ${!st.live ? `<div class="closed">Preview: your store goes live for customers once the setup is paid.</div>` : !st.open_now ? `<div class="closed">Closed now. ${st.accepting ? `Open ${t12(st.open_time)} – ${t12(st.close_time)}${st.closed_days?.length ? `, closed ${st.closed_days.map((d) => days[d]).join(", ")}` : ""}.` : "Not taking orders right now."} You can still look at the menu.</div>` : ""}
@@ -179,7 +198,7 @@ async function checkout() {
   S._saved = saved; await drawCheckout();
 }
 async function requote() {
-  const p = { sub: SUB, items: cartList().map((x) => ({ id: x.it.id, qty: x.qty })), mode: S.mode, pay: S.pay, coupon: S.coupon, lat: S.addr?.lat ?? null, lng: S.addr?.lng ?? null };
+  const p = { sub: SUB, items: cartList().map((x) => ({ id: x.it.id, qty: x.qty, o: x.o })), mode: S.mode, pay: S.pay, coupon: S.coupon, lat: S.addr?.lat ?? null, lng: S.addr?.lng ?? null, when: S.when || null };
   try { S.quote = await rpc("fd_quote", { p }); } catch (e) { S.quote = { error: e.message }; }
 }
 async function drawCheckout() {
@@ -189,12 +208,13 @@ async function drawCheckout() {
   const st = S.store, qt = S.quote || {}, porter = S.mode === "delivery" && st.delivery_by === "porter";
   const codOk = st.cod_on && !porter;
   el.innerHTML = `
-    <div class="card">${cartList().map((x) => `<div class="line"><span>${ft(x.it.food_type)} ${esc(x.it.name)}</span><span style="display:flex;gap:10px;align-items:center"><span class="add has" style="min-width:84px;height:30px"><button data-a="minus" data-id="${x.it.id}">−</button><span class="n">${x.qty}</span><button data-a="plus" data-id="${x.it.id}">+</button></span>${inr(x.qty * x.it.price)}</span></div>`).join("")}
+    <div class="card">${cartList().map((x) => `<div class="line"><span>${ft(x.it.food_type)} ${esc(x.it.name)}${x.label ? `<br><span class="small muted">${esc(x.label)}</span>` : ""}</span><span style="display:flex;gap:10px;align-items:center"><span class="add has" style="min-width:84px;height:30px"><button data-a="kminus" data-k="${esc(x.key)}">−</button><span class="n">${x.qty}</span><button data-a="kplus" data-k="${esc(x.key)}">+</button></span>${inr(x.qty * x.unit)}</span></div>`).join("")}
       <div class="fld" style="margin:10px 0 0"><input id="note" placeholder="Cooking requests (less spicy, no onion…)" value="${esc(S.note)}" maxlength="200"></div></div>
     ${st.delivery_on && st.pickup_on ? `<div class="seg" style="margin-bottom:12px"><button data-a="mode" data-v="delivery" aria-pressed="${S.mode === "delivery"}">Delivery</button><button data-a="mode" data-v="pickup" aria-pressed="${S.mode === "pickup"}">Pickup</button></div>` : ""}
     ${S.mode === "delivery" ? `<div class="card"><h3>Deliver to</h3>${S.addr ? `<p style="margin:0 0 8px"><b>${esc(S.addr.label || "Address")}</b><br><span class="small">${esc(S.addr.line)}${S.addr.landmark ? ", " + esc(S.addr.landmark) : ""}</span></p>` : `<p class="small muted">Add where we should deliver.</p>`}
       <div style="display:flex;gap:8px;flex-wrap:wrap">${(S._saved || []).filter((a) => a.id !== S.addr?.id).slice(0, 3).map((a) => `<button class="btn sm" data-a="useaddr" data-id="${a.id}">${esc(a.label)}: ${esc(a.line.slice(0, 22))}…</button>`).join("")}<button class="btn sm" data-a="newaddr">+ New address</button></div></div>`
     : `<div class="card"><h3>Pickup from</h3><p class="small" style="margin:0">${esc(st.address || st.name)}${st.lat ? ` · <a href="https://maps.google.com/?q=${st.lat},${st.lng}" target="_blank" rel="noopener">Directions</a>` : ""}</p></div>`}
+    ${scheduleCard()}
     <div class="card"><h3>Offers</h3><div style="display:flex;gap:8px"><input id="cp" placeholder="Coupon code" value="${esc(S.coupon)}" style="flex:1;border:1px solid #ddd;border-radius:12px;padding:10px;text-transform:uppercase"><button class="btn sm" data-a="coupon">Apply</button></div>
       ${qt.coupon_message ? `<p class="small ${qt.discount > 0 ? "ok" : ""}" style="margin:6px 0 0;${qt.discount > 0 ? "" : "color:#a51d1d"}">${esc(qt.coupon_message)}</p>` : ""}
       ${(st.coupons || []).length && !S.coupon ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${st.coupons.map((c) => `<button class="chip" data-a="pickcp" data-code="${esc(c.code)}">${esc(c.code)}</button>`).join("")}</div>` : ""}</div>
@@ -209,9 +229,9 @@ async function drawCheckout() {
       ${+qt.tax ? `<div class="line"><span>GST ${+qt.tax_rate}%${qt.tax_inclusive ? " (included)" : ""}</span><span>${qt.tax_inclusive ? "" : inr(qt.tax)}</span></div>` : ""}
       ${+qt.convenience_fee ? `<div class="line"><span>Payment convenience fee</span><span>${inr(qt.convenience_fee)}</span></div>` : ""}
       <div class="line t"><span>To pay</span><span>${inr(qt.total)}</span></div></div>
-    ${qt.error ? `<div class="err">${esc(qt.error)}</div>` : !st.open_now && st.live ? `<div class="err">The restaurant is closed right now.</div>` : ""}
+    ${qt.error ? `<div class="err">${esc(qt.error)}</div>` : !st.open_now && st.live && !S.when ? `<div class="err">The restaurant is closed right now.${st.schedule_on ? " Pick a time above to order for later." : ""}</div>` : ""}
     <div id="lg"></div>
-    <button class="btn pri" data-a="place" ${qt.error || (!st.open_now && st.live) ? "disabled" : ""}>${S.user ? (S.pay === "online" ? `Pay ${inr(qt.total)}` : `Place order · ${inr(qt.total)}`) : "Sign in to order"}</button>`;
+    <button class="btn pri" data-a="place" ${qt.error || (!st.open_now && st.live && !S.when) ? "disabled" : ""}>${S.user ? (S.pay === "online" ? `Pay ${inr(qt.total)}` : `Place order · ${inr(qt.total)}`) : "Sign in to order"}</button>`;
   $("#note").oninput = (e) => (S.note = e.target.value);
 }
 function newAddress() {
@@ -235,9 +255,9 @@ async function place(btn) {
   if (S.mode === "delivery" && !S.addr) return toast("Add your delivery address");
   btn.disabled = true; btn.textContent = "Placing order…";
   try {
-    const o = await rpc("fd_place_order", { p: { sub: SUB, items: cartList().map((x) => ({ id: x.it.id, qty: x.qty })), mode: S.mode, pay: S.pay, coupon: S.coupon, note: S.note,
+    const o = await rpc("fd_place_order", { p: { sub: SUB, items: cartList().map((x) => ({ id: x.it.id, qty: x.qty, o: x.o })), mode: S.mode, pay: S.pay, coupon: S.coupon, note: S.note, when: S.when || null,
       lat: S.addr?.lat ?? null, lng: S.addr?.lng ?? null, address: S.mode === "delivery" ? { label: S.addr.label, name: S.addr.name, line: S.addr.line, landmark: S.addr.landmark, pincode: S.addr.pincode, lat: S.addr.lat, lng: S.addr.lng } : null } });
-    S.cart = {}; save(CK, S.cart); S.coupon = ""; S.note = "";
+    S.cart = {}; save(CK, S.cart); S.coupon = ""; S.note = ""; S.when = "";
     if (o.pay === "online") await payNow(o);
     closeSheet(); location.hash = `#track=${o.id}.${o.token}`;
   } catch (e) { toast(e.message); btn.disabled = false; drawCheckout(); }
@@ -264,6 +284,43 @@ async function payNow(o) {
   });
 }
 
+/* ---------------- dish options ---------------- */
+function pickOptions(it) {
+  openSheet(`<h2>${esc(it.name)} <button class="x" data-a="close" aria-label="Close">×</button></h2>
+    ${(it.options || []).map((g, gi) => { const one = (+g.max || 1) === 1;
+      return `<div class="card"><h3>${esc(g.n)} <span class="small muted">${+g.min ? (one ? "· pick 1" : `· pick ${g.min}–${g.max}`) : one ? "· optional" : `· up to ${g.max}`}</span></h3>
+        ${g.c.map((c, ci) => `<label class="opt"><input type="${one ? "radio" : "checkbox"}" name="og${gi}" value="${ci}" ${one && +g.min && ci === 0 ? "checked" : ""}><span style="flex:1">${esc(c.n)}</span><span>${+c.p ? "+" + inr(c.p) : ""}</span></label>`).join("")}</div>`; }).join("")}
+    <div class="ord" style="gap:12px"><span class="add has" style="min-width:100px;height:44px"><button data-a="oq" data-d="-1">−</button><span class="n" id="oq">1</span><button data-a="oq" data-d="1">+</button></span>
+      <button class="btn pri" data-a="optadd" data-id="${it.id}" id="optbtn" style="flex:1">Add item</button></div>`);
+  $("#sheet").onchange = optTotal; $("#sheet").dataset.item = it.id; optTotal();
+}
+function optTotal() {
+  const it = itemById($("#sheet").dataset.item), btn = $("#optbtn"); if (!it || !btn) return;
+  let u = +it.price; (it.options || []).forEach((g, gi) => document.querySelectorAll(`[name="og${gi}"]:checked`).forEach((x) => (u += +g.c[+x.value]?.p || 0)));
+  btn.textContent = `Add item · ${inr(u * (+$("#oq").textContent || 1))}`;
+}
+
+/* ---------------- order for later ---------------- */
+function slots() {
+  const st = S.store, out = [], step = 30 * 6e4, start = Date.now() + (st.prep_minutes + 20) * 6e4, end = Date.now() + st.schedule_days * 864e5;
+  const [oh, om] = String(st.open_time).split(":").map(Number), [ch, cm] = String(st.close_time).split(":").map(Number);
+  for (let t = Math.ceil(start / step) * step; t <= end && out.length < 200; t += step) {
+    const d = new Date(t), ist = new Date(t + (330 + d.getTimezoneOffset()) * 6e4), mins = ist.getHours() * 60 + ist.getMinutes(), o = oh * 60 + om, c = ch * 60 + cm;
+    if ((st.closed_days || []).includes(ist.getDay())) continue;
+    if (c > o ? mins < o || mins > c : mins < o && mins > c) continue;
+    out.push(d);
+  }
+  return out;
+}
+function scheduleCard() {
+  const st = S.store; if (!st.schedule_on) return "";
+  const list = slots(); if (!list.length) return "";
+  const day = (d) => { const t = new Date(); const dd = Math.round((new Date(d.toDateString()) - new Date(t.toDateString())) / 864e5); return dd === 0 ? "Today" : dd === 1 ? "Tomorrow" : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }); };
+  const sel = S.when ? new Date(S.when) : null;
+  return `<div class="card"><h3>When</h3><div class="seg" style="margin-bottom:${sel || !st.open_now ? 10 : 0}px"><button data-a="when" data-v="" aria-pressed="${!S.when}" ${st.open_now ? "" : "disabled"}>${st.open_now ? "Now" : "Closed now"}</button><button data-a="whenpick" aria-pressed="${!!S.when}">${sel ? day(sel) + ", " + sel.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "Schedule for later"}</button></div>
+    <select id="whensel" style="width:100%;border:1px solid #ddd;border-radius:12px;padding:10px;${S.when || !st.open_now ? "" : "display:none"}"><option value="">Pick a time…</option>${list.map((d) => `<option value="${d.toISOString()}" ${sel && +sel === +d ? "selected" : ""}>${day(d)}, ${d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</option>`).join("")}</select></div>`;
+}
+
 /* ---------------- tracking ---------------- */
 let trackTimer;
 async function drawTrack() {
@@ -279,10 +336,11 @@ async function drawTrack() {
     : [["new", "Order placed"], ["preparing", "Being prepared"], ["ready", "Ready for pickup"], ["delivered", "Picked up"]];
   const ix = Math.max(0, flow.findIndex((f) => f[0] === (o.status === "served" ? "delivered" : o.status)));
   const bad = ["cancelled", "rejected"].includes(o.status), waitPay = o.status === "pending_payment";
-  const eta = o.accepted_at && o.prep_minutes ? new Date(new Date(o.accepted_at).getTime() + (o.prep_minutes + (deliv ? 20 : 0)) * 6e4) : null;
+  const sched = o.scheduled_for ? new Date(o.scheduled_for) : null;
+  const eta = sched || (o.accepted_at && o.prep_minutes ? new Date(new Date(o.accepted_at).getTime() + (o.prep_minutes + (deliv ? 20 : 0)) * 6e4) : null);
   const head = bad ? `<div class="big" style="color:#a51d1d">${o.status === "rejected" ? "Restaurant couldn't take this order" : "Order cancelled"}</div><p>${esc(o.reject_reason || "")}${o.pay_status === "refund_due" || o.pay_status === "refunded" ? " Your money will be refunded to the same account in 5–7 working days." : ""}</p>`
     : waitPay ? `<div class="big">Payment pending</div><p class="small muted">Finish paying to send this order to the restaurant.</p><button class="btn pri" data-a="retrypay" data-id="${o.id}" data-t="${token}">Pay ${inr(o.total)}</button>`
-    : `<div class="small muted">Order #${o.order_no} · ${esc(o.restaurant)}</div><div class="big">${STATUS_TXT[o.status] || o.status}</div>${eta && !["delivered", "served"].includes(o.status) ? `<p class="small">Expected by about ${eta.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</p>` : ""}`;
+    : `<div class="small muted">Order #${o.order_no} · ${esc(o.restaurant)}</div><div class="big">${STATUS_TXT[o.status] || o.status}</div>${eta && !["delivered", "served"].includes(o.status) ? `<p class="small">${sched ? `Scheduled for ${sched.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : `Expected by about ${eta.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`}</p>` : ""}`;
   el.innerHTML = `<div class="card">${head}
       ${!bad && !waitPay ? `<ul class="steps">${flow.map((f, i) => `<li class="${i < ix ? "done" : i === ix ? (o.status === "delivered" || o.status === "served" ? "done" : "now") : ""}">${f[1]}</li>`).join("")}</ul>` : ""}
       ${o.rider_name || o.tracking_url ? `<div class="card" style="margin:6px 0 0">🛵 ${esc(o.rider_name || "Delivery partner")} ${o.rider_phone ? `· <a href="tel:${esc(o.rider_phone)}">Call rider</a>` : ""} ${o.tracking_url ? `· <a href="${esc(o.tracking_url)}" target="_blank" rel="noopener">Live tracking</a>` : ""}</div>` : ""}
@@ -303,6 +361,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.name === "pay") { S.pay = e.target.value; drawCheckout(); }
+  if (e.target.id === "whensel") { S.when = e.target.value; drawCheckout(); }
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-a]"); if (!b) { if (e.target.id === "sheet") closeSheet(); return; }
@@ -311,10 +370,25 @@ document.addEventListener("click", async (e) => {
   try {
     if (a === "plus" || a === "minus") {
       const it = itemById(id); if (!it?.available) return;
-      S.cart[id] = Math.max(0, Math.min(50, (S.cart[id] || 0) + (a === "plus" ? 1 : -1))); if (!S.cart[id]) delete S.cart[id]; save(CK, S.cart);
-      if (inSheet) { if (!cartCount()) { closeSheet(); render(); } else drawCheckout(); } else render();
-      return;
+      const lines = cartList().filter((x) => x.it.id === id);
+      if (a === "plus") { if ((it.options || []).length) return pickOptions(it); addToCart(id, [], 1); }
+      else { const last = lines[lines.length - 1]; if (!last) return; if (lines.length > 1) toast("Removed one. Change the rest in the cart."); addToCart(id, last.o, -1); }
+      return render();
     }
+    if (a === "kplus" || a === "kminus") {
+      const v = S.cart[b.dataset.k]; if (!v) return; addToCart(v.id, v.o || [], a === "kplus" ? 1 : -1);
+      if (!cartCount()) { closeSheet(); return render(); } return drawCheckout();
+    }
+    if (a === "optadd") {
+      const it = itemById(id), o = []; let bad = "";
+      (it.options || []).forEach((g, gi) => { const picked = [...document.querySelectorAll(`[name="og${gi}"]:checked`)].map((x) => [gi, +x.value]);
+        if (picked.length < (+g.min || 0)) bad ||= `Choose ${g.n.toLowerCase()}`; if (picked.length > (+g.max || 1)) bad ||= `Up to ${g.max} in ${g.n.toLowerCase()}`; o.push(...picked); });
+      if (bad) return toast(bad);
+      addToCart(id, o, Math.max(1, +$("#oq").textContent || 1)); closeSheet(); return render();
+    }
+    if (a === "oq") { const el = $("#oq"); el.textContent = Math.max(1, Math.min(20, +el.textContent + (+b.dataset.d))); return optTotal(); }
+    if (a === "whenpick") { const el = $("#whensel"); el.style.display = ""; el.focus(); return; }
+    if (a === "when") { S.when = b.dataset.v || ""; return drawCheckout(); }
     if (a === "veg") { S.veg = !S.veg; return render(); }
     if (a === "cat") { document.getElementById("c-" + id)?.scrollIntoView({ behavior: "smooth" }); return; }
     if (a === "checkout") return checkout();
@@ -340,8 +414,12 @@ document.addEventListener("click", async (e) => {
     if (a === "rate") { const n = +($(".stars")?.dataset.n || 0); if (!n) return toast("Tap the stars first"); await rpc("fd_rate", { p_id: id, p_stars: n, p_note: $("#rnote")?.value || "" }); toast("Thanks for rating!"); return drawTrack(); }
     if (a === "reorder") {
       const o = ($("#olist")._list || []).find((x) => x.id === id); let n = 0;
-      for (const i of o?.items || []) { const it = itemById(i.id); if (it?.available) { S.cart[it.id] = (S.cart[it.id] || 0) + i.qty; n++; } }
-      save(CK, S.cart); if (!n) return toast("Those dishes aren't available right now"); location.hash = ""; return checkout();
+      for (const i of o?.items || []) { const it = itemById(i.id); if (!it?.available) continue;
+        // rebuild the chosen options from their names; skip the dish if they no longer exist
+        const oo = []; let ok = true;
+        for (const c of i.options || []) { const gi = (it.options || []).findIndex((g) => g.n === c.g); const ci = gi < 0 ? -1 : it.options[gi].c.findIndex((x) => x.n === c.c); if (ci < 0) { ok = false; break; } oo.push([gi, ci]); }
+        if (!ok || (!oo.length && (it.options || []).some((g) => +g.min > 0))) continue;
+        addToCart(it.id, oo, i.qty); n++; } if (!n) return toast("Those dishes aren't available right now"); location.hash = ""; return checkout();
     }
     if (a === "deladdr") { await sb.from("fd_addresses").delete().eq("id", id); return drawAddrs(); }
     if (a === "logout") { await sb.auth.signOut(); S.user = null; return render(); }
@@ -364,3 +442,68 @@ function setupPwa() {
 }
 
 boot();
+
+
+/* ---------------- all-restaurants app (/eat) ---------------- */
+const M = { list: [], q: "", veg: false, open: false, loc: load("fd_loc", null), user: null };
+async function bootMarket() {
+  document.title = "Order food online · Branditude";
+  const { data: ss } = await sb.auth.getSession(); M.user = S.user = ss?.session?.user || null;
+  sb.auth.onAuthStateChange((_e, s2) => { M.user = S.user = s2?.user || null; });
+  window.addEventListener("hashchange", drawMarket);
+  await fetchMarket(); drawMarket();
+}
+async function fetchMarket() {
+  try { M.list = await rpc("fd_market", { p: { q: M.q, lat: M.loc?.lat ?? null, lng: M.loc?.lng ?? null } }); } catch (e) { M.err = e.message; }
+}
+function marketTabs(r) {
+  return `<nav class="tabs"><a href="#" ${r === "" ? 'aria-current="page"' : ""}>${svg("menu")}Home</a><a href="#orders" ${r === "orders" ? 'aria-current="page"' : ""}>${svg("orders")}Orders</a><a href="#account" ${r === "account" ? 'aria-current="page"' : ""}>${svg("account")}${M.user ? "Account" : "Sign in"}</a></nav>`;
+}
+function drawMarket() {
+  const r = location.hash.slice(1).split("=")[0];
+  if (r === "orders" || r === "account") {
+    $("#app").innerHTML = `<div class="wrap" style="padding:12px"><h2 style="margin:4px 0 12px">${r === "orders" ? "Your orders" : "Account"}</h2><div id="mx"></div></div>` + marketTabs(r);
+    const el = $("#mx");
+    if (!M.user) { el.innerHTML = `<div class="card"><h3>Sign in with your mobile</h3><div id="login"></div></div>`; drawLogin($("#login"), drawMarket); return; }
+    if (r === "account") { el.innerHTML = `<div class="card"><p>${esc(M.user.phone ? "+" + M.user.phone : M.user.email || "")}</p><button class="btn sm" data-m="logout">Sign out</button></div>
+      <div class="card"><h3>Own a restaurant?</h3><p class="small muted">Get your own ordering website and app with 0% commission.</p><a class="btn sm" href="/restaurant-app">See plans</a></div>`; return; }
+    el.innerHTML = '<div class="boot"><span class="spin"></span></div>';
+    rpc("fd_my_orders", { p_sub: null }).then((list) => {
+      el.innerHTML = list.length ? list.map((o) => `<div class="card"><div class="ord"><div><b>${esc(o.restaurant)} · #${o.order_no}</b><div class="small muted">${new Date(o.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · ${STATUS_TXT[o.status] || o.status}</div></div><b>${inr(o.total)}</b></div>
+        <div class="small" style="margin:6px 0 10px">${(o.items || []).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</div><a class="btn sm" href="/r/${esc(o.sub)}#track=${o.id}.${o.token}">Open</a> <a class="btn sm" href="/r/${esc(o.sub)}#orders">Reorder</a></div>`).join("") : `<div class="empty">No orders yet.</div>`;
+    }).catch((e) => (el.innerHTML = `<div class="err">${esc(e.message)}</div>`));
+    return;
+  }
+  const list = M.list.filter((x) => (!M.veg || x.pure_veg) && (!M.open || x.open_now));
+  const card = (x) => `<a class="card" href="/r/${esc(x.sub)}" style="display:block;padding:0;overflow:hidden;text-decoration:none;color:inherit;${x.open_now ? "" : "opacity:.75"}">
+      <div style="height:150px;background:${x.cover_url ? `#ddd url('${esc(x.cover_url)}') center/cover` : `linear-gradient(135deg,${esc(x.color || "#e23744")},#ff8a3d)`};position:relative">
+        ${x.offer ? `<span style="position:absolute;left:0;bottom:12px;background:#256fef;color:#fff;font-weight:800;font-size:13px;padding:4px 10px;border-radius:0 8px 8px 0">${esc(x.offer)}</span>` : ""}
+        ${x.open_now ? "" : `<span style="position:absolute;right:10px;top:10px;background:#000c;color:#fff;font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px">${x.schedule_on ? "Closed · order for later" : "Closed now"}</span>`}</div>
+      <div style="padding:12px 14px"><div class="ord"><b style="font-size:17px">${esc(x.name)}</b>${x.rating?.count ? `<span class="rate">${x.rating.avg} ★</span>` : ""}</div>
+        <div class="small muted">${esc(x.cuisines || x.tagline || "")}${x.pure_veg ? " · Pure veg" : ""}</div>
+        <div class="small" style="margin-top:4px">${x.delivery_on ? `🕒 ${x.prep_minutes + 15}–${x.prep_minutes + 30} min` : "Pickup only"}${x.km != null ? ` · ${x.km} km` : ""}${x.delivery_on && !x.deliverable ? " · <b>too far for delivery</b>" : ""}${+x.free_above ? ` · free delivery above ${inr(x.free_above)}` : ""}</div>
+        ${(x.dishes || []).length ? `<div class="small" style="margin-top:6px">${x.dishes.map((d) => `${ft(d.food_type)} ${esc(d.name)} ${inr(d.price)}`).join(" · ")}</div>` : ""}</div></a>`;
+  $("#app").innerHTML = `<div class="wrap">
+    <div style="background:linear-gradient(135deg,#e23744,#ff6b4a);color:#fff;padding:calc(16px + env(safe-area-inset-top)) 14px 18px">
+      <div class="ord"><b style="font-size:13px;opacity:.9">📍 ${M.loc ? "Delivering near you" : "Set your location"}</b><button class="pillbtn" data-m="loc">${M.loc ? "Change" : "Use my location"}</button></div>
+      <h1 style="margin:10px 0 12px;font-size:24px;line-height:1.15">Order from restaurants near you</h1>
+      <div class="search"><input id="mq" type="search" placeholder="Search restaurant, cuisine or dish" value="${esc(M.q)}" autocomplete="off" enterkeyhint="search"></div></div>
+    <div class="bar" style="position:static"><div class="cats"><button class="chip" data-m="veg" aria-pressed="${M.veg}">${ft("veg")} Pure veg</button><button class="chip" data-m="open" aria-pressed="${M.open}">Open now</button></div></div>
+    <div style="padding:0 12px">${M.err ? `<div class="err">${esc(M.err)}</div>` : ""}<p class="small muted" style="margin:4px 2px 10px">${list.length} restaurant${list.length === 1 ? "" : "s"}${M.q ? ` for “${esc(M.q)}”` : ""}</p>
+      ${list.map(card).join("") || `<div class="empty">${M.q ? "Nothing found. Try another dish or restaurant." : "No restaurants here yet."}</div>`}
+      <div class="foot">Own a restaurant? <a href="/restaurant-app">Get your own ordering app</a> · 0% commission<br>Powered by Branditude</div></div></div>` + marketTabs("");
+  const qi = $("#mq"); qi.onkeydown = async (e) => { if (e.key === "Enter") { M.q = qi.value.trim(); await fetchMarket(); drawMarket(); } };
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-m]"); if (!b || !MARKET) return;
+  const a = b.dataset.m;
+  if (a === "veg") { M.veg = !M.veg; return drawMarket(); }
+  if (a === "open") { M.open = !M.open; return drawMarket(); }
+  if (a === "logout") { await sb.auth.signOut(); M.user = null; return drawMarket(); }
+  if (a === "loc") {
+    if (!navigator.geolocation) return toast("Location isn't available on this phone");
+    b.textContent = "Finding you…";
+    navigator.geolocation.getCurrentPosition(async (p) => { M.loc = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; save("fd_loc", M.loc); await fetchMarket(); drawMarket(); },
+      () => { toast("Allow location access to see restaurants near you"); drawMarket(); }, { enableHighAccuracy: false, timeout: 15000 });
+  }
+});

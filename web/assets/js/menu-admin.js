@@ -215,7 +215,10 @@ function itemForm(it = {}) {
         <span class="small muted">Photos are resized automatically. Square or landscape photos look best.</span></div></div></div>
       <label class="check"><input type="checkbox" id="it-avail" ${it.available !== false ? "checked" : ""}> Available</label>
       <label class="check"><input type="checkbox" id="it-best" ${it.bestseller ? "checked" : ""}> Mark as bestseller</label>
-      <div class="field"><label for="it-sort">Sort order</label><input id="it-sort" type="number" value="${esc(it.sort ?? 100)}"></div></div>
+      <div class="field"><label for="it-sort">Sort order</label><input id="it-sort" type="number" value="${esc(it.sort ?? 100)}"></div>
+      <div class="field" style="grid-column:1/-1"><label for="it-opts">Options for online orders (sizes, add-ons) <span class="muted small">optional</span></label>
+        <textarea id="it-opts" rows="3" placeholder="Size*: Half, Full +80&#10;Add-ons (up to 3): Extra cheese +30, Raita +25">${esc(optsToText(it.options))}</textarea>
+        <span class="small muted">One group per line: <b>Name: choice, choice +price</b>. Add <b>*</b> after the name if the customer must choose one; <b>(up to N)</b> lets them pick several. Prices are added to the dish price.</span></div></div>
       <p class="err" id="it-err"></p>
       <div class="modal-foot">${isNew ? "" : '<button type="button" class="btn ghost" id="it-del" style="margin-right:auto;color:var(--bad)">Delete</button>'}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" ${can() ? "" : "disabled"}>${isNew ? "Add item" : "Save"}</button></div></form>`, { wide: true });
   const sel = m.querySelector("#it-cat"), nc = m.querySelector("#it-newcat"), file = m.querySelector("#it-file"), url = m.querySelector("#it-url"), prev = m.querySelector("#it-prev");
@@ -242,7 +245,8 @@ function itemForm(it = {}) {
       }
       if (image_url && !/^https?:\/\//.test(image_url)) throw new Error("Image link must start with https://");
       const row = { business_id: BID, category_id, name: m.querySelector("#it-name").value.trim(), price: +m.querySelector("#it-price").value || 0, food_type: m.querySelector("#it-type").value,
-        description: m.querySelector("#it-desc").value.trim(), image_url, available: m.querySelector("#it-avail").checked, bestseller: m.querySelector("#it-best").checked, sort: +m.querySelector("#it-sort").value || 100, updated_at: new Date().toISOString() };
+        description: m.querySelector("#it-desc").value.trim(), image_url, available: m.querySelector("#it-avail").checked, bestseller: m.querySelector("#it-best").checked, sort: +m.querySelector("#it-sort").value || 100,
+        options: textToOpts(m.querySelector("#it-opts").value), updated_at: new Date().toISOString() };
       if (isNew) await q(sb.from("menu_items").insert(row)); else await q(sb.from("menu_items").update(row).eq("id", it.id));
       closeModal(); toast(isNew ? "Item added" : "Saved"); await load(); drawMenu();
     } catch (ex) { err.textContent = ex.message || String(ex); btn.disabled = false; btn.textContent = isNew ? "Add item" : "Save"; }
@@ -382,4 +386,26 @@ export function registerMenu(api) {
 export async function newOrderCount(BID) {
   const { count } = await sb.from("orders").select("id", { count: "exact", head: true }).eq("business_id", BID).eq("status", "new");
   return count || 0;
+}
+
+
+// Dish options (online orders): text ⇄ [{n, min, max, c:[{n, p}]}]
+//   "Size*: Half, Full +80"  → must pick one      "Add-ons (up to 3): Cheese +30, Olives +20" → pick 0–3
+function optsToText(o) {
+  return (Array.isArray(o) ? o : []).map((g) => `${g.n}${+g.min ? "*" : ""}${(+g.max || 1) > 1 ? ` (up to ${g.max})` : ""}: ${g.c.map((c) => c.n + (+c.p ? ` +${+c.p}` : "")).join(", ")}`).join("\n");
+}
+function textToOpts(t) {
+  const out = [];
+  for (const raw of String(t || "").split("\n")) {
+    const line = raw.trim(); if (!line) continue;
+    const i = line.indexOf(":"); if (i < 1) throw new Error(`Options: "${line}" needs a name, a colon and choices, e.g. Size*: Half, Full +80`);
+    let head = line.slice(0, i).trim(); const m = head.match(/\(up to (\d+)\)/i); const max = m ? Math.max(1, Math.min(10, +m[1])) : 1;
+    head = head.replace(/\(up to \d+\)/i, "").trim(); const req = head.endsWith("*"); const n = head.replace(/\*$/, "").trim();
+    const c = line.slice(i + 1).split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const pm = x.match(/^(.*?)\s*\+\s*₹?\s*(\d+(?:\.\d+)?)$/); return pm ? { n: pm[1].trim(), p: +pm[2] } : { n: x, p: 0 }; });
+    if (!n || !c.length) throw new Error(`Options: "${line}" has no choices`);
+    if (c.length > 20) throw new Error(`Options: "${n}" has too many choices (20 max)`);
+    out.push({ n, min: req ? 1 : 0, max: Math.min(max, c.length), c });
+  }
+  if (out.length > 8) throw new Error("Up to 8 option groups per dish");
+  return out;
 }

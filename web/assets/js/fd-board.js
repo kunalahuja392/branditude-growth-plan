@@ -67,7 +67,10 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
     onCount?.(list.filter((o) => o.status === "new").length);
     draw();
   }
-  const by = (st) => S.list.filter((o) => st.includes(o.status)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  // scheduled orders more than an hour away wait in "Later" (sorted by their time)
+  const later = (o) => o.scheduled_for && new Date(o.scheduled_for) - Date.now() > 60 * 6e4;
+  const when = (o) => new Date(o.scheduled_for || o.created_at);
+  const by = (st, lat = false) => S.list.filter((o) => st.includes(o.status) && (lat ? later(o) : !later(o) || !["new", "preparing"].includes(o.status))).sort((a, b) => when(a) - when(b));
   function card(o) {
     const st = FD_STATUS[o.status] || [o.status, ""], a = o.address || {}, deliv = o.kind === "delivery";
     const late = o.accepted_at && o.prep_minutes && ["preparing"].includes(o.status) && mins(o.accepted_at) > o.prep_minutes;
@@ -86,7 +89,7 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
     acts.push(`<a href="tel:+${esc(o.customer_phone)}">Call</a>`, `<button data-fd="print" data-id="${o.id}">Print</button>`);
     return `<div class="fdb-o st-${o.status}"><div class="top"><b>#${o.order_no} · ${esc(o.customer_name || "Customer")}</b><span class="meta">${ago(o.created_at)}</span></div>
       <div class="tags"><span class="fdb-t ${st[1]}">${st[0]}</span><span class="fdb-t">${deliv ? (o.delivery_by === "porter" ? "Porter delivery" : "Own delivery") : "Pickup"}</span>
-        <span class="fdb-t ${o.pay_status === "paid" ? "good" : o.pay_status === "refund_due" ? "bad" : "warn"}">${PAY[o.pay_status] || o.pay_status}</span>${late ? '<span class="fdb-t bad">Running late</span>' : ""}${o.prep_minutes && o.status === "preparing" ? `<span class="fdb-t">${o.prep_minutes} min</span>` : ""}</div>
+        <span class="fdb-t ${o.pay_status === "paid" ? "good" : o.pay_status === "refund_due" ? "bad" : "warn"}">${PAY[o.pay_status] || o.pay_status}</span>${late ? '<span class="fdb-t bad">Running late</span>' : ""}${o.prep_minutes && o.status === "preparing" ? `<span class="fdb-t">${o.prep_minutes} min</span>` : ""}${o.scheduled_for ? `<span class="fdb-t warn">⏰ For ${new Date(o.scheduled_for).toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" })}</span>` : ""}</div>
       <ul>${(o.order_items || []).map((i) => `<li><span>${i.food_type === "nonveg" ? "🔴" : i.food_type === "egg" ? "🟡" : "🟢"} ${i.qty} × ${esc(i.name)}</span><span>${inr(i.qty * i.price)}</span></li>`).join("")}</ul>
       ${o.note ? `<div class="addr">📝 ${esc(o.note)}</div>` : ""}
       ${deliv ? `<div class="addr">📍 ${esc(a.line || "")}${a.landmark ? ", " + esc(a.landmark) : ""}${o.distance_km ? ` · ${o.distance_km} km` : ""}${a.lat ? ` · <a href="https://maps.google.com/?q=${a.lat},${a.lng}" target="_blank" rel="noopener">Map</a>` : ""}${o.rider_name ? `<br>🛵 ${esc(o.rider_name)} ${o.rider_phone ? `<a href="tel:${esc(o.rider_phone)}">${esc(o.rider_phone)}</a>` : ""}` : ""}</div>` : ""}
@@ -104,6 +107,7 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
       <div class="fdb-k"><div><b>${m.orders ?? 0}</b><span>Orders today</span></div><div><b>${inr(m.sales || 0)}</b><span>Sales today</span></div>
         <div><b>${inr(m.online || 0)}</b><span>Paid online</span></div><div><b>${inr(m.cash || 0)}</b><span>Cash orders</span></div></div>
       <div class="fdb-cols">${col("New", ["new"], "acc")}${col("Preparing", ["preparing"], "info")}${col("Ready / on the way", ["ready", "out_for_delivery"], "good")}</div>
+      ${by(["new", "preparing"], true).length ? `<h3 style="margin:18px 0 6px;font-size:15px">Scheduled for later <span class="fdb-t warn">${by(["new", "preparing"], true).length}</span></h3><div class="fdb-cols">${by(["new", "preparing"], true).map(card).join("")}</div>` : ""}
       ${by(["pending_payment"]).length ? `<p class="meta" style="margin-top:10px">${by(["pending_payment"]).length} order(s) waiting for the customer to finish paying. They appear here as New once paid.</p>` : ""}
       <h3 style="margin:18px 0 6px;font-size:15px">Completed today</h3><div class="fdb-done">${done.map((o) => `<div><span>#${o.order_no} · ${esc(o.customer_name)} · ${(FD_STATUS[o.status] || [o.status])[0]}${o.pay_status === "refund_due" ? ` <button class="fdb-t bad" data-fd="refund" data-id="${o.id}">Refund ${inr(o.total)}</button>` : ""}${o.rating ? ` · ${"★".repeat(o.rating)}` : ""}</span><b>${inr(o.total)}</b></div>`).join("") || '<div class="meta" style="opacity:.6">Nothing yet.</div>'}</div>`;
   }

@@ -66,6 +66,14 @@ async function drawStore() {
       <div class="field" style="grid-column:1/-1"><label>Weekly off</label><div class="chips">${DAYS.map((d, i) => `<button type="button" class="chip" data-day="${i}" aria-pressed="${(s.closed_days || []).includes(i)}">${d}</button>`).join("")}</div></div></div>
     <button class="btn primary" data-fs="hours">Save hours</button></div>
 
+  <div class="card"><div class="card-head"><h2>Orders for later, WhatsApp &amp; listing</h2></div>
+    <div class="fields">${tog("fs-sch", "Customers can order for later", s.schedule_on, "(even when you're closed)")}${fld("fs-schd", "How many days ahead", s.schedule_days, "number", 'min="0" max="7"')}
+      ${tog("fs-wau", "WhatsApp updates to customers", s.wa_updates, "(confirmed, on the way, delivered…)")}${tog("fs-wao", "WhatsApp alert to me for every new order", s.wa_owner_alert)}
+      ${fld("fs-oph", "My WhatsApp number for alerts", s.owner_phone || "", "tel", 'placeholder="91XXXXXXXXXX (blank = business number)"')}
+      ${tog("fs-mkt", "Show my restaurant in the all-restaurants app", s.on_market, "(fooddeliveryapp.branditudeglobal.com)")}</div>
+    <p class="small muted" style="margin-top:0">Each WhatsApp message uses 1 utility credit from your WhatsApp balance. Messages are sent from the Branditude WhatsApp number.</p>
+    <button class="btn primary" data-fs="extras">Save</button></div>
+
   <div class="card"><div class="card-head"><h2>Delivery</h2></div>
     <div class="fields">${tog("fs-del", "Delivery", s.delivery_on)}${tog("fs-pick", "Pickup / takeaway", s.pickup_on)}
       <div class="field"><label for="fs-by">Who delivers</label><select id="fs-by"><option value="porter" ${s.delivery_by === "porter" ? "selected" : ""}>Porter (we book a rider for you)</option><option value="own" ${s.delivery_by === "own" ? "selected" : ""}>Our own riders</option></select>
@@ -131,6 +139,10 @@ async function drawStore() {
       }
       if (a === "rzdel" || a === "cfdel") { await rpc("fd_keys_save", { p_business: BID(), p_provider: a === "rzdel" ? "razorpay" : "cashfree", p_key_id: "", p_secret: "", p_extra: "" }); toast("Removed"); drawStore(); }
       if (a === "payout") await saveSet({ payout_upi: v("fs-upi"), payout_bank: v("fs-bank") });
+      if (a === "extras") {
+        const ph = v("fs-oph").replace(/\D/g, ""); if (ph && !/^\d{11,15}$/.test(ph.length === 10 ? "91" + ph : ph)) throw new Error("Enter the number with country code, e.g. 919876543210");
+        await saveSet({ schedule_on: chk("fs-sch"), schedule_days: num("fs-schd") ?? 2, wa_updates: chk("fs-wau"), wa_owner_alert: chk("fs-wao"), owner_phone: ph.length === 10 ? "91" + ph : ph, on_market: chk("fs-mkt") });
+      }
       if (a === "brand") {
         const p = { tagline: v("fs-tag"), cuisines: v("fs-cui"), app_name: v("fs-app"), color: v("fs-col") };
         const lf = $("#fs-logo").files[0], cf2 = $("#fs-cover").files[0];

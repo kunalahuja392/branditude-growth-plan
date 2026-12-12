@@ -11,9 +11,9 @@ const inr2 = (n) => "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigi
 const PAGE = document.body.dataset.page || "home";
 const GAMING_HOST = /^gamingclubs\./.test(location.hostname) || new URLSearchParams(location.search).get("for") === "gaming-club";
 if (GAMING_HOST && PAGE === "home") location.replace("/gaming" + location.search.replace(/([?&])for=gaming-club&?/, "$1").replace(/\?$/, ""));
-// Food delivery division: fooddeliveryapp.branditudeglobal.com opens the restaurant ordering page
+// Food delivery division: fooddeliveryapp.branditudeglobal.com opens the all-restaurants app (/eat); restaurants sign up on /restaurant-app
 const FOOD_HOST = /^fooddeliveryapp\./.test(location.hostname) || new URLSearchParams(location.search).get("for") === "food-delivery";
-if (FOOD_HOST && PAGE === "home") location.replace("/restaurant-app" + location.search.replace(/([?&])for=food-delivery&?/, "$1").replace(/\?$/, ""));
+if (FOOD_HOST && PAGE === "home") location.replace("/eat/" + location.search.replace(/([?&])for=food-delivery&?/, "$1").replace(/\?$/, ""));
 
 // Product colour + name for each module (keeps the site and the plan chips in one language)
 const PROD = { reviews: ["p-rev", "Review & Feedback"], loyalty: ["p-loy", "Loyalty Card"], attendance: ["p-stf", "Staff Attendance"], menu: ["p-qr", "QR Menu"] };
