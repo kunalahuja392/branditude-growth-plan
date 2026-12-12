@@ -13,6 +13,9 @@ const ctx = () => A.ctx();
 const can = () => ctx().canWrite;
 const BID = () => ctx().BID;
 const MODES = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]];
+const APPS = { zomato: "Zomato", swiggy: "Swiggy" };
+const appsOn = () => Object.keys(APPS).filter((k) => P.d.settings.channels?.[k]?.on);
+
 const since = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} m`; };
 const todayStart = () => { const d = new Date(Date.now() + 5.5 * 36e5); d.setUTCHours(0, 0, 0, 0); return new Date(d.getTime() - 5.5 * 36e5).toISOString(); };
 
@@ -23,7 +26,7 @@ async function load() {
     q(sb.from("menu_items").select("id,name,price,food_type,available,category_id,sort,short_code,options").eq("business_id", b).order("sort").order("name")),
     q(sb.from("menu_categories").select("id,name,sort,active").eq("business_id", b).eq("active", true).order("sort")),
     q(sb.from("menu_settings").select("*").eq("business_id", b).maybeSingle()).catch(() => null),
-    q(sb.from("orders").select("id,order_no,table_id,table_label,kind,pos_ref,source,status,total,created_at,printed_at,customer_name,customer_phone,order_items(id,name,qty,price,note,food_type)").eq("business_id", b).is("bill_id", null).neq("status", "cancelled").gte("created_at", from24).order("created_at")),
+    q(sb.from("orders").select("id,order_no,table_id,table_label,kind,pos_ref,channel,channel_ref,source,status,total,created_at,printed_at,customer_name,customer_phone,order_items(id,name,qty,price,note,food_type)").eq("business_id", b).is("bill_id", null).neq("status", "cancelled").gte("created_at", from24).order("created_at")),
     q(sb.from("pos_bills").select("*").eq("business_id", b).gte("created_at", todayStart()).order("created_at", { ascending: false })),
     q(sb.from("loyalty_programs").select("enabled,points_enabled,point_value,points_min_redeem,points_max_pct,points_per_100").eq("business_id", b).maybeSingle()).catch(() => null),
   ]);
@@ -32,7 +35,7 @@ async function load() {
 }
 // open bills: one per table, one per takeaway / delivery ref
 const groups = () => { const g = new Map();
-  for (const o of P.d.open) { const k = o.table_id ? "t:" + o.table_id : "r:" + (o.pos_ref || o.id); const x = g.get(k) || { key: k, table_id: o.table_id, ref: o.pos_ref, label: o.table_label, kind: o.kind, orders: [], total: 0, first: o.created_at };
+  for (const o of P.d.open) { const k = o.table_id ? "t:" + o.table_id : "r:" + (o.pos_ref || o.id); const x = g.get(k) || { key: k, table_id: o.table_id, ref: o.pos_ref, label: o.table_label, kind: o.kind, channel: o.channel, orders: [], total: 0, first: o.created_at };
     x.orders.push(o); x.total += +o.total; x.printed = x.orders.every((y) => y.printed_at); g.set(k, x); }
   return g; };
 
@@ -42,9 +45,9 @@ function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
   const pc = printerCfg(), pr = pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
-  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && P.x?.kind === v)}">${l}</button>`;
+  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && (P.x?.channel ? P.x.channel === v : P.x?.kind === v))}">${l}</button>`;
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
-    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
+    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
     <button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
@@ -57,7 +60,7 @@ function draw() {
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
   const tile = (x, t) => { const run = x && x.total > 0, mins = run ? (Date.now() - Date.parse(x.first)) / 6e4 : 0, n = run ? x.orders.reduce((a, o) => a + o.order_items.reduce((b, i) => b + +i.qty, 0), 0) : 0;
-    return `<button class="pos-t ${run ? (x.printed ? "busy printed" : mins > 90 ? "busy late" : "busy") : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${esc(x ? x.label : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${x.printed ? "Bill printed · " : ""}${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
+    return `<button class="pos-t ${run ? (x.printed ? "busy printed" : mins > 90 ? "busy late" : "busy") : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${x?.channel ? `<i class="pos-app app-${x.channel}">${APPS[x.channel]}</i> ` : ""}${esc(x ? (x.channel ? x.label.replace(/^\w+ /, "") : x.label) : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${x.printed ? "Bill printed · " : ""}${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
   if (!P.d.tables.length && !others.length) return `<div class="card empty">No tables yet. Add them under <a href="#menu">QR menu → Tables</a>, or tap <b>+ Takeaway</b>.</div>`;
   const secs = [...new Set(P.d.tables.map((t) => t.section || ""))], free = P.d.tables.filter((t) => !g.get("t:" + t.id)).length;
   return `<p class="small muted" style="margin:0 0 10px">${P.d.tables.length - free} running · ${free} free</p>${secs.map((sec) => `${secs.length > 1 ? `<h3 class="pos-h">${esc(sec || "Other tables")}</h3>` : ""}<div class="pos-grid">${P.d.tables.filter((t) => (t.section || "") === sec).map((t) => tile(g.get("t:" + t.id), t)).join("")}</div>`).join("")}
@@ -75,6 +78,7 @@ function calc(lines, disc = 0, pct = false, pts = 0, nc = false) {
   const st = P.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0);
   if (nc) return { sub, disc: sub, serv: 0, tax: 0, round: 0, total: 0, pval: 0 };
   const d0 = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc)), pval = Math.round(pts * (+P.d.loy.point_value || 1) * 100) / 100, d = d0 + pval;
+  if (P.x?.channel) { const t = Math.round(sub - d); return { sub, disc: d0, pval: 0, serv: 0, tax: 0, round: +(t - (sub - d)).toFixed(2), total: t }; }
   const serv = Math.round((sub - d) * (+st.service_charge || 0)) / 100, base = sub - d + serv; let tax = 0, tot = base;
   if (+st.gst_rate) { if (st.gst_inclusive) tax = Math.round((base - base / (1 + st.gst_rate / 100)) * 100) / 100; else { tax = Math.round(base * st.gst_rate) / 100; tot = base + tax; } }
   const r = Math.round(tot); return { sub, disc: d0, pval, serv, tax, round: +(r - tot).toFixed(2), total: r };
@@ -92,7 +96,7 @@ function drawOrder() {
   const x = P.x, el = $("#pos-view");
   el.innerHTML = topBar() + `<div class="pos-ord ${P.sheet ? "sheet-open" : ""}">
     <aside class="pos-cats" id="pos-cats">${[["", "All"], ...P.d.cats.map((c) => [c.id, c.name])].map(([id, n]) => `<button type="button" data-cat="${id}" aria-pressed="${P.cat === id}">${esc(n)}</button>`).join("")}</aside>
-    <section class="pos-mid"><div class="pos-find"><button class="btn sm" data-p="view" data-id="tables">← Tables</button><b class="pos-lbl">${esc(x.label)}${x.kind !== "dine_in" ? ` <span class="pill">${x.kind === "takeaway" ? "Takeaway" : "Delivery"}</span>` : ""}</b>
+    <section class="pos-mid"><div class="pos-find"><button class="btn sm" data-p="view" data-id="tables">← Tables</button><b class="pos-lbl">${esc(x.label)}${x.channel ? ` <span class="pos-app app-${x.channel}">${APPS[x.channel]}</span>` : x.kind !== "dine_in" ? ` <span class="pill">${x.kind === "takeaway" ? "Takeaway" : "Delivery"}</span>` : ""}</b>
       <input id="pos-q" type="search" placeholder="Search item  ( / )" value="${esc(P.search)}" autocomplete="off" aria-label="Search items"></div><div id="pos-items" class="pos-items"></div></section>
     <section class="pos-cart" id="pos-cart"></section>
     <button class="pos-cbar" data-p="sheet" id="pos-cbar"></button></div>`;
@@ -120,8 +124,8 @@ function drawCart() {
       <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
     <div class="pos-act">
       <button class="btn" id="pos-kot" ${can() && P.cart.length ? "" : "disabled"}>🧾 KOT${P.cart.length ? ` (${P.cart.reduce((t, l) => t + l.qty, 0)})` : ""}</button>
-      <button class="btn" id="pos-bill" ${can() && items ? "" : "disabled"}>₹ Bill…</button>
-      <button class="btn primary pos-cash" id="pos-cash" ${can() && items ? "" : "disabled"}>✓ Cash ${inr(c.total)}</button>
+      ${x.channel ? `<button class="btn primary pos-cash" id="pos-bill" style="grid-column:span 2" ${can() && items ? "" : "disabled"}>✓ Close ${APPS[x.channel]} order…</button>` : `<button class="btn" id="pos-bill" ${can() && items ? "" : "disabled"}>₹ Bill…</button>
+      <button class="btn primary pos-cash" id="pos-cash" ${can() && items ? "" : "disabled"}>✓ Cash ${inr(c.total)}</button>`}
       <div class="pos-more">${sent.length ? `<button class="btn ghost sm" id="pos-check" ${can() ? "" : "disabled"}>🖨️ Print bill</button>` : ""}
       ${x.table_id && sent.reduce((t, l) => t + l.qty, 0) > 1 ? `<button class="btn ghost sm" id="pos-split" ${can() ? "" : "disabled"}>Split bill</button>` : ""}
       ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move / merge</button>` : ""}</div></div>`;
@@ -147,10 +151,27 @@ function wireCart(el) {
 const guardBtn = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message, "error"); } if (btn.isConnected) btn.disabled = false; };
 async function sendKot() {
   const x = P.x, cart = P.cart;
-  const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) } }));
+  const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, channel: x.ref ? null : x.channel || null, channel_ref: x.ref ? null : x.channel_ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) } }));
   printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = []; await refreshOpen(); toast(`KOT ${r.order_no} sent`);
 }
+function drawAppSettle(el) {
+  const S = P.settle, x = P.x, rate = +(P.d.settings.channels?.[x.channel]?.commission || 0), c = calc(sentLines(x), S.disc), comm = Math.round(c.total * rate * 1.18) / 100;
+  el.innerHTML = `<div class="pos-ch"><b>Close · ${esc(x.label)}</b><button class="btn sm ghost" data-set="back">← Order</button></div>
+    <div class="pos-lines">${sentLines(x).map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}</span><span class="num">${inr2(i.qty * i.price)}</span></div>`).join("")}</div>
+    <div class="pos-set"><label>Offer paid by you <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"></span></label></div>
+    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.disc ? `<div><span>Offer</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}
+      <div class="g"><span>Order value</span><span class="num">${inr(c.total)}</span></div>
+      <div><span>${APPS[x.channel]} commission ${rate}% + GST</span><span class="num">−${inr2(comm)}</span></div><div><span><b>You get</b></span><span class="num"><b>${inr2(c.total - comm)}</b></span></div></div>
+    <p class="small muted" style="margin:6px 0">No GST or service charge on this bill: ${APPS[x.channel]} collects GST from the customer. Change the commission in ⚙ Bill settings.</p>
+    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">✓ Close ${APPS[x.channel]} order · print</button></div>`;
+  $("#ps-d", el).oninput = (e) => { S.disc = Math.max(0, +e.target.value || 0); const f = document.activeElement?.id; drawCart(); if (f) { const i = $("#" + f); i?.focus(); } };
+  el.onclick = (e) => { if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); } };
+  $("#ps-go", el).onclick = (e) => guardBtn(e.currentTarget, async () => {
+    const b = await q(sb.rpc("pos_channel_bill", { p_business: BID(), p: { ref: x.ref, discount: S.disc || 0 } }));
+    printBill(b); toast(`${APPS[x.channel]} order closed · you get ${inr2(b.payout)}`); P.settle = null; P.x = null; P.view = "tables"; await load(); draw(); });
+}
 function drawSettle(el) {
+  if (P.x?.channel) return drawAppSettle(el);
   const S = P.settle, nc = S.mode === "nc", c = calc(sentLines(P.x), S.disc, S.pct, S.pts, nc), L = P.d.loy;
   const paidSplit = Object.values(S.split).reduce((t, v) => t + v, 0), mp = S.cust && !nc ? maxPts(S, calc(sentLines(P.x), S.disc, S.pct)) : 0;
   const cust = S.cust ? (S.cust.new ? `<span class="small muted">New customer: saved with this bill${L.points_enabled ? `, earns ${Math.floor((c.total * (+L.points_per_100 || 0)) / 100)} points` : ""}</span>`
@@ -267,7 +288,7 @@ function printBill(b) {
     ...(+b.discount - +(b.points_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0)) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
     ...(+b.tax ? [{ left: `CGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
     { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
-    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
+    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
   return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b>${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
@@ -316,7 +337,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 async function drawReport() {
   const el = $("#pos-rep"); if (!el) return;
   const t = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); P.repFrom = P.repFrom || t; P.repTo = P.repTo || t;
-  let r; try { r = await q(sb.rpc("pos_day_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })); } catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  let r, ch = null; try { [r, ch] = await Promise.all([q(sb.rpc("pos_day_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })), q(sb.rpc("pos_channel_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })).catch(() => null)]); } catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
   P.rep = r; const bm = r.by_mode || {}, bk = r.by_kind || {}, mx = Math.max(1, ...r.hours.map((h) => +h.amount));
   const row = (a, b, strong) => `<div class="pos-rr${strong ? " g" : ""}"><span>${a}</span><span class="num">${b}</span></div>`;
   el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px"><label class="small">From <input type="date" id="rp-f" value="${P.repFrom}" max="${t}" style="width:auto"></label><label class="small">To <input type="date" id="rp-t" value="${P.repTo}" max="${t}" style="width:auto"></label>
@@ -324,11 +345,16 @@ async function drawReport() {
     <div class="grid g4" style="margin-bottom:14px">${A.kpi("Net sales", inr(r.net), `${r.bills} bill${r.bills === 1 ? "" : "s"} · avg ${inr(r.avg)}`)}${A.kpi("Discounts", inr(r.discount), r.points_value ? `incl. ${inr(r.points_value)} in points` : "")}
       ${A.kpi("GST collected", inr(r.tax), r.service ? `service charge ${inr(r.service)}` : "")}${A.kpi("Still unpaid", inr(r.due), r.covers_customers ? `${r.covers_customers} customer${r.covers_customers === 1 ? "" : "s"} saved` : "")}</div>
     <div class="grid g4" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start">
-      <div class="card"><div class="card-head"><h2>Payments</h2></div>${row("Cash", inr2(bm.cash || 0))}${row("UPI", inr2(bm.upi || 0))}${row("Card", inr2(bm.card || 0))}${row("Unpaid", inr2(r.due))}${row("Total", inr2(r.net), true)}</div>
+      <div class="card"><div class="card-head"><h2>Payments</h2></div>${row("Cash", inr2(bm.cash || 0))}${row("UPI", inr2(bm.upi || 0))}${row("Card", inr2(bm.card || 0))}${Object.keys(APPS).filter((k) => +bm[k]).map((k) => row(APPS[k], inr2(bm[k]))).join("")}${row("Unpaid", inr2(r.due))}${row("Total", inr2(r.net), true)}</div>
       <div class="card"><div class="card-head"><h2>Order types</h2></div>${[["dine_in", "Dine-in"], ["takeaway", "Takeaway"], ["delivery", "Delivery"]].map(([k, l]) => row(`${l} <span class="muted small">${plural(bk[k]?.bills || 0, "bill")}</span>`, inr2(bk[k]?.amount || 0))).join("")}
         ${row(`Complimentary <span class="muted small">${plural(r.nc.count, "bill")}</span>`, inr2(r.nc.amount))}${row(`Cancelled bills <span class="muted small">${r.cancelled.count}</span>`, inr2(r.cancelled.amount))}</div>
       <div class="card"><div class="card-head"><h2>By hour</h2></div>${r.hours.length ? `<div class="pos-hours">${r.hours.map((h) => `<div title="${h.bills} bills · ${inr(h.amount)}"><i style="height:${Math.round((+h.amount / mx) * 100)}%"></i><span>${(h.h % 12) || 12}${h.h < 12 ? "a" : "p"}</span></div>`).join("")}</div>` : '<p class="muted small">No sales.</p>'}</div>
     </div>
+    ${ch && (Object.keys(ch.range).length || Object.keys(ch.pending).length) ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Zomato &amp; Swiggy</h2><span class="muted small">commission includes 18% GST</span></div>
+      <div class="table-wrap"><table style="min-width:0"><thead><tr><th>App</th><th style="text-align:right">Orders</th><th style="text-align:right">Order value</th><th style="text-align:right">Commission</th><th style="text-align:right">You get</th><th style="text-align:right">Payout not received yet</th><th></th></tr></thead><tbody>
+      ${Object.keys(APPS).filter((k) => ch.range[k] || ch.pending[k]).map((k) => { const a = ch.range[k] || {}, pd = ch.pending[k]; return `<tr><td><span class="pos-app app-${k}">${APPS[k]}</span></td><td class="num" style="text-align:right">${a.bills || 0}</td><td class="num" style="text-align:right">${inr2(a.sales || 0)}</td><td class="num" style="text-align:right">−${inr2(a.commission || 0)}</td><td class="num" style="text-align:right"><b>${inr2(a.payout || 0)}</b></td>
+        <td class="num" style="text-align:right">${pd ? `${inr2(pd.payout)}<br><span class="small muted">${plural(pd.bills, "order")} since ${new Date(pd.oldest).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>` : '<span class="muted">All received</span>'}</td>
+        <td>${pd && can() ? `<button class="btn sm" data-p="app-paid" data-id="${k}">Payout received</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div></div>` : ""}
     <div class="grid g2" style="margin-top:16px">
       <div class="card"><div class="card-head"><h2>Categories</h2></div>${r.cats.length ? `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Category</th><th style="text-align:right">Qty</th><th style="text-align:right">Sales</th></tr></thead><tbody>${r.cats.map((c) => `<tr><td>${esc(c.cat)}</td><td class="num" style="text-align:right">${+c.qty}</td><td class="num" style="text-align:right">${inr2(c.amount)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted small">No sales.</p>'}</div>
       <div class="card"><div class="card-head"><h2>Items</h2><span class="muted small">best sellers first</span></div>${r.items.length ? `<div class="table-wrap" style="max-height:420px;overflow:auto"><table style="min-width:0"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Sales</th></tr></thead><tbody>${r.items.map((c) => `<tr><td>${esc(c.name)}<br><span class="small muted">${esc(c.cat)}</span></td><td class="num" style="text-align:right">${+c.qty}</td><td class="num" style="text-align:right">${inr2(c.amount)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted small">No sales.</p>'}</div>
@@ -374,12 +400,15 @@ function printerForm() {
 }
 function settingsForm() {
   const s = P.d.settings;
-  formModal({ title: "Bill settings", submitLabel: "Save", values: { gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
+  formModal({ title: "Bill settings", submitLabel: "Save", values: { z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
     fields: [{ key: "gst_rate", label: "GST on food", type: "select", options: [["0", "No GST"], ["5", "5% (most restaurants)"], ["12", "12%"], ["18", "18%"], ["28", "28%"]] },
       { key: "gst_inclusive", label: "Menu prices already include GST", type: "checkbox" },
       { key: "service_charge", label: "Service charge %", type: "number", min: 0, max: 20, step: "0.5", help: "Optional. Customers can ask to remove it, so keep 0 unless you show it on the menu." },
-      { key: "gstin", label: "GSTIN (printed on the bill)", placeholder: "Optional" }, { key: "bill_footer", label: "Line at the bottom of the bill", full: true, placeholder: "Thank you! Visit again." }],
-    onSave: async (v) => { await q(sb.from("menu_settings").upsert({ business_id: BID(), gst_rate: +v.gst_rate, gst_inclusive: !!v.gst_inclusive, service_charge: +v.service_charge || 0, gstin: (v.gstin || "").trim().toUpperCase(), bill_footer: (v.bill_footer || "").trim(), updated_at: new Date().toISOString() }));
+      { key: "gstin", label: "GSTIN (printed on the bill)", placeholder: "Optional" }, { key: "bill_footer", label: "Line at the bottom of the bill", full: true, placeholder: "Thank you! Visit again." },
+      { key: "z_on", label: "Take Zomato orders in the POS", type: "checkbox" }, { key: "z_c", label: "Zomato commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Zomato contract. 18% GST is added on top." },
+      { key: "s_on", label: "Take Swiggy orders in the POS", type: "checkbox" }, { key: "s_c", label: "Swiggy commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Swiggy contract. 18% GST is added on top." }],
+    onSave: async (v) => { await q(sb.from("menu_settings").upsert({ business_id: BID(), gst_rate: +v.gst_rate, gst_inclusive: !!v.gst_inclusive, service_charge: +v.service_charge || 0, gstin: (v.gstin || "").trim().toUpperCase(), bill_footer: (v.bill_footer || "").trim(), updated_at: new Date().toISOString(),
+        channels: { zomato: { on: !!v.z_on, commission: Math.min(60, Math.max(0, +v.z_c || 0)) }, swiggy: { on: !!v.s_on, commission: Math.min(60, Math.max(0, +v.s_c || 0)) } } }));
       toast("Bill settings saved"); await reload(); } });
 }
 
@@ -393,9 +422,16 @@ document.addEventListener("click", async (e) => {
     if (a === "view") { if (P.view === "order" && P.cart.length && !el.dataset.sure) { el.dataset.sure = 1; return toast(`${P.cart.length} new item(s) not sent. Tap again to leave without them.`, "error"); } P.view = id; P.x = null; P.cart = []; P.settle = null; return draw(); }
     if (a === "sheet") { P.sheet = !P.sheet; $(".pos-ord")?.classList.toggle("sheet-open", P.sheet); return; }
     if (a === "open") return openOrder(id);
+    if (a === "new" && APPS[el.dataset.kind]) { const ch = el.dataset.kind;
+      return formModal({ title: `New ${APPS[ch]} order`, submitLabel: "Start order", fields: [{ key: "ref", label: `${APPS[ch]} order number`, required: true, placeholder: "e.g. 5678 (from the order on the tablet)", help: "Shown on the KOT and bill. Stops the same order being entered twice." }],
+        onSave: async (v) => { const r = String(v.ref || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 24); if (r.length < 3) throw new Error(`Enter the ${APPS[ch]} order number`);
+          if (P.d.open.some((o) => o.channel === ch && o.channel_ref === r)) throw new Error(`${APPS[ch]} order ${r} is already open`);
+          setTimeout(() => openOrder("new", { key: "new", table_id: null, ref: null, label: `${APPS[ch]} #${r}`, kind: "delivery", channel: ch, channel_ref: r, orders: [], total: 0 }), 0); } }); }
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
     if (a === "rep-print") return printDayClose();
+    if (a === "app-paid") { if (!(await confirmBox(`${APPS[id]} payout received?`, `Marks every ${APPS[id]} order up to today as paid out. Check the amount in your ${APPS[id]} payout statement first.`, "Mark as received"))) return;
+      const n = await q(sb.rpc("pos_channel_settle", { p_business: BID(), p_channel: id, p_upto: new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10) })); toast(`${plural(n, "order")} marked as paid out`); return drawReport(); }
     if (a === "rep-day") { P.repFrom = P.repTo = id; return drawReport(); }
     if (a === "printer") return printerForm();
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
