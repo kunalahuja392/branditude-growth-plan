@@ -1,7 +1,7 @@
 // Online orders board (food delivery). Used in two places:
 //   * the business portal  → Online orders page (food.js)
 //   * the restaurant's own ordering app (o.html) when the owner / staff is signed in ("Restaurant" tab)
-// Every move goes through fd_set_status(); Porter through the fd-porter function; refunds through fd-pay.
+// Every move goes through fd_set_status(); delivery partners (Borzo, Shadowfax, Shiprocket Quick) through fd-delivery; refunds through fd-pay.
 import { sb, q } from "./sb.js";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -71,6 +71,7 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
   const later = (o) => o.scheduled_for && new Date(o.scheduled_for) - Date.now() > 60 * 6e4;
   const when = (o) => new Date(o.scheduled_for || o.created_at);
   const by = (st, lat = false) => S.list.filter((o) => st.includes(o.status) && (lat ? later(o) : !later(o) || !["new", "preparing"].includes(o.status))).sort((a, b) => when(a) - when(b));
+  const PN = { borzo: "Borzo", shadowfax: "Shadowfax", shiprocket: "Shiprocket Quick" };
   function card(o) {
     const st = FD_STATUS[o.status] || [o.status, ""], a = o.address || {}, deliv = o.kind === "delivery";
     const late = o.accepted_at && o.prep_minutes && ["preparing"].includes(o.status) && mins(o.accepted_at) > o.prep_minutes;
@@ -78,17 +79,17 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
     if (o.status === "new") acts.push(`<button class="go" data-fd="accept" data-id="${o.id}">Accept</button>`, `<button class="no" data-fd="reject" data-id="${o.id}">Reject</button>`);
     if (o.status === "preparing") acts.push(`<button class="go" data-fd="ready" data-id="${o.id}">Food ready</button>`);
     if (deliv && ["preparing", "ready"].includes(o.status)) {
-      if (o.delivery_by === "porter" && o.pay_mode !== "cod") acts.push(o.porter_order ? `<button data-fd="ptrack" data-id="${o.id}">Porter: ${esc(o.porter_status || "booked")} ↻</button>` : `<button data-fd="porter" data-id="${o.id}">Book Porter</button>`);
+      if (o.delivery_by === "porter" && o.pay_mode !== "cod") acts.push(o.porter_order ? `<button data-fd="ptrack" data-id="${o.id}">${esc(PN[o.delivery_partner] || "Rider")}: ${esc(o.porter_status || "booked")} ↻</button>` : `<button data-fd="porter" data-id="${o.id}">Book rider</button>`);
       acts.push(`<button data-fd="own" data-id="${o.id}">${o.status === "ready" ? "Send with own rider" : "Own rider"}</button>`);
     }
     if (!deliv && o.status === "ready") acts.push(`<button class="go" data-fd="handed" data-id="${o.id}">Picked up</button>`);
     if (o.status === "out_for_delivery") acts.push(`<button class="go" data-fd="delivered" data-id="${o.id}">Delivered</button>`);
     if (o.tracking_url) acts.push(`<a href="${esc(o.tracking_url)}" target="_blank" rel="noopener">Track rider</a>`);
-    if (o.porter_order && ["preparing", "ready"].includes(o.status)) acts.push(`<button class="no" data-fd="pcancel" data-id="${o.id}">Cancel Porter</button>`);
+    if (o.porter_order && ["preparing", "ready"].includes(o.status)) acts.push(`<button class="no" data-fd="pcancel" data-id="${o.id}">Cancel ${esc(PN[o.delivery_partner] || "rider")}</button>`);
     if (["preparing", "ready", "out_for_delivery"].includes(o.status) && canOwner) acts.push(`<button class="no" data-fd="cancel" data-id="${o.id}">Cancel</button>`);
     acts.push(`<a href="tel:+${esc(o.customer_phone)}">Call</a>`, `<button data-fd="print" data-id="${o.id}">Print</button>`);
     return `<div class="fdb-o st-${o.status}"><div class="top"><b>#${o.order_no} · ${esc(o.customer_name || "Customer")}</b><span class="meta">${ago(o.created_at)}</span></div>
-      <div class="tags"><span class="fdb-t ${st[1]}">${st[0]}</span><span class="fdb-t">${deliv ? (o.delivery_by === "porter" ? "Porter delivery" : "Own delivery") : "Pickup"}</span>
+      <div class="tags"><span class="fdb-t ${st[1]}">${st[0]}</span><span class="fdb-t">${deliv ? (o.delivery_by === "porter" ? (PN[o.delivery_partner] || "Partner") + " delivery" : "Own delivery") : "Pickup"}</span>
         <span class="fdb-t ${o.pay_status === "paid" ? "good" : o.pay_status === "refund_due" ? "bad" : "warn"}">${PAY[o.pay_status] || o.pay_status}</span>${late ? '<span class="fdb-t bad">Running late</span>' : ""}${o.prep_minutes && o.status === "preparing" ? `<span class="fdb-t">${o.prep_minutes} min</span>` : ""}${o.scheduled_for ? `<span class="fdb-t warn">⏰ For ${new Date(o.scheduled_for).toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" })}</span>` : ""}</div>
       <ul>${(o.order_items || []).map((i) => `<li><span>${i.food_type === "nonveg" ? "🔴" : i.food_type === "egg" ? "🟡" : "🟢"} ${i.qty} × ${esc(i.name)}</span><span>${inr(i.qty * i.price)}</span></li>`).join("")}</ul>
       ${o.note ? `<div class="addr">📝 ${esc(o.note)}</div>` : ""}
@@ -130,12 +131,19 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
     if (a === "handed" || a === "delivered") return set("delivered");
     if (a === "own") { const n = prompt("Rider name (optional)", o.rider_name || ""); if (n === null) return; const ph = prompt("Rider mobile (optional)", o.rider_phone || "") ?? ""; return set("out_for_delivery", { rider: { name: n, phone: ph } }); }
     if (a === "porter") {
-      const qt = await fn("fd-porter", { action: "quote", order_id: id });
-      if (!confirm(`Book Porter 2-wheeler for about ${inr(qt.fare)}${qt.eta_min ? `, rider in ~${qt.eta_min} min` : ""}? Porter bills your Porter account.`)) return;
-      await fn("fd-porter", { action: "book", order_id: id }); return;
+      const r = await fn("fd-delivery", { action: "quotes", order_id: id });
+      const ok = (r.quotes || []).filter((x) => x.ok);
+      if (!ok.length) { alert("No delivery partner can take this order right now:\n" + (r.quotes || []).map((x) => `${x.name}: ${x.error}`).join("\n") + "\n\nSend it with your own rider."); return; }
+      const lines = ok.map((x, i) => `${i + 1}. ${x.name}: ${inr(x.fare)}${x.eta_min ? `, rider in ~${x.eta_min} min` : ""}${x.partner === r.best ? "  ← best" : ""}`).join("\n");
+      const pick = prompt(`Delivery partners for #${o.order_no}:\n${lines}\n\nType a number to book (blank = best).`, "");
+      if (pick === null) return;
+      const ch = ok[parseInt(pick, 10) - 1];
+      const b = await fn("fd-delivery", { action: "book", order_id: id, partner: ch?.partner || r.best });
+      if (b?.name) alert(`${b.name} booked${b.fare ? ` for ${inr(b.fare)}` : ""}. The rider is on the way to you.`);
+      return;
     }
-    if (a === "ptrack") return fn("fd-porter", { action: "track", order_id: id });
-    if (a === "pcancel") { if (!confirm("Cancel the Porter booking?")) return; return fn("fd-porter", { action: "cancel", order_id: id }); }
+    if (a === "ptrack") return fn("fd-delivery", { action: "track", order_id: id });
+    if (a === "pcancel") { if (!confirm(`Cancel the ${PN[o.delivery_partner] || "rider"} booking?`)) return; return fn("fd-delivery", { action: "cancel", order_id: id }); }
     if (a === "refund") return refund(id);
     if (a === "print") return printOrder(o);
   }

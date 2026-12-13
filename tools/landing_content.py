@@ -20,7 +20,7 @@ INDUSTRIES = {
    ],
    tools=[("qr", "Table ordering from the guest's phone, priced per 6 tables."), ("rev", "Review QR on tables and bills, plus a private complaint inbox."), ("loy", "Stamp card and birthday coupons for regulars."), ("stf", "PIN check-in and salary for waiters, cooks and cleaners, with tips split your way.")],
    plan="Most restaurants start with the Pro plan, which includes the QR Menu for 6 tables plus every other tool. If you only need reviews and a loyalty card, the Basic plan covers both.",
-   also=("/restaurant-app", "Want delivery orders without paying aggregator commission? See the restaurant ordering app with Porter delivery."),
+   also=("/restaurant-app", "Want delivery orders without paying aggregator commission? See the restaurant ordering app with partner delivery."),
    faq=[
      ("Can I use the QR menu and still take orders the normal way?", "Yes. The QR menu is an extra way to order. Waiters can still take orders by hand, and guests pay at the counter as usual."),
      ("Will it work during the dinner rush?", "Yes. Orders appear on the kitchen board with a sound, and staff mark them ready and served. Sold-out items can be hidden in one tap."),

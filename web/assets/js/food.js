@@ -47,7 +47,7 @@ function drawOrders() {
 async function drawStore() {
   const el = $("#fds-view"); const s = await settings(true);
   const qr = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=10&data=${encodeURIComponent(s.store_url)}`;
-  const rz = s.keys?.razorpay, cf = s.keys?.cashfree, pt = s.keys?.porter;
+  const rz = s.keys?.razorpay, cf = s.keys?.cashfree, bz = s.keys?.borzo, sx = s.keys?.shadowfax;
   const own = (s.builds || []).filter((b) => b.status !== "failed");
   const bstat = { queued: "Queued", building: "Building", built: "Built: being submitted to the store", submitted: "Submitted, waiting for review", live: "Live", failed: "Failed: our team will retry" };
   el.innerHTML = `
@@ -76,17 +76,20 @@ async function drawStore() {
 
   <div class="card"><div class="card-head"><h2>Delivery</h2></div>
     <div class="fields">${tog("fs-del", "Delivery", s.delivery_on)}${tog("fs-pick", "Pickup / takeaway", s.pickup_on)}
-      <div class="field"><label for="fs-by">Who delivers</label><select id="fs-by"><option value="porter" ${s.delivery_by === "porter" ? "selected" : ""}>Porter (we book a rider for you)</option><option value="own" ${s.delivery_by === "own" ? "selected" : ""}>Our own riders</option></select>
-        <span class="muted small">Porter takes prepaid orders only and bills your Porter account per trip. Cash on delivery works with your own riders.</span></div>
+      <div class="field"><label for="fs-by">Who delivers</label><select id="fs-by"><option value="porter" ${s.delivery_by === "porter" ? "selected" : ""}>Delivery partner (Borzo / Shadowfax / Shiprocket Quick)</option><option value="own" ${s.delivery_by === "own" ? "selected" : ""}>Our own riders</option></select>
+        <span class="muted small">Partners take prepaid orders only and bill per trip. Cash on delivery works with your own riders.</span></div>
+      <div class="field"><label for="fs-pp">Which partner</label><select id="fs-pp">${[["auto", "Auto: fastest at a fair price"], ["borzo", "Always Borzo"], ["shadowfax", "Always Shadowfax"], ["shiprocket", "Always Shiprocket Quick"]].map(([v, t]) => `<option value="${v}" ${(s.partner_pick || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <span class="muted small">Auto asks every partner for a price and pickup time and books the quickest one that costs no more than 25% (+₹15) above the cheapest.</span></div>
       ${fld("fs-rad", "Deliver up to (km)", s.radius_km, "number", 'step="0.5" min="0.5" max="30"')}
       ${fld("fs-fb", "Delivery fee (₹)", s.fee_base, "number", 'min="0"')}${fld("fs-fbk", "…covers the first (km)", s.fee_base_km, "number", 'step="0.5" min="0"')}${fld("fs-fpk", "Then per km (₹)", s.fee_per_km, "number", 'min="0"')}
       ${fld("fs-free", "Free delivery above (₹, blank = never)", s.free_above ?? "", "number", 'min="0"')}${fld("fs-pack", "Packaging charge per order (₹)", s.packaging_fee, "number", 'min="0"')}
-      <div class="field" style="grid-column:1/-1"><label>Restaurant location (for distance and Porter pickup)</label><div class="row"><input id="fs-lat" placeholder="Latitude" value="${esc(s.lat ?? "")}" style="flex:1"><input id="fs-lng" placeholder="Longitude" value="${esc(s.lng ?? "")}" style="flex:1"><button class="btn sm" data-fs="here" type="button">📍 I'm at the restaurant</button></div></div>
+      <div class="field" style="grid-column:1/-1"><label>Restaurant location (for distance and rider pickup)</label><div class="row"><input id="fs-lat" placeholder="Latitude" value="${esc(s.lat ?? "")}" style="flex:1"><input id="fs-lng" placeholder="Longitude" value="${esc(s.lng ?? "")}" style="flex:1"><button class="btn sm" data-fs="here" type="button">📍 I'm at the restaurant</button></div></div>
       <div class="field" style="grid-column:1/-1"><label for="fs-addr">Pickup address</label><input id="fs-addr" value="${esc(s.pickup_address)}"></div>${fld("fs-pin", "Pincode", s.pincode)}${fld("fs-pph", "Pickup phone", s.pickup_phone)}</div>
     <button class="btn primary" data-fs="delivery">Save delivery</button>
-    ${owner() ? `<details style="margin-top:12px"><summary><b>Porter account</b> ${pt?.set ? '<span class="pill good">Your key saved</span>' : '<span class="muted small">Using Branditude\'s Porter account</span>'}</summary>
-      <p class="small muted">Have your own Porter business account? Paste its API key so trips are billed to you directly. Get it from Porter (porter.in → API integrations).</p>
-      <div class="row"><input id="fs-ptk" placeholder="Porter API key" style="flex:1" autocomplete="off"><button class="btn sm" data-fs="porterkey">Save key</button></div></details>` : ""}</div>
+    ${owner() ? `<details style="margin-top:12px"><summary><b>Your own partner accounts</b> <span class="muted small">(optional: otherwise Branditude's accounts are used)</span></summary>
+      <p class="small muted">Have your own Borzo or Shadowfax business account? Save its API token so trips are billed to you directly.</p>
+      <div class="row" style="flex-wrap:wrap"><input id="fs-bzk" placeholder="${bz?.set ? "Borzo token saved: paste to replace" : "Borzo API token"}" style="flex:1" autocomplete="off"><button class="btn sm" data-fs="bzkey">Save Borzo</button></div>
+      <div class="row" style="flex-wrap:wrap;margin-top:6px"><input id="fs-sxc" placeholder="${sx?.set ? "Client code (" + esc(sx.key_id) + ")" : "Shadowfax client code"}" style="flex:1"><input id="fs-sxk" placeholder="${sx?.set ? "Shadowfax token saved" : "Shadowfax API token"}" style="flex:1" autocomplete="off"><button class="btn sm" data-fs="sxkey">Save Shadowfax</button></div></details>` : ""}</div>
 
   ${owner() ? `<div class="card"><div class="card-head"><h2>Payments</h2></div>
     <div class="fields">${tog("fs-on", "Online payment (UPI, cards, netbanking)", s.online_on)}${tog("fs-cod", "Cash (pay at the counter / cash on delivery with own riders)", s.cod_on)}</div>
@@ -128,7 +131,9 @@ async function drawStore() {
       if (a === "here") navigator.geolocation?.getCurrentPosition((p) => { $("#fs-lat").value = p.coords.latitude.toFixed(6); $("#fs-lng").value = p.coords.longitude.toFixed(6); toast("Location filled in: save delivery"); }, () => toast("Allow location access and try again", "error"), { enableHighAccuracy: true });
       if (a === "delivery") await saveSet({ delivery_on: chk("fs-del"), pickup_on: chk("fs-pick"), delivery_by: v("fs-by"), radius_km: num("fs-rad"), fee_base: num("fs-fb") ?? 0, fee_base_km: num("fs-fbk") ?? 0,
         fee_per_km: num("fs-fpk") ?? 0, free_above: v("fs-free"), packaging_fee: num("fs-pack") ?? 0, lat: v("fs-lat"), lng: v("fs-lng"), pickup_address: v("fs-addr"), pincode: v("fs-pin"), pickup_phone: v("fs-pph") });
-      if (a === "porterkey") { await rpc("fd_keys_save", { p_business: BID(), p_provider: "porter", p_key_id: "", p_secret: v("fs-ptk"), p_extra: "" }); toast("Porter key saved"); drawStore(); }
+      if (a === "delivery" && $("#fs-pp")) await rpc("fd_partner_save", { p_business: BID(), p_pick: v("fs-pp") });
+      if (a === "bzkey") { await rpc("fd_keys_save", { p_business: BID(), p_provider: "borzo", p_key_id: "", p_secret: v("fs-bzk"), p_extra: "prod" }); toast(v("fs-bzk") ? "Borzo token saved" : "Borzo token removed"); drawStore(); }
+      if (a === "sxkey") { await rpc("fd_keys_save", { p_business: BID(), p_provider: "shadowfax", p_key_id: v("fs-sxc"), p_secret: v("fs-sxk"), p_extra: "prod" }); toast(v("fs-sxk") ? "Shadowfax token saved" : "Shadowfax token removed"); drawStore(); }
       if (a === "pay") await saveSet({ online_on: chk("fs-on"), cod_on: chk("fs-cod"), gateway: document.querySelector('input[name="fs-gw"]:checked')?.value || "branditude", fee_to_customer: chk("fs-fee") });
       if (a === "rzkey" || a === "cfkey") {
         const rzp = a === "rzkey", id = v(rzp ? "fs-rzid" : "fs-cfid").trim(), sec = v(rzp ? "fs-rzs" : "fs-cfs").trim();

@@ -241,8 +241,8 @@ def home():
 
 <section style="padding-top:0"><div class="wrap"><div class="rest-band p-rest">
   <div><span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>For restaurants <span class="new-tag">New</span></span>
-  <h2>Your own food ordering app. Porter delivers.</h2><p class="lede" style="margin-top:14px">Take delivery orders on your own app with 0% commission. Orders come to you, and a Porter rider is booked automatically.</p>
-  <div class="row-cta"><a class="btn primary" href="/restaurant-app">See how it works</a><a class="btn line" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with Porter delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">Book a free demo</a></div></div>
+  <h2>Your own food ordering app. Riders on tap.</h2><p class="lede" style="margin-top:14px">Take delivery orders on your own app with 0% commission. Orders come to you, and the fastest delivery partner at a fair price is booked for you.</p>
+  <div class="row-cta"><a class="btn primary" href="/restaurant-app">See how it works</a><a class="btn line" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with partner delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">Book a free demo</a></div></div>
   <div><span style="font-weight:700;color:var(--ink-3)">₹6,999 setup, then</span><div class="big">₹2,999<span style="font-size:20px;color:var(--ink-3)">/month</span></div><p class="muted" style="font-size:14px">0% commission. Own Android &amp; iOS apps: ₹29,999 setup.</p></div>
 </div></div></section>
 
@@ -392,43 +392,43 @@ def restaurant():
            '<h4>Order online</h4>'
            + "".join(f'<div class="menu-it"><span class="ph" style="background:{bg}">{e}</span><div class="g"><b>{n}</b><span>{d}</span><div><em>{pr}</em></div></div><span class="add-s" style="background:#f26b1d"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></div>'
                      for e,bg,n,d,pr in [("🍛","#fff1d6","Chicken biryani","Serves 1","₹249"),("🧀","#fde8e9","Paneer butter masala","With 2 rotis","₹229"),("🥤","#e3f2fc","Cold coffee","With ice cream","₹130")])
-           + '<div class="bubble" style="display:flex;gap:8px;align-items:center"><span style="font-size:20px">🛵</span><span><b>Porter rider on the way</b><br><span class="sub">Arriving in 12 min · live tracking</span></span></div>'
+           + '<div class="bubble" style="display:flex;gap:8px;align-items:center"><span style="font-size:20px">🛵</span><span><b>Rider on the way</b><br><span class="sub">Arriving in 12 min · live tracking</span></span></div>'
            + '<div class="cartbar" style="background:#f26b1d"><span>2 items · ₹478</span><span>Place order</span></div>')
     ph = f'<div class="phone" aria-hidden="true"><div class="screen"><div class="sbar"><span>9:41</span><span>●●● 5G</span></div><div class="sc">{scr}</div></div></div>'
     feats = [("Your own ordering app","Your name, logo, menu and photos. Customers order from a link or QR, and can add it to their home screen like an app."),
              ("Orders straight to you","New orders ring on your phone or counter tablet. Accept, set the cooking time, and mark it ready."),
-             ("Porter delivery or your own riders","Book a Porter rider in one tap when the food is ready, or send it with your own delivery boy. Pickup works too."),
+             ("Partner delivery or your own riders","One tap compares Borzo, Shadowfax and Shiprocket Quick and books the fastest at a fair price, or send it with your own delivery boy. Pickup works too."),
              ("Orders go into your POS and accounts","Every online order lands on your kitchen board and POS, with its bill in your sales and GST accounts. No double entry."),
              ("Online payment or cash","UPI, cards and netbanking through our gateway (4%, nothing to set up) or your own Razorpay / Cashfree account at its actual charges. Cash for pickup and own riders."),
              ("Coupons, banners and your customers","Run coupons and offer banners like Zomato, and every order builds your own customer list for WhatsApp offers and loyalty stamps."),
              ("Your own Android & iOS app","On the bigger plan your restaurant gets its own app on Google Play and the App Store. Your team takes orders in the same app.")]
-    fg = "".join(f'<div class="feat"><span class="dot" style="background:#fff1e8;color:#c2510f">{ICON["bike" if "Porter" in t or "tracking" in t else "rest"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
-    steps = [("Pay once, your store goes live","Your ordering site opens on your own link the moment the setup is paid. Add your menu and photos, or we load it for you."),("Customers order and pay","From your link, QR, Instagram or Google profile. They pay online or cash and track the order live."),("You accept, cook and send","It rings on your phone or tablet. Accept, mark ready, then book Porter or send your own rider.")]
+    fg = "".join(f'<div class="feat"><span class="dot" style="background:#fff1e8;color:#c2510f">{ICON["bike" if "elivery" in t or "tracking" in t else "rest"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
+    steps = [("Pay once, your store goes live","Your ordering site opens on your own link the moment the setup is paid. Add your menu and photos, or we load it for you."),("Customers order and pay","From your link, QR, Instagram or Google profile. They pay online or cash and track the order live."),("You accept, cook and send","It rings on your phone or tablet. Accept, mark ready, then book a partner rider or send your own.")]
     st = "".join(f'<div class="step"><h3>{t}</h3><p>{d}</p></div>' for t, d in steps)
     body = f'''<body data-page="restaurant" class="p-rest">
 {header("rest")}
 <main id="main">
 <section class="phero p-rest"><div class="wrap">
   <div class="txt"><p class="crumbs"><a href="/">Home</a> / Restaurant app</p>
-  <span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>Restaurant app + Porter delivery <span class="new-tag">New</span></span>
-  <h1 style="font-size:clamp(38px,5.4vw,64px)">Your own food ordering app. Porter delivers.</h1>
-  <p class="lede" style="margin-top:18px">Take delivery orders on your own app instead of paying 20–30% commission to food apps. Customers order and pay, you cook, and a Porter rider is booked automatically.</p>
+  <span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>Restaurant app + partner delivery <span class="new-tag">New</span></span>
+  <h1 style="font-size:clamp(38px,5.4vw,64px)">Your own food ordering app. Riders on tap.</h1>
+  <p class="lede" style="margin-top:18px">Take delivery orders on your own app instead of paying 20–30% commission to food apps. Customers order and pay, you cook, and the fastest delivery partner at a fair price is booked for you.</p>
   <div class="buybox"><div class="row"><div class="amt"><span style="display:block;font-size:14px;color:var(--ink-3);font-weight:700">Website &amp; web app</span><b class="num">₹6,999</b> <span>setup + <span data-price="food-web">₹2,999</span>/month</span></div>
   <a class="btn primary" href="#fplans">See the 2 plans</a></div>
-  <p class="note"><b>0% commission</b> on your orders. With your own Android &amp; iOS apps: ₹29,999 setup + ₹2,999/month. Porter trips are billed to you as actual.</p></div></div>
+  <p class="note"><b>0% commission</b> on your orders. With your own Android &amp; iOS apps: ₹29,999 setup + ₹2,999/month. Delivery partner trips are billed to you at actual rates.</p></div></div>
   {ph}
 </div></section>
 
 <section class="after-hero p-rest"><div class="wrap">
   <div class="sec-head"><h2>How it works</h2></div><div class="steps">{st}</div>
-  {video("restaurant-app", "Watch: how your own restaurant app and Porter delivery work (40 seconds)")}
+  {video("restaurant-app", "Watch: how your own restaurant app and delivery work (40 seconds)")}
 </div></section>
 
 <section style="padding-top:0"><div class="wrap">
   <div class="sec-head"><h2>Keep the commission. Keep your customers.</h2><p class="lede" style="margin-top:14px">An example for a restaurant doing ₹1,00,000 of delivery orders a month.</p></div>
   <div class="compare">
     <div class="cbox bad"><span>Food delivery app</span><b>₹20,000–30,000</b><p>20–30% commission every month, and the customer's details stay with the app.</p></div>
-    <div class="cbox good"><span>Your own app with Branditude</span><b>₹2,999</b><p>A month, after a one-time setup. Plus Porter trips and payment charges. You can add a delivery fee to the bill, and every customer is yours.</p></div>
+    <div class="cbox good"><span>Your own app with Branditude</span><b>₹2,999</b><p>A month, after a one-time setup. Plus delivery trips and payment charges. You can add a delivery fee to the bill, and every customer is yours.</p></div>
   </div>
   <p class="muted" style="font-size:14px;margin-top:10px">Commission rates vary by app and city. This is an example, not a quote.</p>
 </div></section>
@@ -443,8 +443,8 @@ def restaurant():
 
 <section style="padding-top:0"><div class="wrap"><div class="lead-card" id="callback">
   <div><h2 style="font-size:clamp(26px,3vw,36px)">Get a call back</h2><p class="lede" style="margin-top:12px">Leave your details and we'll call you to show the app and set your start date. Or message us on WhatsApp.</p>
-  <a class="btn wa" style="margin-top:18px" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with Porter delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">Book a demo on WhatsApp</a></div>
-  <form data-lead="Restaurant app + Porter delivery" class="fields" novalidate>
+  <a class="btn wa" style="margin-top:18px" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with partner delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">Book a demo on WhatsApp</a></div>
+  <form data-lead="Restaurant app + partner delivery" class="fields" novalidate>
     <div class="field"><label for="l-biz">Restaurant name</label><input id="l-biz" name="business_name" required autocomplete="organization" placeholder="e.g. Spice Garden"></div>
     <div class="field"><label for="l-name">Your name</label><input id="l-name" name="contact_name" required autocomplete="name"></div>
     <div class="field"><label for="l-phone">WhatsApp number</label><input id="l-phone" name="phone" required inputmode="tel" autocomplete="tel" placeholder="98xxxxxxxx"></div>
@@ -456,8 +456,8 @@ def restaurant():
 
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Questions from restaurant owners</h2></div><div class="faq">{faq([
   ("Is this like Swiggy or Zomato?","It's your own ordering app, not a marketplace. Customers come to it from your link, QR codes, Instagram, Google profile and WhatsApp. You don't pay commission on the orders."),
-  ("Who delivers the food?","Your choice: book a Porter 2-wheeler from the order screen in one tap (the customer gets live tracking), send it with your own rider, or let customers pick up. Porter takes prepaid orders only, so cash on delivery works with your own riders."),
-  ("What does delivery cost?","Porter's charge for each trip, as actual, depending on distance. You can add a delivery fee to the customer's bill to cover it."),
+  ("Who delivers the food?","Your choice: one tap on the order screen compares Borzo, Shadowfax and Shiprocket Quick and books the fastest rider at a fair price (the customer gets live tracking), or send it with your own rider, or let customers pick up. Partners take prepaid orders only, so cash on delivery works with your own riders."),
+  ("What does delivery cost?","The delivery partner's charge for each trip, at actual rates, depending on distance. You can add a delivery fee to the customer's bill to cover it."),
   ("How do customers pay?","UPI, cards or netbanking. Use our gateway with nothing to set up: 4% per online order, and we send the rest to your bank every week. Or connect your own Razorpay or Cashfree account and pay only their actual charges. Cash at the counter or on delivery with your own riders."),
   ("What does it cost?","Website & web app: ₹6,999 one-time setup + ₹2,999 a month. With your own Android & iOS apps: ₹29,999 one-time setup + ₹2,999 a month. GST extra if applicable. Apple and Google charge their own developer fees for publishing apps (Google ₹2,100 once, Apple $99 a year)."),
   ("Do online orders show in my POS and accounts?","Yes. It's the same system as your POS, QR menu and kitchen board: every online order gets a bill, counts in today's sales and goes into your GST accounts and customer list automatically."),
@@ -466,12 +466,12 @@ def restaurant():
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Also for restaurants</h2></div><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">{"".join(f'<a class="pick {P[o]["cls"]}" href="/{P[o]["file"][:-5]}"><span class="dot">{ICON[o]}</span><b>{P[o]["name"]}</b><span>{P[o]["tile"]}</span><i>From <span data-price="{P[o]["slug"]}">{PRICE[P[o]["slug"]]}</span>/month</i></a>' for o in ["qr","loy","rev"])}</div></div></section>
 {CONTACT}
 </main>
-<div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#callback">Call me back</a><a class="btn wa" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with Porter delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
+<div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#callback">Call me back</a><a class="btn wa" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with partner delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    return head("Restaurant Ordering App, 0% Commission | Branditude", "Your own Zomato-style ordering website and app with 0% commission. Porter or own delivery, online payment, coupons, POS and GST accounts. ₹6,999 setup + ₹2,999/month.", "#ffffff", path="/restaurant-app", crumbs=[("Restaurant app","/restaurant-app")], extra=[offer("Restaurant ordering website & app","Your own 0% commission food ordering website and app with Porter or own delivery, online payment, coupons, POS and GST accounts.","/restaurant-app",2999)]) + "\n" + body
+    return head("Restaurant Ordering App, 0% Commission | Branditude", "Your own Zomato-style ordering website and app with 0% commission. partner or own delivery, online payment, coupons, POS and GST accounts. ₹6,999 setup + ₹2,999/month.", "#ffffff", path="/restaurant-app", crumbs=[("Restaurant app","/restaurant-app")], extra=[offer("Restaurant ordering website & app","Your own 0% commission food ordering website and app with partner or own delivery, online payment, coupons, POS and GST accounts.","/restaurant-app",2999)]) + "\n" + body
 
 def demo():
-    prods = [("Review & Feedback","rev"),("Loyalty Card","loy"),("Staff Attendance & Salary","stf"),("QR Menu","qr"),("Restaurant app + Porter delivery","rest"),("Gaming Club software","game"),("Not sure yet","")]
+    prods = [("Review & Feedback","rev"),("Loyalty Card","loy"),("Staff Attendance & Salary","stf"),("QR Menu","qr"),("Restaurant app + partner delivery","rest"),("Gaming Club software","game"),("Not sure yet","")]
     opts = "".join(f'<label class="chip-opt"><input type="checkbox" name="interest" value="{html.escape(n)}"{" checked" if n=="Not sure yet" else ""}><span>{html.escape(n)}</span></label>' for n,_ in prods)
     body = f'''<body data-page="demo">
 {header("demo")}
