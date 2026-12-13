@@ -31,8 +31,51 @@ async function load() {
     q(sb.from("pos_bills").select("*").eq("business_id", b).gte("created_at", todayStart()).order("created_at", { ascending: false })),
     q(sb.from("loyalty_programs").select("enabled,points_enabled,point_value,points_min_redeem,points_max_pct,points_per_100").eq("business_id", b).maybeSingle()).catch(() => null),
   ]);
-  const unpaid = await q(sb.from("pos_bills").select("*").eq("business_id", b).in("status", ["unpaid", "partial"]).lt("created_at", todayStart()).order("created_at")).catch(() => []);
-  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid, loy: loy || {} };
+  const [unpaid, links] = await Promise.all([q(sb.from("pos_bills").select("*").eq("business_id", b).in("status", ["unpaid", "partial"]).lt("created_at", todayStart()).order("created_at")).catch(() => []),
+    q(sb.from("channel_links").select("channel,outlet_id").eq("business_id", b)).catch(() => [])]);
+  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid, loy: loy || {}, links, inbox: P.d?.inbox || [] };
+  await loadInbox();
+}
+// ---------- online orders from Zomato / Swiggy (official partner feed) ----------
+async function loadInbox() {
+  if (!P.d?.links?.length) { P.d.inbox = []; return; }
+  const before = new Set((P.d.inbox || []).map((x) => x.id));
+  P.d.inbox = await q(sb.from("channel_inbox").select("id,channel,ext_order_id,customer,total,items,note,received_at").eq("business_id", BID()).eq("status", "new").eq("event", "order").order("received_at")).catch(() => P.d.inbox || []);
+  if (P.d.inbox.some((x) => !before.has(x.id)) && P.inboxSeen) ding();
+  P.inboxSeen = true;
+}
+function ding() { try { const a = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.25, 0.5].forEach((t) => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.25, a.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + t + 0.2); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.2); }); } catch {} }
+const norm = (t) => String(t || "").toLowerCase().replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+function matchItem(name) {
+  const n = norm(name), live = P.d.items.filter((m) => m.available !== false);
+  return live.find((m) => norm(m.name) === n) || live.find((m) => n && (norm(m.name).includes(n) || n.includes(norm(m.name))) && norm(m.name).length > 3) || null;
+}
+function inboxModal() {
+  const list = P.d.inbox || [];
+  if (!list.length) return toast("No new online orders");
+  const opts = (sel) => `<option value="">Not on menu: skip</option>` + P.d.items.map((m) => `<option value="${m.id}" ${sel === m.id ? "selected" : ""}>${esc(m.name)} · ${inr(m.price)}</option>`).join("");
+  const md = openModal(`<div class="modal-head"><h2>New online orders (${list.length})</h2><button class="btn ghost" data-close>Close</button></div>
+    <div class="list">${list.map((o) => `<div class="card pos-in" data-in="${o.id}" style="margin-bottom:10px">
+      <div class="row" style="justify-content:space-between"><b><span class="pos-app app-${o.channel}">${APPS[o.channel]}</span> #${esc(o.ext_order_id || "")}</b><span class="small muted">${new Date(o.received_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}${o.customer ? " · " + esc(o.customer) : ""}${o.total != null ? " · " + inr2(o.total) : ""}</span></div>
+      ${(o.items || []).map((it, i) => { const m = matchItem(it.name); return `<div class="row pos-in-l" style="gap:8px;margin-top:6px;flex-wrap:nowrap"><span style="flex:1;min-width:0">${it.qty} × ${esc(it.name)}${it.addons?.length ? ` <span class="small muted">(${esc(it.addons.join(", "))})</span>` : ""}</span>
+        <select data-i="${i}" style="max-width:45%" aria-label="Menu item for ${esc(it.name)}">${opts(m?.id)}</select></div>`; }).join("") || '<p class="small muted">No items were readable in this order. Open it in the partner app.</p>'}
+      ${o.note ? `<p class="small" style="margin:6px 0 0">📝 ${esc(o.note)}</p>` : ""}
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn ghost" data-rej="${o.id}">Reject</button><button class="btn primary" data-acc="${o.id}">Accept & send KOT</button></div></div>`).join("")}</div>`, { wide: true });
+  md.addEventListener("click", async (e) => {
+    const acc = e.target.closest("[data-acc]"), rej = e.target.closest("[data-rej]");
+    if (acc) { const o = list.find((x) => x.id === acc.dataset.acc), card = md.querySelector(`[data-in="${o.id}"]`);
+      const items = [...card.querySelectorAll("select[data-i]")].map((s) => ({ s, it: o.items[+s.dataset.i] })).filter((x) => x.s.value)
+        .map(({ s, it }) => ({ item_id: s.value, qty: it.qty, note: it.addons?.length ? it.addons.join(", ").slice(0, 120) : "" }));
+      if (!items.length) return toast("Match at least one item to your menu", "error");
+      acc.disabled = true;
+      try { const k = await q(sb.rpc("pos_inbox_accept", { p_id: o.id, p_items: items }));
+        printKot(k, items.map((x) => ({ qty: x.qty, name: P.d.items.find((m) => m.id === x.item_id)?.name || "", note: x.note })), { kind: "delivery" });
+        toast(`${APPS[o.channel]} #${o.ext_order_id} accepted · KOT sent`); closeModal(); await reload(); if (P.d.inbox.length) inboxModal();
+      } catch (err) { toast(err.message, "error"); acc.disabled = false; } }
+    if (rej) { const o = list.find((x) => x.id === rej.dataset.rej);
+      formModal({ title: `Reject ${APPS[o.channel]} #${o.ext_order_id}?`, submitLabel: "Reject order", fields: [{ key: "why", label: "Reason", type: "select", options: [["Item out of stock", "Item out of stock"], ["Kitchen too busy", "Kitchen too busy"], ["Closing soon", "Closing soon"], ["Other", "Other"]] }],
+        onSave: async (v) => { await q(sb.rpc("pos_inbox_reject", { p_id: o.id, p_reason: v.why })); toast("Order rejected. Also reject it in the partner app."); setTimeout(async () => { await reload(); if (P.d.inbox.length) inboxModal(); }, 0); } }); }
+  });
 }
 // open bills: one per table, one per takeaway / delivery ref
 const groups = () => { const g = new Map();
@@ -50,7 +93,7 @@ function topBar() {
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
     <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
-    <button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
+    ${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
 function draw() {
   const el = $("#pos-view"); if (!el || !P.d) return;
@@ -430,15 +473,24 @@ function printerForm() {
 }
 function settingsForm() {
   const s = P.d.settings;
-  formModal({ title: "Bill settings", submitLabel: "Save", values: { z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
+  formModal({ title: "Bill settings", submitLabel: "Save", values: { z_out: P.d.links.find((l) => l.channel === "zomato")?.outlet_id || "", s_out: P.d.links.find((l) => l.channel === "swiggy")?.outlet_id || "", z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
     fields: [{ key: "gst_rate", label: "GST on food", type: "select", options: [["0", "No GST"], ["5", "5% (most restaurants)"], ["12", "12%"], ["18", "18%"], ["28", "28%"]] },
       { key: "gst_inclusive", label: "Menu prices already include GST", type: "checkbox" },
       { key: "service_charge", label: "Service charge %", type: "number", min: 0, max: 20, step: "0.5", help: "Optional. Customers can ask to remove it, so keep 0 unless you show it on the menu." },
       { key: "gstin", label: "GSTIN (printed on the bill)", placeholder: "Optional" }, { key: "bill_footer", label: "Line at the bottom of the bill", full: true, placeholder: "Thank you! Visit again." },
       { key: "z_on", label: "Take Zomato orders in the POS", type: "checkbox" }, { key: "z_c", label: "Zomato commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Zomato contract. 18% GST is added on top." },
-      { key: "s_on", label: "Take Swiggy orders in the POS", type: "checkbox" }, { key: "s_c", label: "Swiggy commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Swiggy contract. 18% GST is added on top." }],
+      { key: "s_on", label: "Take Swiggy orders in the POS", type: "checkbox" }, { key: "s_c", label: "Swiggy commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Swiggy contract. 18% GST is added on top." },
+      { key: "z_out", label: "Zomato restaurant ID (for automatic orders)", placeholder: "e.g. 19876543", help: "Leave blank until Branditude's Zomato link is live. Find it in the Zomato partner app." },
+      { key: "s_out", label: "Swiggy restaurant ID (for automatic orders)", placeholder: "e.g. 445566", help: "Leave blank until Branditude's Swiggy link is live." }],
     onSave: async (v) => { await q(sb.from("menu_settings").upsert({ business_id: BID(), gst_rate: +v.gst_rate, gst_inclusive: !!v.gst_inclusive, service_charge: +v.service_charge || 0, gstin: (v.gstin || "").trim().toUpperCase(), bill_footer: (v.bill_footer || "").trim(), updated_at: new Date().toISOString(),
         channels: { zomato: { on: !!v.z_on, commission: Math.min(60, Math.max(0, +v.z_c || 0)) }, swiggy: { on: !!v.s_on, commission: Math.min(60, Math.max(0, +v.s_c || 0)) } } }));
+      for (const [ch, val] of [["zomato", v.z_out], ["swiggy", v.s_out]]) {
+        const id = String(val || "").trim().replace(/\s+/g, "").slice(0, 64), had = P.d.links.find((l) => l.channel === ch)?.outlet_id || "";
+        if (id === had) continue;
+        try { if (!id) await q(sb.from("channel_links").delete().eq("business_id", BID()).eq("channel", ch));
+          else await q(sb.from("channel_links").upsert({ business_id: BID(), channel: ch, outlet_id: id }, { onConflict: "business_id,channel" })); }
+        catch (e) { throw new Error(/duplicate|unique/i.test(e.message) ? `That ${APPS[ch]} restaurant ID is already linked to another business.` : /row-level security/i.test(e.message) ? "Only the owner, or someone with Settings access, can link Zomato or Swiggy." : e.message); }
+      }
       toast("Bill settings saved"); await reload(); } });
 }
 
@@ -460,6 +512,7 @@ document.addEventListener("click", async (e) => {
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
     if (a === "rep-print") return printDayClose();
+    if (a === "inbox") return inboxModal();
     if (a === "qrs") return qrManager(BID(), P.d.settings, () => load().catch(() => {}));
     if (a === "app-paid") { if (!(await confirmBox(`${APPS[id]} payout received?`, `Marks every ${APPS[id]} order up to today as paid out. Check the amount in your ${APPS[id]} payout statement first.`, "Mark as received"))) return;
       const n = await q(sb.rpc("pos_channel_settle", { p_business: BID(), p_channel: id, p_upto: new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10) })); toast(`${plural(n, "order")} marked as paid out`); return drawReport(); }
@@ -492,6 +545,7 @@ export function registerPos(api) {
     try { await load(); draw(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     clearInterval(P.timer);
     P.timer = setInterval(async () => { if (!A.isRoute("pos")) { document.body.classList.remove("pos-mode"); return clearInterval(P.timer); }
-      if (document.querySelector(".modal") || P.view === "order" || P.view === "report") return; try { await load(); draw(); } catch {} }, 15000);
+      if (document.querySelector(".modal") || P.view === "order" || P.view === "report") { if (P.d?.links?.length) { const n = P.d.inbox.length; try { await loadInbox(); } catch {} if (P.d.inbox.length !== n && !document.querySelector(".modal")) draw(); } return; }
+      try { await load(); draw(); } catch {} }, 15000);
   };
 }

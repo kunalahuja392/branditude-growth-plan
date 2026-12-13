@@ -470,3 +470,6 @@ body.pos-mode #pos-view{display:flex;flex-direction:column;height:100%;min-heigh
 .pos-qr img{flex:none;border-radius:4px}.pos-qr div{display:flex;flex-direction:column;gap:2px}.pos-qr b{font-size:16px}
 .pq-n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--line);font-weight:700;font-size:13px}
 .pq-row .grow>span{display:block}
+.pos-inbox{background:#e23744;color:#fff;border-color:#e23744;animation:posPulse 1.4s ease-in-out infinite}
+@keyframes posPulse{50%{box-shadow:0 0 0 6px rgba(226,55,68,.25)}}
+@media (prefers-reduced-motion:reduce){.pos-inbox{animation:none}}
