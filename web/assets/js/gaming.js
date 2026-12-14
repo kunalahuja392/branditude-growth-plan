@@ -311,7 +311,7 @@ function card(st, s, w) {
   const acts = !w ? "" : s.status === "billing"
     ? `<button class="btn sm" data-g="resume" data-s="${s.id}">↺ Resume</button><button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="bill" data-s="${s.id}">🧾 Bill</button>`
     : `${s.status === "paused" ? `<button class="btn sm primary" data-g="resume" data-s="${s.id}">▶ Resume</button>` : `<button class="btn sm" data-g="pause" data-s="${s.id}">⏸ Pause</button>`}
-       <button class="btn sm" data-g="extend" data-s="${s.id}">＋ Time</button><button class="btn sm" data-g="snack" data-s="${s.id}">🍿 Snack</button>
+       <button class="btn sm" data-g="extend" data-s="${s.id}">＋ Time</button><button class="btn sm" data-g="snack" data-s="${s.id}">🍿 Snack</button>${+st.included_players === 1 && +st.extra_player_rate > 0 && !s.is_lp && !s.game && s.players <= 2 ? `<button class="btn sm" data-g="duo" data-s="${s.id}" title="Change players for the whole game">${s.players === 2 ? "👤 Make Solo" : "👥 Make Duo"}</button>` : ""}
        ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button>${s.source === "khelomore" ? "" : `<button class="btn sm" data-g="mklp" data-s="${s.id}" title="Customer says it's an LP match">🏆 Make LP</button>`}`}${offBtn}
        <button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="stop" data-s="${s.id}" style="background:var(--good);border-color:var(--good)">■ Stop & bill</button>`;
   return `<div class="gc-st ${s.status}" data-gc="${s.id}">
@@ -374,6 +374,7 @@ document.addEventListener("click", async (e) => {
   if (a === "split") return splitModal(s.id);
   if (a === "mklp") return makeLP(s);
   if (a === "offer") return offerSwitch(s);
+  if (a === "duo") return guard(b, async () => { const n = s.players === 2 ? 1 : 2; await rpc("gc_action", { p_session: s.id, p_action: "update", p: { players: n } }); toast(n === 2 ? "Now Duo · Duo price for the whole game" : "Now Solo · Solo price for the whole game"); await refresh(); });
   if (a === "edit") return editModal(s);
   if (a === "more") return moreModal(s);
   if (a === "stop" || a === "bill") return checkout(s.id, b);
