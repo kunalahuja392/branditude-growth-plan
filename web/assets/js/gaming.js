@@ -312,10 +312,10 @@ function card(st, s, w) {
     ? `<button class="btn sm" data-g="resume" data-s="${s.id}">↺ Resume</button><button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="bill" data-s="${s.id}">🧾 Bill</button>`
     : `${s.status === "paused" ? `<button class="btn sm primary" data-g="resume" data-s="${s.id}">▶ Resume</button>` : `<button class="btn sm" data-g="pause" data-s="${s.id}">⏸ Pause</button>`}
        <button class="btn sm" data-g="extend" data-s="${s.id}">＋ Time</button><button class="btn sm" data-g="snack" data-s="${s.id}">🍿 Snack</button>
-       ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button><button class="btn sm" data-g="mklp" data-s="${s.id}" title="Customer says it's an LP match">🏆 Make LP</button>`}${offBtn}
+       ${s.is_lp ? `<button class="btn sm primary" data-g="split" data-s="${s.id}">✂ LP split</button>` : `<button class="btn sm" data-g="edit" data-s="${s.id}">✎ Edit</button>${s.source === "khelomore" ? "" : `<button class="btn sm" data-g="mklp" data-s="${s.id}" title="Customer says it's an LP match">🏆 Make LP</button>`}`}${offBtn}
        <button class="btn sm" data-g="more" data-s="${s.id}">⋯ More</button><button class="btn sm primary" data-g="stop" data-s="${s.id}" style="background:var(--good);border-color:var(--good)">■ Stop & bill</button>`;
   return `<div class="gc-st ${s.status}" data-gc="${s.id}">
-    <div class="gc-hd"><div><div class="gc-nm">${esc(st.name)}</div><div class="muted small">${esc(st.type)} · ${s.game ? `🕹️ <b>${esc(s.game)}</b>` : +st.included_players === 1 && +st.extra_player_rate > 0 && s.players <= 2 && !s.is_lp ? (s.players === 2 ? "Duo" : "Solo") : `${s.players} player${s.players > 1 ? "s" : ""}`}</div></div>
+    <div class="gc-hd"><div><div class="gc-nm">${esc(st.name)}</div><div class="muted small">${esc(st.type)} · ${s.source === "khelomore" ? '<span class="pill info">📱 KheloMore −4%</span> ' : ""}${s.game ? `🕹️ <b>${esc(s.game)}</b>` : +st.included_players === 1 && +st.extra_player_rate > 0 && s.players <= 2 && !s.is_lp ? (s.players === 2 ? "Duo" : "Solo") : `${s.players} player${s.players > 1 ? "s" : ""}`}</div></div>
       <div class="row" style="gap:4px">${s.is_lp ? '<span class="pill acc">LP</span>' : ""}<span class="pill ${s.status === "running" ? "good" : s.status === "paused" ? "warn" : "info"}">${s.status === "billing" ? "stopped" : s.status}</span></div></div>
     <div class="muted small">${esc(s.customer_name || "Walk-in")}${s.customer_phone ? " · " + esc(prettyPhone(s.customer_phone)) : ""} · from ${tm(s.start_at)}</div>
     <div class="gc-timer" data-gt="${s.id}">0:00</div>
@@ -454,11 +454,11 @@ async function startFlow(st, booking, skipCheck) {
   const m = duo ? openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <h3 style="margin-top:4px">What are they playing?</h3>
     <div class="gc-choice">${duo ? `<button data-pre='{"players":1}'>🎮 Solo<small>${inr(st.rate)}/hr</small></button><button data-pre='{"players":2}'>👥 Duo<small>${inr(+st.rate + +st.extra_player_rate)}/hr</small></button>` : `<button data-pre='{}'>🎮 Normal<small>${inr(st.rate)}/hr</small></button>`}
-      ${games.map((g, i) => `<button data-game="${i}">🕹️ ${esc(g.name)}<small>${inr(g.rate)}/hr</small></button>`).join("")}</div>
+      ${games.map((g, i) => `<button data-game="${i}">🕹️ ${esc(g.name)}<small>${inr(g.rate)}/hr</small></button>`).join("")}<button data-km="1">📱 KheloMore booking<small>Normal price, 4% off the table bill automatically</small></button></div>
     <p class="muted small" style="margin:8px 0 0">Happy hour and night prices apply on their own. <a href="javascript:void 0" data-lp="1">LP match instead</a></p>`)
     : openModal(`<div class="modal-head"><h2>Start ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="muted" style="margin:0">${esc(st.type)} · ${inr(st.rate)}/hr</p><h3 style="margin-top:16px">Is this match an LP?</h3>
-    <div class="gc-choice"><button data-lp="1">🏆 Yes, LP<small>Loser pays: split the time game by game and note winners</small></button><button data-lp="0">🎮 No<small>Normal timed session</small></button></div>`);
+    <div class="gc-choice"><button data-lp="1">🏆 Yes, LP<small>Loser pays: split the time game by game and note winners</small></button><button data-lp="0">🎮 No<small>Normal timed session</small></button><button data-km="1">📱 KheloMore booking<small>Normal price, 4% off the table bill automatically</small></button></div>`);
   // stations with offers but no Solo/Duo (e.g. snooker winter offer): LP or not first, then which price
   const offerStep = (lp) => { const m2 = openModal(`<div class="modal-head"><h2>${lp ? "🏆 LP match" : "🎮 Normal"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
       <h3 style="margin-top:4px">Which price?</h3>
@@ -467,6 +467,7 @@ async function startFlow(st, booking, skipCheck) {
     $$("[data-off]", m2).forEach((x) => (x.onclick = () => startForm(st, lp, booking, x.dataset.off === "" ? {} : { game: games[+x.dataset.off].name }))); };
   $$("[data-lp]", m).forEach((x) => (x.onclick = () => (!duo && games.length ? offerStep(x.dataset.lp === "1") : startForm(st, x.dataset.lp === "1", booking))));
   $$("[data-pre]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, JSON.parse(x.dataset.pre))));
+  $$("[data-km]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, { source: "khelomore" })));
   $$("[data-game]", m).forEach((x) => (x.onclick = () => startForm(st, false, booking, { players: 1, game: games[+x.dataset.game].name })));
   if (booking) $(".modal-head", m).insertAdjacentHTML("afterend", `<div class="card" style="padding:8px 12px;margin:0 0 8px">📅 Booking: <b>${esc(booking.customer_name)}</b> · ${bkWhen(booking)} · ${mins(booking.minutes)} · ${booking.players} player${booking.players === 1 ? "" : "s"}${booking.notes ? ` · ${esc(booking.notes)}` : ""}${booking._early ? ` · <span class="pill warn">${mins(booking._early)} early</span>` : ""}</div>`);
 }
@@ -487,7 +488,7 @@ function custHint(m, id, onFound) {
 }
 function startForm(st, lp, booking, pre = {}) {
   const late = booking ? Math.floor((Date.now() - Date.parse(booking.start_at)) / 60000) : 0;
-  const m = openModal(`<div class="modal-head"><h2>${lp ? `🏆 LP match${pre.game ? ` · ${esc(pre.game)}` : ""}` : pre.game ? `🕹️ ${esc(pre.game)}` : pre.players === 1 ? "🎮 Solo" : pre.players === 2 ? "👥 Duo" : "🎮 New session"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
+  const m = openModal(`<div class="modal-head"><h2>${lp ? `🏆 LP match${pre.game ? ` · ${esc(pre.game)}` : ""}` : pre.game ? `🕹️ ${esc(pre.game)}` : pre.source === "khelomore" ? "📱 KheloMore booking" : pre.players === 1 ? "🎮 Solo" : pre.players === 2 ? "👥 Duo" : "🎮 New session"} · ${esc(st.name)}</h2><button class="btn ghost" data-close>Close</button></div>
     <form id="g-sf"><div class="fields">
     ${lp ? `<div class="field" style="grid-column:1/-1"><label>Player names <b style="color:var(--bad)">· required for LP</b></label><div class="grid" id="g-lpp" style="grid-template-columns:1fr 1fr;gap:8px">
         <input class="g-lpn" placeholder="Player 1" required><input class="g-lpn" placeholder="Player 2" required></div>
@@ -510,7 +511,9 @@ function startForm(st, lp, booking, pre = {}) {
     const p = { station_id: st.id, customer_name: $("#g-name", m)?.value.trim() || "", customer_phone: readPhone("g-ph", m) || "", players: +($("#g-pl", m)?.value || 1),
       booked_minutes: readDur(m), notes: $("#g-notes", m).value, booking_id: booking?.id || null, start_from: late > 0 ? from : "now", game: pre.game || null };
     if (lp) { p.is_lp = true; p.lp_players = $$(".g-lpn", m).map((i) => i.value.trim()).filter(Boolean); if (p.lp_players.length < 2) throw new Error("Enter at least 2 player names for an LP match"); }
-    await rpc("gc_start", { p_business: BID(), p }); closeModal(); toast(`${st.name} started`);
+    const ns = await rpc("gc_start", { p_business: BID(), p });
+    if (pre.source === "khelomore" && ns?.id) await rpc("gc_set_source", { p_session: ns.id, p_source: "khelomore" }).catch((e2) => toast(`Started, but not marked KheloMore: ${e2.message}`, "error"));
+    closeModal(); toast(`${st.name} started${pre.source === "khelomore" ? " · KheloMore booking" : ""}`);
     if (A.isRoute("gboard")) await refresh(); else location.hash = "#gboard";
   }); };
 }
@@ -597,13 +600,14 @@ function makeLP(s) {
 function moreModal(s) {
   const free = G.board.stations.filter((st) => !G.board.sessions.some((x) => x.station_id === st.id));
   const m = openModal(`<div class="modal-head"><h2>${esc(s.calc.station.name)}</h2><button class="btn ghost" data-close>Close</button></div><div class="grid" style="gap:8px">
-    <button class="btn" data-m="edit">✎ Customer, players, booked time</button>${s.is_lp ? `<button class="btn" data-m="split">✂ LP games so far</button>` : `<button class="btn" data-m="mklp">🏆 Make it an LP match</button>`}${s.game ? `<button class="btn" data-m="normal">↩ Back to normal price (not ${esc(s.game)})</button>` : ""}
+    <button class="btn" data-m="edit">✎ Customer, players, booked time</button>${s.is_lp ? `<button class="btn" data-m="split">✂ LP games so far</button>` : s.source === "khelomore" ? `<button class="btn" data-m="km0">↩ Not a KheloMore booking (no 4% off)</button>` : `<button class="btn" data-m="mklp">🏆 Make it an LP match</button><button class="btn" data-m="km1">📱 This is a KheloMore booking (4% off table)</button>`}${s.game ? `<button class="btn" data-m="normal">↩ Back to normal price (not ${esc(s.game)})</button>` : ""}
     <button class="btn" data-m="snack">🍿 Snacks on this session</button>${s.customer_phone ? `<button class="btn wa" data-m="wa">💬 Time reminder on WhatsApp</button>` : ""}
     <div class="row"><select id="g-to" style="flex:1"><option value="">Move to another station…</option>${free.map((st) => `<option value="${st.id}">${esc(st.name)} (${esc(st.type)})</option>`).join("")}</select><button class="btn" data-m="move">Move</button></div>
     <button class="btn danger" data-m="cancel">✕ Cancel session (no bill)</button></div>`);
   m.onclick = async (e) => { const x = e.target.closest("[data-m]")?.dataset.m; if (!x) return;
     if (x === "edit") return editModal(s); if (x === "split") return splitModal(s.id); if (x === "snack") return snackModal(s.id);
     if (x === "wa") return remindWA(s); if (x === "mklp") return makeLP(s);
+    if (x === "km1" || x === "km0") return guard(null, async () => { await rpc("gc_set_source", { p_session: s.id, p_source: x === "km1" ? "khelomore" : null }); closeModal(); toast(x === "km1" ? "Marked as KheloMore booking · 4% off the table bill" : "Not KheloMore any more"); await refresh(); });
     if (x === "normal") return guard(null, async () => { await rpc("gc_set_game", { p_session: s.id, p_game: null }); closeModal(); toast("Back to normal price"); await refresh(); });
     if (x === "move") return guard(null, async () => { const v = $("#g-to", m).value; if (!v) throw new Error("Pick a station"); await rpc("gc_action", { p_session: s.id, p_action: "transfer", p: { station_id: v } }); closeModal(); toast("Moved"); await refresh(); });
     if (x === "cancel") formModal({ title: "Cancel session", submitLabel: "Cancel session", fields: [{ key: "reason", label: "Reason", required: true, full: true }],
@@ -790,7 +794,8 @@ async function checkout(sid, btn) {
   const tail = { winner: null, payers: [], price: needTail ? Math.round(c.tail.amount) : 0 };
   const tailAdj = () => (needTail && tail.price !== Math.round(c.tail.amount) ? tail.price - c.tail.amount : 0);
   const sub = () => +(c.amount + tailAdj() - memCover().amt + c.items_total).toFixed(2);
-  const disc = () => discOf(m, sub());
+  const kmOff = () => (s.source === "khelomore" ? Math.round(Math.max(0, c.amount + tailAdj() - memCover().amt) * 4) / 100 : 0);
+  const disc = () => +(discOf(m, sub() - kmOff()) + kmOff()).toFixed(2);
   const shares = () => {
     const pp = { ...c.per_player }; if (needTail) tail.payers.forEach((p) => (pp[p] = (pp[p] || 0) + (c.tail.amount + tailAdj()) / tail.payers.length));
     const common = c.items.filter((i) => !i.assigned_to).reduce((t, i) => t + i.qty * i.price, 0);
@@ -800,7 +805,7 @@ async function checkout(sid, btn) {
   };
   const draw = () => { const t = totals(sub(), disc()), mc = memCover(), mr = $("#g-mr", m), gr = $("#g-gr", m); if (gr && needTail) gr.innerHTML = gameRow(tailAdj());
     if (mr) { mr.hidden = !mc.min; mr.innerHTML = mc.min ? `<td>🎟️ Membership hours: ${mc.min} min used</td><td class="num">−${inr2(mc.amt)}</td>` : ""; }
-    $("#g-tots", m).innerHTML = `<tr><td>Subtotal</td><td class="num">${inr2(sub())}</td></tr>${discRow(m, sub())}${t.t ? `<tr><td>GST ${t.t}%${t.incl ? " (included)" : ""}</td><td class="num">${inr2(t.tax)}</td></tr>` : ""}${Math.abs(t.round) >= 0.01 ? `<tr><td>Round off</td><td class="num">${inr2(t.round)}</td></tr>` : ""}<tr class="g"><td>Total</td><td class="num">${inr(t.total)}</td></tr>`;
+    $("#g-tots", m).innerHTML = `<tr><td>Subtotal</td><td class="num">${inr2(sub())}</td></tr>${kmOff() ? `<tr><td>📱 KheloMore booking · 4% off table</td><td class="num">−${inr2(kmOff())}</td></tr>` : ""}${discRow(m, sub() - kmOff())}${t.t ? `<tr><td>GST ${t.t}%${t.incl ? " (included)" : ""}</td><td class="num">${inr2(t.tax)}</td></tr>` : ""}${Math.abs(t.round) >= 0.01 ? `<tr><td>Round off</td><td class="num">${inr2(t.round)}</td></tr>` : ""}<tr class="g"><td>Total</td><td class="num">${inr(t.total)}</td></tr>`;
     if (s.is_lp) $("#g-lpb", m).innerHTML = `<div class="table-wrap"><table><thead><tr><th>Player</th><th class="num">Game time</th><th class="num">Snacks</th><th class="num">Pays</th></tr></thead><tbody>${shares().map((r) => `<tr><td>${esc(r.player)}</td><td class="num">${inr2(r.game)}</td><td class="num">${inr2(r.items)}</td><td class="num"><b>${inr(r.amount)}</b></td></tr>`).join("")}</tbody></table></div>${needTail && !tail.payers.length ? `<p class="small" style="color:var(--warn)">Pick who pays for the last game above.</p>` : ""}`;
     m.syncPay && m.syncPay(); };
   const getPays = payBox(m, { players: pl, total: () => totals(sub(), disc()).total, shares });
@@ -856,7 +861,7 @@ async function checkout(sid, btn) {
   $("#g-res", m).onclick = () => guard($("#g-res", m), async () => { await rpc("gc_action", { p_session: sid, p_action: "resume", p: {} }); closeModal(); toast("Timer resumed"); await refresh(); });
   $("#g-go", m).onclick = () => guard($("#g-go", m), async () => {
     if (needTail && !tail.payers.length) throw new Error("Pick who pays for the last LP game");
-    const bl = await rpc("gc_checkout", { p_session: sid, p: { customer_name: $("#g-cname", m).value.trim(), customer_phone: readPhone("g-cph", m) || "", discount: +disc().toFixed(2), payments: getPays(),
+    const bl = await rpc("gc_checkout", { p_session: sid, p: { customer_name: $("#g-cname", m).value.trim(), customer_phone: readPhone("g-cph", m) || "", discount: +(disc() - kmOff()).toFixed(2), payments: getPays(),
       lp_final: needTail ? { winner: tail.winner, payers: tail.payers, price: tail.price !== Math.round(c.tail.amount) ? tail.price : null } : null, membership: mem.id ? { id: mem.id, bucket: mem.bucket } : null } });
     if (usePts) await rpc("adjust_points", { p_business: BID(), p_customer: usePts.cid, p_delta: -usePts.n, p_note: "Used on gaming bill" + (bl?.bill_no ? " #" + bl.bill_no : "") }).catch((e) => toast("Bill saved, but points weren't taken off: " + e.message, "error"));
     const wa = $("#g-sendwa", m).checked; closeModal(); billDone(bl, wa); refresh().catch(() => {});
@@ -1039,26 +1044,36 @@ async function bookingModal(after, pre = {}) {
 async function drawBills() {
   const el = $("#gi-view"); if (!el) return; const f = G.billQ;
   if (!G.board) await loadBoard().catch(() => {});
-  f.from = $("#gi-f")?.value || f.from || new Date(Date.parse(bizToday() + "T12:00:00Z") - 6 * 864e5).toISOString().slice(0, 10); f.to = $("#gi-t")?.value || f.to || bizToday(); f.status = $("#gi-s")?.value ?? f.status; f.st = $("#gi-st")?.value ?? f.st ?? "";
+  f.from = $("#gi-f")?.value || f.from || new Date(Date.parse(bizToday() + "T12:00:00Z") - 6 * 864e5).toISOString().slice(0, 10); f.to = $("#gi-t")?.value || f.to || bizToday(); f.status = $("#gi-s")?.value ?? f.status; f.st = $("#gi-st")?.value ?? f.st ?? ""; f.pm = $("#gi-pm")?.value ?? f.pm ?? "";
   let qy = sb.from("gc_bills").select("*").eq("business_id", BID()).gte("created_at", dayStart(f.from)).lt("created_at", dayStart(nextDay(f.to))).order("created_at", { ascending: false }).limit(500);
   if (f.status === "due") qy = qy.in("status", ["partial", "unpaid"]); else if (f.status) qy = qy.eq("status", f.status);
   const stN = (r) => r.station_name || "", stOk = (r) => !f.st || (f.st === "~counter" ? !r.station_name : stN(r) === f.st || stN(r).startsWith(f.st + " ·"));
-  const allRows = await q(qy), rows = allRows.filter(stOk), live = rows.filter((r) => r.status !== "void");
+  const allRows = await q(qy);
+  // how each bill was paid (cash / UPI / card), so the day can be tallied without opening bills
+  const pm = {}; for (let i = 0; i < allRows.length; i += 150) { const ids = allRows.slice(i, i + 150).map((r) => r.id); if (!ids.length) break;
+    (await q(sb.from("gc_payments").select("bill_id,mode,amount").in("bill_id", ids)).catch(() => [])).forEach((p) => { const o = (pm[p.bill_id] ||= { cash: 0, upi: 0, card: 0 }); o[p.mode] = (o[p.mode] || 0) + +p.amount; }); }
+  const pOf = (r) => pm[r.id] || { cash: 0, upi: 0, card: 0 };
+  const pmOk = (r) => { const o = pOf(r); return !f.pm || (f.pm === "mix" ? (o.cash > 0) + (o.upi > 0) + (o.card > 0) > 1 : f.pm === "none" ? !(o.cash || o.upi || o.card) : o[f.pm] > 0); };
+  const rows = allRows.filter(stOk).filter(pmOk), live = rows.filter((r) => r.status !== "void");
+  const sumM = (k) => live.reduce((t, r) => t + pOf(r)[k], 0), hasCard = live.some((r) => pOf(r).card > 0);
+  const pmCell = (r, k) => (r.status === "void" ? "" : pOf(r)[k] ? inr(pOf(r)[k]) : '<span class="muted">—</span>');
   const stNames = [...new Set([...(G.board?.stations || []).map((x) => x.name), ...allRows.map((r) => (r.station_name || "").split(" ·")[0]).filter(Boolean)])];
   const pend = await q(sb.from("gc_bills").select("customer_id,customer_name,customer_phone,due").eq("business_id", BID()).gte("due", 0.01).in("status", ["partial", "unpaid"])).catch(() => []);
   el.innerHTML = `${owner() ? `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn" data-g="past">＋ Add past entry</button></div>` : ""}<div class="grid g4">${A.kpi("Bills", live.length, "in these dates")}${canSales() ? A.kpi("Sales", inr(live.reduce((t, r) => t + +r.total, 0)), rows.length > live.length ? `${rows.length - live.length} cancelled not counted (${inr(rows.filter((r) => r.status === "void").reduce((t, r) => t + +r.total, 0))})` : "") : ""}${A.kpi("Pending (all time)", inr(pend.reduce((t, r) => t + +r.due, 0)), `${new Set(pend.map((p) => p.customer_id)).size} customers`)}
       ${A.kpi("WhatsApp follow-ups", hasWA() ? (G.board?.settings?.wa_followup !== false ? "Automatic" : "Off") : "Add-on", hasWA() ? "every few days until paid" : `<a href="#gsetup?wa">Turn on</a>`)}</div>
+    ${canSales() ? `<div class="grid g4" style="margin-top:10px">${A.kpi("💵 Cash", inr(sumM("cash")), "received on these bills")}${A.kpi("📱 UPI / online", inr(sumM("upi")), "received on these bills")}${hasCard ? A.kpi("💳 Card", inr(sumM("card")), "received on these bills") : ""}${A.kpi("Still pending", inr(live.reduce((t, r) => t + +r.due, 0)), "on these bills")}</div>` : ""}
     <div class="row" style="justify-content:space-between;margin:14px 0 10px"><div class="row"><input type="date" id="gi-f" value="${f.from}"><input type="date" id="gi-t" value="${f.to}">
       <select id="gi-s"><option value="">All</option><option value="due" ${f.status === "due" ? "selected" : ""}>Pending</option><option value="paid" ${f.status === "paid" ? "selected" : ""}>Paid</option><option value="void" ${f.status === "void" ? "selected" : ""}>Cancelled</option></select>
-      <select id="gi-st"><option value="">All stations</option>${stNames.map((n) => `<option ${f.st === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="~counter" ${f.st === "~counter" ? "selected" : ""}>Counter (snacks only)</option></select></div>
+      <select id="gi-st"><option value="">All stations</option>${stNames.map((n) => `<option ${f.st === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="~counter" ${f.st === "~counter" ? "selected" : ""}>Counter (snacks only)</option></select>
+      <select id="gi-pm">${[["", "Cash & UPI (all)"], ["cash", "💵 Cash only"], ["upi", "📱 UPI only"], ["card", "💳 Card"], ["mix", "Paid in a mix"], ["none", "Nothing paid yet"]].map(([v, t]) => `<option value="${v}" ${f.pm === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       <button class="btn" id="gi-x">Download CSV</button></div>
-    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Bill</th><th>When</th><th>Customer</th><th>Station</th><th class="num">Total</th><th class="num">Pending</th><th></th></tr></thead><tbody>
+    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Bill</th><th>When</th><th>Customer</th><th>Station</th><th class="num">Total</th><th class="num">💵 Cash</th><th class="num">📱 UPI</th>${hasCard ? '<th class="num">💳 Card</th>' : ""}<th class="num">Pending</th><th></th></tr></thead><tbody>
     ${rows.map((b) => `<tr data-bill="${b.id}" style="cursor:pointer${b.status === "void" ? ";opacity:.55" : ""}"><td><b>${esc(b.number)}</b>${b.lp ? ' <span class="pill acc">LP</span>' : ""}</td><td>${fmtDT(b.created_at)}</td><td>${esc(b.customer_name || "Walk-in")}<div class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</div></td>
-      <td>${esc(b.station_name || "Counter")}</td><td class="num">${b.status === "void" ? `<s>${inr(b.total)}</s><div class="muted small">not in sales</div>` : `<b>${inr(b.total)}</b>`}</td><td class="num" style="${b.due > 0 ? "color:var(--bad);font-weight:700" : ""}">${b.due > 0 ? inr(b.due) : "—"}</td>
-      <td><span class="pill ${{ paid: "good", partial: "warn", unpaid: "warn", void: "bad" }[b.status]}">${b.status === "void" ? "cancelled" : b.status}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="card empty">No bills in these dates${f.st ? " for this station" : ""}.</div>`}`;
-  ["#gi-f", "#gi-t", "#gi-s", "#gi-st"].forEach((x) => ($(x).onchange = drawBills));
-  $("#gi-x").onclick = () => { const head = "Bill,Date,Customer,Phone,Station,Total,Paid,Pending,Status\n";
-    const csv = head + rows.map((b) => [b.number, fmtDT(b.created_at), b.customer_name, b.customer_phone, b.station_name || "Counter", b.total, b.paid, b.due, b.status].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      <td>${esc(b.station_name || "Counter")}</td><td class="num">${b.status === "void" ? `<s>${inr(b.total)}</s><div class="muted small">not in sales</div>` : `<b>${inr(b.total)}</b>`}</td><td class="num">${pmCell(b, "cash")}</td><td class="num">${pmCell(b, "upi")}</td>${hasCard ? `<td class="num">${pmCell(b, "card")}</td>` : ""}<td class="num" style="${b.due > 0 ? "color:var(--bad);font-weight:700" : ""}">${b.due > 0 ? inr(b.due) : "—"}</td>
+      <td><span class="pill ${{ paid: "good", partial: "warn", unpaid: "warn", void: "bad" }[b.status]}">${b.status === "void" ? "cancelled" : b.status}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="card empty">No bills in these dates${f.st ? " for this station" : ""}${f.pm ? " with this payment" : ""}.</div>`}`;
+  ["#gi-f", "#gi-t", "#gi-s", "#gi-st", "#gi-pm"].forEach((x) => ($(x).onchange = drawBills));
+  $("#gi-x").onclick = () => { const head = "Bill,Date,Customer,Phone,Station,Total,Cash,UPI,Card,Paid,Pending,Status\n";
+    const csv = head + rows.map((b) => [b.number, fmtDT(b.created_at), b.customer_name, b.customer_phone, b.station_name || "Counter", b.total, pOf(b).cash, pOf(b).upi, pOf(b).card, b.paid, b.due, b.status].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = `bills_${f.from}_${f.to}${f.st ? "_" + f.st.replace(/\W+/g, "") : ""}.csv`; a.click(); };
   el.onclick = (e) => { const r = e.target.closest("[data-bill]"); if (r) billModal(rows.find((x) => x.id === r.dataset.bill)); };
 }
