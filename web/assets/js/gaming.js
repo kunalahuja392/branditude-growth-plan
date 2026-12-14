@@ -610,7 +610,15 @@ function moreModal(s) {
     if (x === "wa") return remindWA(s); if (x === "mklp") return makeLP(s);
     if (x === "km1" || x === "km0") return guard(null, async () => { await rpc("gc_set_source", { p_session: s.id, p_source: x === "km1" ? "khelomore" : null }); closeModal(); toast(x === "km1" ? "Marked as KheloMore booking · 4% off the table bill" : "Not KheloMore any more"); await refresh(); });
     if (x === "normal") return guard(null, async () => { await rpc("gc_set_game", { p_session: s.id, p_game: null }); closeModal(); toast("Back to normal price"); await refresh(); });
-    if (x === "move") return guard(null, async () => { const v = $("#g-to", m).value; if (!v) throw new Error("Pick a station"); await rpc("gc_action", { p_session: s.id, p_action: "transfer", p: { station_id: v } }); closeModal(); toast("Moved"); await refresh(); });
+    if (x === "move") { const v = $("#g-to", m).value; if (!v) return toast("Pick a station", "error");
+      const to = G.board.stations.find((t) => t.id === v), duoSt = to && +to.included_players === 1 && +to.extra_player_rate > 0 && !s.is_lp;
+      const doMove = (players) => guard(null, async () => { await rpc("gc_action", { p_session: s.id, p_action: "transfer", p: { station_id: v } });
+        if (players) await rpc("gc_action", { p_session: s.id, p_action: "update", p: { players } });
+        closeModal(); toast(`Moved to ${to?.name || "station"}${players ? (players === 2 ? " · Duo" : " · Solo") : ""}`); await refresh(); });
+      if (!duoSt) return doMove(null);
+      const q = openModal(`<div class="modal-head"><h2>Move to ${esc(to.name)}</h2><button class="btn ghost" data-close>Close</button></div><p style="margin-top:-4px">Solo or Duo?</p>
+        <div class="gc-choice"><button data-pl="1">👤 Solo<small>${inr(+to.rate)}/hr</small></button><button data-pl="2">👥 Duo<small>${inr(+to.rate + +to.extra_player_rate)}/hr</small></button></div>`);
+      return $$("[data-pl]", q).forEach((y) => (y.onclick = () => doMove(+y.dataset.pl))); }
     if (x === "cancel") formModal({ title: "Cancel session", submitLabel: "Cancel session", fields: [{ key: "reason", label: "Reason", required: true, full: true }],
       onSave: async (v) => { await rpc("gc_action", { p_session: s.id, p_action: "cancel", p: v }); toast("Session cancelled"); refresh(); } });
   };
