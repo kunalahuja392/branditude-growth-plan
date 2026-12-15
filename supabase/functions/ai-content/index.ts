@@ -3,7 +3,8 @@
 // Customer review suggestions live in the separate review-suggest function.
 //
 // POST /functions/v1/ai-content   Authorization: Bearer <business user's token>
-// Body: { business_id, kind: "suggest_keywords"|"auto_keywords"|"description"|"post"|"faq"|"reply"|"complaint_reply"|"template"|"offer_ideas", input?: {...} }
+// Body: { business_id, kind: "suggest_keywords"|"auto_keywords"|"description"|"post"|"faq"|"reply"|"complaint_reply"|"template"|"offer_ideas"|"combo"|"menu_tips", input?: {...} }
+// combo / menu_tips: restaurant menu insights (team area "menu"): combo name + description as JSON, or 5 menu tips.
 // auto_keywords: builds keywords from the business profile (about, services, city, locality) and SAVES them (every plan;
 //   short "what customers like" words feed the review helper, local search phrases feed the SEO studio).
 // Secret: GROQ_API_KEY (free; optional GROQ_MODEL) or ANTHROPIC_API_KEY (optional AI_MODEL). Without either → 503 and the app uses templates.
@@ -69,6 +70,10 @@ function prompt(kind: string, b: Record<string, string>, kws: string[], input: R
       return `${ctx}\nPost topic from the owner: ${input.topic || "a general update"}\n\nWrite a Google Business Profile post (max 900 characters) about this topic, ending with a clear call to action. Use 1–3 keywords naturally. ${RULES}`;
     case "faq":
       return `${ctx}\nExtra details from the owner: ${input.details || "(none)"}\n\nWrite 6 short FAQs customers ask about a business like this (location, timings, services, booking, parking, payments etc.). Where you don't know a fact, write a placeholder in square brackets like [timings]. Use keywords naturally in a few answers. Format each as "Q: ...\\nA: ..." separated by a blank line. ${RULES}`;
+    case "combo":
+      return `${ctx}\nCombo type: ${input.type === "clearance" ? "chef's special to use up stock before it spoils (don't say that to customers)" : input.type === "lift" ? "pairs a slower dish with a favourite" : "two things customers already order together"}\nItems: ${(input.items || "").slice(0, 200)}\nCombo price: Rs ${input.price || "?"}\n\nName this combo for the menu and write a one-line description that makes it tempting. Mention only the items listed. Reply with ONLY JSON: {"name": "max 40 characters", "description": "max 120 characters"}\n${RULES}`;
+    case "menu_tips":
+      return `${ctx}\nMenu sales data (JSON): ${(input.data || "{}").slice(0, 2500)}\n\nYou advise this restaurant owner. Give 5 short, specific tips based ONLY on this data: what to promote, what to pair or bundle, what to reprice, rename, re-photograph or remove, and how to use stock at risk. Use dish names from the data. One tip per line starting with "• ". Plain text, no markdown headings. Don't invent numbers that aren't in the data.\n${RULES}`;
     case "reply":
       return `${ctx}\nCustomer name: ${input.reviewer || "(not given)"}\nStars: ${input.stars || "?"}\nTheir review: """${(input.review || "").slice(0, 2000)}"""\n\nWrite the owner's public reply (max 450 characters). Thank them by first name if given. If 4–5 stars: warm thanks and mention something specific they liked; you may use ONE keyword if it fits naturally. If 1–3 stars: apologise sincerely, don't argue or reveal private details, invite them to contact the owner directly, and use NO keywords. ${RULES}`;
   }
@@ -87,7 +92,7 @@ Deno.serve(async (req: Request) => {
   let body: { business_id?: string; kind?: string; input?: Record<string, string> };
   try { body = await req.json(); } catch { return json({ error: "Invalid request" }, 400); }
   const { business_id, kind } = body; const input = body.input ?? {};
-  const AREA: Record<string, string> = { auto_keywords: "settings", complaint_reply: "reviews", template: "whatsapp", offer_ideas: "customers" };
+  const AREA: Record<string, string> = { auto_keywords: "settings", complaint_reply: "reviews", template: "whatsapp", offer_ideas: "customers", combo: "menu", menu_tips: "menu" };
   const SEO_KINDS = ["suggest_keywords", "description", "post", "faq", "reply"];
   if (!business_id || ![...SEO_KINDS, ...Object.keys(AREA)].includes(kind ?? "")) return json({ error: "Invalid request" }, 400);
 

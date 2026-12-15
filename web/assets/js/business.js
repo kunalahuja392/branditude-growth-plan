@@ -6,6 +6,8 @@ import { registerStaff } from "./staff.js";
 import { phoneLinkHTML, bindPhoneLink } from "./phone-link.js";
 import { registerMenu, newOrderCount } from "./menu-admin.js";
 import { registerPos } from "./pos.js";
+import { registerInventory } from "./inventory.js";
+import { registerWaiter } from "./waiter.js";
 import { rzpOn, payOnline } from "./razorpay.js";
 import { registerTeam, AREA_OF } from "./team.js";
 import { registerAccounts } from "./accounts.js";
@@ -26,7 +28,7 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
@@ -44,7 +46,7 @@ const ROUTES = () => [
   ...(modInfo("food_online") && fitsBiz("food_online") && (hasMod("food_online") || /^food-/.test(D.biz?.packages?.slug || "")) ? [{ label: "Online ordering", items: [item("fdorders", "Online orders", "receipt", D.newOnline || ""),
     item("fdstore", "Online store", "store"), item("fdoffers", "Coupons & banners", "tag"), item("fdmoney", "Online sales & payouts", "rupee")] }] : []),
   { label: "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
-    ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food")] : []), item("staff", "Staff & attendance", "clock")] },
+    ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("waiter", "Waiter app", "users"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food"), item("inventory", "Inventory", "box"), item("insights", "Menu insights & combos", "spark")] : []), item("staff", "Staff & attendance", "clock")] },
   { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
@@ -1471,6 +1473,8 @@ const moduleApi = { VIEWS, after, head, kpi, can, hasMod, reload, render, softRe
 registerStaff(moduleApi);
 registerMenu(moduleApi);
 registerPos(moduleApi);
+registerInventory(moduleApi);
+registerWaiter(moduleApi);
 registerTeam(moduleApi);
 registerAccounts(moduleApi);
 registerGaming(moduleApi);

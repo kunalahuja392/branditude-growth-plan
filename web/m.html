@@ -46,6 +46,14 @@
   .steps-o div{flex:1;font-size:13px;color:var(--ink-3)}
   .steps-o div b{display:block;width:28px;height:28px;border-radius:50%;margin:0 auto 6px;background:var(--soft);line-height:28px;color:var(--ink-3)}
   .steps-o div.on{color:var(--ink);font-weight:700}.steps-o div.on b{background:var(--good);color:#fff}
+  .callw{position:absolute;top:18px;right:14px;border:0;background:var(--accent);color:var(--accent-ink);font:700 14px var(--body);border-radius:99px;padding:8px 14px;cursor:pointer}
+  .mh{position:relative}
+  .spec{background:linear-gradient(135deg,#fff4e6,#ffe9ef);border-radius:16px;padding:4px 14px 2px;margin-top:12px}
+  .spec h2{margin-top:12px}
+  .was{color:var(--ink-3);font-weight:500;margin-left:6px}
+  .callgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .callgrid button{border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:18px 8px;font:700 15px var(--body);cursor:pointer}
+  .callgrid button span{display:block;font-size:26px;margin-bottom:4px}
   .foot{max-width:760px;margin:24px auto 0;padding:0 14px;color:var(--ink-3);font-size:13px}
 </style>
 </head>
@@ -75,9 +83,11 @@ function draw() {
   const items = MENU.items.filter((i) => (!filter.veg || i.food_type === "veg") && (!q || i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q)));
   const groups = [...MENU.categories.map((c) => [c, items.filter((i) => i.category_id === c.id)]), [{ id: "other", name: "More" }, items.filter((i) => !MENU.categories.some((c) => c.id === i.category_id))]].filter(([, l]) => l.length);
   const best = !q && !filter.veg ? MENU.items.filter((i) => i.bestseller && i.available) : [];
-  app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1><p>${esc(MENU.city || "")}</p>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span>` : ""}</header>
+  const specials = !q && !filter.veg ? MENU.items.filter((i) => i.special && i.available) : [];
+  app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1><p>${esc(MENU.city || "")}</p>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header>
     <div class="mbar"><div class="tools"><input id="q" type="search" placeholder="Search dishes" value="${esc(filter.q)}" aria-label="Search dishes"><label class="check small"><input type="checkbox" id="veg" ${filter.veg ? "checked" : ""}> ${mark("veg")} Veg only</label></div>
-      <div class="cats">${best.length ? `<button class="chip" data-go="best">★ Bestsellers</button>` : ""}${groups.map(([c]) => `<button class="chip" data-go="${c.id}">${esc(c.name)}</button>`).join("")}</div></div>
+      <div class="cats">${specials.length ? `<button class="chip" data-go="spec">🔥 Specials</button>` : ""}${best.length ? `<button class="chip" data-go="best">★ Bestsellers</button>` : ""}${groups.map(([c]) => `<button class="chip" data-go="${c.id}">${esc(c.name)}</button>`).join("")}</div></div>
+    ${specials.length ? `<section class="sec"><div class="spec"><h2 id="sec-spec">🔥 Today's specials</h2>${specials.map(dish).join("")}</div></section>` : ""}
     ${best.length ? `<section class="sec"><h2 id="sec-best">★ Bestsellers</h2>${best.map(dish).join("")}</section>` : ""}
     ${groups.map(([c, l]) => `<section class="sec"><h2 id="sec-${c.id}">${esc(c.name)}</h2>${l.map(dish).join("")}</section>`).join("") || `<p class="foot">No dishes match.</p>`}
     <p class="foot">${esc(MENU.note || "")}${MENU.note ? "<br>" : ""}${mark("veg")} Veg · ${mark("nonveg")} Non-veg · ${mark("egg")} Egg</p>
@@ -87,7 +97,7 @@ function draw() {
   const vc = $("#viewcart"); if (vc) vc.onclick = sheet;
 }
 const dish = (i) => `<div class="dish ${i.available ? "" : "out"} ${i.image_url ? "" : "nopic"}"><div class="info"><div class="nm">${mark(i.food_type)} ${esc(i.name)}${i.bestseller ? ' <span class="pill acc">Bestseller</span>' : ""}</div>
-  ${i.description ? `<div class="ds">${esc(i.description)}</div>` : ""}<div class="pr">${price(i.price)}</div>${!i.image_url ? `<div style="margin-top:8px">${control(i)}</div>` : ""}</div>
+  ${i.parts?.length ? `<div class="ds">${i.parts.map(esc).join(" + ")}</div>` : ""}${i.description ? `<div class="ds">${esc(i.description)}</div>` : ""}<div class="pr">${price(i.price)}${i.compare_price && i.price != null && +i.compare_price > +i.price ? `<s class="was">${inr2(i.compare_price)}</s>` : ""}</div>${!i.image_url ? `<div style="margin-top:8px">${control(i)}</div>` : ""}</div>
   ${i.image_url ? `<div class="pic"><img src="${esc(i.image_url)}" alt="" loading="lazy">${control(i)}</div>` : ""}</div>`;
 function sheet() {
   const lines = Object.entries(cart).filter(([, n]) => n).map(([id, n]) => [MENU.items.find((i) => i.id === id), n]).filter(([i]) => i);
@@ -119,7 +129,7 @@ async function status(id, token) {
     const { data } = await sb.rpc("order_status", { p_id: id, p_token: token });
     if (!data) { try { localStorage.removeItem(KEY); } catch {} return draw(); }
     const idx = STEPS.findIndex(([s]) => s === data.status);
-    app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span>` : ""}</header><div class="status">
+    app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header><div class="status">
       ${data.status === "cancelled" ? `<div class="k-big">⚠️</div><h1 class="k-q">Order #${data.order_no} was cancelled</h1><p class="k-sub">Please ask the staff.</p>`
         : `<div class="k-big">${data.status === "ready" ? "🔔" : data.status === "served" ? "😋" : "👨‍🍳"}</div><h1 class="k-q">Order #${data.order_no} ${data.status === "new" ? "sent to the kitchen" : data.status === "preparing" ? "is being prepared" : data.status === "ready" ? "is ready" : "served. Enjoy!"}</h1>
         <div class="steps-o">${STEPS.map(([s, l], i) => `<div class="${i <= idx ? "on" : ""}"><b>${i < idx ? "✓" : i + 1}</b>${l}</div>`).join("")}</div>`}
@@ -130,7 +140,21 @@ async function status(id, token) {
   };
   await show(); poll = setInterval(show, 6000);
 }
+function callSheet() {
+  const el = document.createElement("div"); el.className = "sheet"; el.id = "callsheet";
+  el.innerHTML = `<div class="in" role="dialog" aria-label="Call a waiter"><div class="row" style="justify-content:space-between"><h2 style="margin:0;font:800 22px var(--display)">What do you need?</h2><button class="btn ghost" data-x>Close</button></div>
+    <div class="callgrid">${[["waiter", "🙋", "A waiter"], ["water", "💧", "Water"], ["bill", "🧾", "The bill"], ["cutlery", "🍴", "Cutlery"]].map(([k, e, l]) => `<button data-need="${k}"><span>${e}</span>${l}</button>`).join("")}</div>
+    <p class="small muted" id="callmsg" style="text-align:center;margin-top:12px">Staff at ${esc(MENU.table.label)} get it on their phone.</p></div>`;
+  document.body.appendChild(el);
+  el.onclick = async (e) => {
+    if (e.target === el || e.target.closest("[data-x]")) return el.remove();
+    const b = e.target.closest("[data-need]"); if (!b) return;
+    b.disabled = true; const { error } = await sb.rpc("call_waiter", { p_slug: slug, p_table: MENU.table.id, p_kind: b.dataset.need });
+    $("#callmsg").textContent = error ? friendly(error) : "✓ Sent. Someone is on the way."; if (!error) setTimeout(() => el.remove(), 1600); else b.disabled = false;
+  };
+}
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-call]")) return callSheet();
   const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]"), go = e.target.closest("[data-go]");
   if (go) { document.getElementById("sec-" + go.dataset.go)?.scrollIntoView({ behavior: "smooth" }); return; }
   if (!inc && !dec) return;
