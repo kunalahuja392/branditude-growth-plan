@@ -20,7 +20,72 @@ const appsOn = () => Object.keys(APPS).filter((k) => P.d.settings.channels?.[k]?
 const since = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} m`; };
 const todayStart = () => { const d = new Date(Date.now() + 5.5 * 36e5); d.setUTCHours(0, 0, 0, 0); return new Date(d.getTime() - 5.5 * 36e5).toISOString(); };
 
+// ---------- offline: KOTs and bills saved on this device, synced when the internet is back ----------
+const OKEY = (k) => `bgp_pos_${k}_${BID()}`;
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(OKEY(k)) || "null") ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(OKEY(k), JSON.stringify(v)); } catch {} };
+const oq = () => lsGet("queue", []), oqSet = (a) => lsSet("queue", a);
+const isNet = (e) => !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|fetch failed|timed? ?out/i.test(String(e?.message || e));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+function offNo() { let t = localStorage.getItem("bgp_dev_tag"); if (!t) { t = Math.random().toString(36).slice(2, 5).toUpperCase(); localStorage.setItem("bgp_dev_tag", t); }
+  const n = (+lsGet("offseq", 0) || 0) + 1; lsSet("offseq", n); return `OFF-${t}-${n}`; }
+// show queued KOTs as running orders and remove what queued bills have closed
+function mergeQueue() {
+  const map = lsGet("refmap", {});
+  for (const it of oq()) {
+    const ref = it.p.ref ? map[it.p.ref] || it.p.ref : null;
+    if (it.t === "kot") {
+      const local = it.local_ref || ref;
+      P.d.open.push({ id: "off:" + it.cid, order_no: "OFF", table_id: it.p.table_id, table_label: it.label, kind: it.p.kind || "dine_in", pos_ref: it.p.table_id ? null : local, channel: it.p.channel || null, channel_ref: it.p.channel_ref || null,
+        source: "pos", status: "preparing", total: it.lines.reduce((t, l) => t + l.qty * l.price, 0), created_at: it.at, printed_at: null, offline: true,
+        order_items: it.lines.map((l, i) => ({ id: `off:${it.cid}:${i}`, name: l.name, qty: l.qty, price: l.price, note: l.note || "", offline: true })) });
+    } else {
+      P.d.open = P.d.open.filter((o) => !(it.p.table_id ? o.kind === "dine_in" && o.table_id === it.p.table_id && o.created_at <= it.at : (o.pos_ref === it.p.ref || (map[o.pos_ref] && map[o.pos_ref] === ref) || o.pos_ref === ref)));
+      P.d.bills.unshift(it.bill);
+    }
+  }
+}
+async function syncQueue() {
+  if (P.syncing || !oq().length || !navigator.onLine) return;
+  P.syncing = true; drawSync();
+  const map = lsGet("refmap", {}), failed = lsGet("failed", []);
+  try {
+    while (oq().length) {
+      const it = oq()[0], p = { ...it.p }; if (p.ref && map[p.ref]) p.ref = map[p.ref];
+      try {
+        if (it.t === "kot") { const r = await q(sb.rpc("pos_kot_sync", { p_business: BID(), p })); if (it.local_ref) { map[it.local_ref] = r.ref; lsSet("refmap", map); } }
+        else await q(sb.rpc("pos_bill_sync", { p_business: BID(), p }));
+      } catch (e) { if (isNet(e)) { P.offline = true; break; } failed.push({ ...it, error: e.message }); lsSet("failed", failed); }
+      oqSet(oq().slice(1));
+    }
+  } finally { P.syncing = false; }
+  if (!oq().length) { P.offline = false; toast(failed.length ? `Synced, but ${failed.length} couldn't be saved. Tap the red badge.` : "Offline KOTs and bills synced ✓", failed.length ? "error" : undefined);
+    if (P.x?.ref && map[P.x.ref]) { P.x.ref = map[P.x.ref]; P.x.key = "r:" + P.x.ref; }
+    try { await load(); if (P.view !== "order") draw(); else { refreshOpen(); drawSync(); } } catch {} }
+  else drawSync();
+}
+function drawSync() {
+  const el = $("#pos-sync"); if (!el) return; const n = oq().length, f = lsGet("failed", []).length;
+  el.innerHTML = n ? `<span class="pos-off">${P.syncing ? "⟳ Syncing" : "📴 Offline"} · ${n} saved</span>` : P.offline ? `<span class="pos-off">📴 Offline</span>` : f ? `<button type="button" class="pos-off bad" data-p="offfail">⚠ ${f} not synced</button>` : "";
+}
+function failedModal() {
+  const f = lsGet("failed", []);
+  const md = openModal(`<div class="modal-head"><h2>Couldn't sync</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="small muted" style="margin-top:0">These were saved offline but the server refused them. Re-enter them by hand, then clear the list.</p>
+    <div class="list">${f.map((it) => `<div class="item"><div class="grow"><b>${it.t === "kot" ? "KOT" : "Bill " + esc(it.bill?.bill_no || "")} · ${esc(it.label || it.bill?.table_label || "")}</b><span class="small muted">${new Date(it.at).toLocaleString("en-IN")} · ${esc(it.error)}</span>
+      <span class="small">${(it.lines || it.bill?.items || []).map((l) => `${l.qty} × ${esc(l.name)}`).join(", ")}</span></div></div>`).join("")}</div>
+    <div class="modal-foot"><button class="btn" id="of-clear">Clear the list</button></div>`, { wide: true });
+  md.querySelector("#of-clear").onclick = () => { lsSet("failed", []); closeModal(); drawSync(); };
+}
+window.addEventListener("online", () => { if (A?.isRoute("pos")) syncQueue(); });
+window.addEventListener("offline", () => { if (A?.isRoute("pos")) { P.offline = true; drawSync(); } });
+
 async function load() {
+  try { await loadLive(); lsSet("cache", P.d); P.offline = false; }
+  catch (e) { const c = lsGet("cache", null); if (!isNet(e) || !c) throw e; P.d = c; P.offline = true; }
+  mergeQueue();
+}
+async function loadLive() {
   const b = BID(), from24 = new Date(Date.now() - 24 * 36e5).toISOString();
   const [tables, items, cats, settings, open, bills, loy] = await Promise.all([
     q(sb.from("dining_tables").select("id,label,active,sort,section").eq("business_id", b).eq("active", true).order("sort").order("label")),
@@ -93,9 +158,10 @@ function topBar() {
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
     <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
-    ${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
+    <span id="pos-sync"></span>${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
-function draw() {
+function draw() { drawMain(); drawSync(); }
+function drawMain() {
   const el = $("#pos-view"); if (!el || !P.d) return;
   if (P.view === "order" && P.x) return drawOrder();
   el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : P.view === "report" ? `<div id="pos-rep"><div class="loading"><span class="spinner"></span></div></div>` : tablesView()}</div>`;
@@ -195,7 +261,16 @@ function wireCart(el) {
 const guardBtn = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message, "error"); } if (btn.isConnected) btn.disabled = false; };
 async function sendKot() {
   const x = P.x, cart = P.cart;
-  const r = await q(sb.rpc("pos_kot", { p_business: BID(), p: { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, channel: x.ref ? null : x.channel || null, channel_ref: x.ref ? null : x.channel_ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) } }));
+  const p = { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, channel: x.ref ? null : x.channel || null, channel_ref: x.ref ? null : x.channel_ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) };
+  let r = null;
+  if (!P.offline && !oq().length) { try { r = await q(sb.rpc("pos_kot", { p_business: BID(), p })); } catch (e) { if (!isNet(e)) throw e; P.offline = true; } }
+  if (!r) {   // no internet (or older offline items still waiting): save on this device, print, sync later
+    const cid = "kot-" + uid(), at = new Date().toISOString(), local = !x.table_id && !x.ref ? "off-" + cid.slice(4, 16) : null;
+    oqSet([...oq(), { t: "kot", cid, at, label: x.label, local_ref: local, p: { ...p, client_id: cid, offline_at: at }, lines: cart.map((c) => ({ name: c.name, qty: c.qty, price: c.price, note: c.note })) }]);
+    r = { order_no: "OFFLINE", ref: x.ref || local, label: x.label };
+    printKot(r, cart, x); x.ref = r.ref; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = [];
+    await refreshOpen(); drawSync(); toast("No internet: KOT saved on this device and printed. It syncs by itself."); syncQueue(); return;
+  }
   printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = []; await refreshOpen(); toast(`KOT ${r.order_no} sent`);
 }
 // QR on screen for the customer to scan: exact amount, QR picked by the rules
@@ -268,9 +343,33 @@ async function findCustomer(S) {
 const maxPts = (S, c) => { const L = P.d.loy; if (!L.points_enabled || !S.cust?.points || S.cust.points < (+L.points_min_redeem || 0)) return 0;
   return Math.max(0, Math.min(S.cust.points, Math.floor(((c.sub - c.disc) * (+L.points_max_pct || 50)) / 100 / (+L.point_value || 1)))); };
 // Save the bill. Single payment modes are saved as "unpaid" then paid in full, so the amount always matches the database's total exactly.
+async function settleOffline(S, base) {
+  const x = P.x;
+  if (S.pts) throw new Error("Using points needs internet. Remove the points or wait for the connection.");
+  if (S.mode === "nc" && (S.ncWhy || "").trim().length < 2) throw new Error("Say why this bill is complimentary");
+  const lines = sentLines(x), c = calc(lines, S.disc, S.pct, 0, S.mode === "nc"), cid = "bill-" + uid(), at = new Date().toISOString(), no = offNo();
+  const p = { ...base, points_use: 0, client_id: cid, offline_no: no, offline_at: at };
+  let payments = [];
+  if (S.mode === "nc") Object.assign(p, { discount: 0, nc: true, nc_reason: S.ncWhy.trim() });
+  else if (S.mode === "split") { payments = Object.entries(S.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })); p.payments = payments; }
+  else if (S.mode === "unpaid") p.unpaid = true;
+  else { p.pay_full = S.mode; payments = [{ mode: S.mode, amount: c.total }]; }
+  const paid = payments.reduce((t, y) => t + +y.amount, 0), due = S.mode === "nc" ? 0 : Math.max(0, c.total - paid);
+  const bill = { id: "off:" + cid, bill_no: no, table_label: x.label, created_at: at, status: S.mode === "nc" || due <= 0 ? "paid" : paid > 0 ? "partial" : "unpaid", offline: true,
+    items: lines.map((l) => ({ name: l.name, qty: l.qty, price: l.price, amount: l.qty * l.price })), subtotal: c.sub, discount: c.disc, service: c.serv, tax: c.tax, tax_rate: +(P.d.settings.gst_rate || 0),
+    round_off: c.round, total: c.total, payments, paid, due, customer_name: base.customer_name, customer_phone: base.customer_phone, nc: S.mode === "nc", nc_reason: S.ncWhy || "", kind: x.kind };
+  oqSet([...oq(), { t: "bill", cid, at, label: x.label, p, bill }]);
+  printBill(bill); toast(`No internet: bill ${no} saved on this device and printed. It syncs by itself.`);
+  P.view = "tables"; P.x = null; P.settle = null; await reload(); drawSync(); syncQueue();
+}
 async function settle(S) {
   const x = P.x;
   const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "", points_use: S.pts || 0 };
+  if (P.offline || oq().length || String(x.ref || "").startsWith("off-")) return settleOffline(S, base);
+  try { return await settleOnline(S, base); } catch (e) { if (!isNet(e)) throw e; P.offline = true; return settleOffline(S, base); }
+}
+async function settleOnline(S, base) {
+  const x = P.x;
   let b;
   if (S.mode === "nc") { if ((S.ncWhy || "").trim().length < 2) throw new Error("Say why this bill is complimentary"); b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, points_use: 0, discount: 0, nc: true, nc_reason: S.ncWhy.trim() } })); }
   else if (S.mode === "split") b = await q(sb.rpc("pos_bill", { p_business: BID(), p: { ...base, payments: Object.entries(S.split).filter(([, a]) => a > 0).map(([mode, amount]) => ({ mode, amount })) } }));
@@ -329,6 +428,7 @@ function optPicker(m) {
 }
 const CANCEL_WHY = ["Customer changed mind", "Ordered by mistake", "Out of stock", "Taking too long", "Quality issue"];
 function cancelForm(line) {
+  if (String(line.id || "").startsWith("off:")) return toast("This item was saved offline. Cancel it after it syncs.", "error");
   formModal({ title: `Cancel ${line.name}`, submitLabel: "Cancel item", values: { qty: line.qty, why: CANCEL_WHY[0], other: "" },
     fields: [...(line.qty > 1 ? [{ key: "qty", label: `How many (of ${line.qty})`, type: "number", min: 1, max: line.qty }] : []),
       { key: "why", label: "Why", type: "select", options: [...CANCEL_WHY.map((w) => [w, w]), ["other", "Other…"]] }, { key: "other", label: "Other reason", placeholder: "Only if you picked Other" }],
@@ -513,6 +613,7 @@ document.addEventListener("click", async (e) => {
     if (a === "settings") return settingsForm();
     if (a === "rep-print") return printDayClose();
     if (a === "inbox") return inboxModal();
+    if (a === "offfail") return failedModal();
     if (a === "qrs") return qrManager(BID(), P.d.settings, () => load().catch(() => {}));
     if (a === "app-paid") { if (!(await confirmBox(`${APPS[id]} payout received?`, `Marks every ${APPS[id]} order up to today as paid out. Check the amount in your ${APPS[id]} payout statement first.`, "Mark as received"))) return;
       const n = await q(sb.rpc("pos_channel_settle", { p_business: BID(), p_channel: id, p_upto: new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10) })); toast(`${plural(n, "order")} marked as paid out`); return drawReport(); }
@@ -542,9 +643,10 @@ export function registerPos(api) {
   api.VIEWS.pos = () => `<div id="pos-view"><div class="loading"><span class="spinner"></span></div></div>`;
   api.after.pos = async () => {
     document.body.classList.add("pos-mode");
-    try { await load(); draw(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    try { await load(); draw(); drawSync(); syncQueue(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     clearInterval(P.timer);
     P.timer = setInterval(async () => { if (!A.isRoute("pos")) { document.body.classList.remove("pos-mode"); return clearInterval(P.timer); }
+      if (oq().length || P.offline) { syncQueue(); if (P.offline && navigator.onLine && !oq().length) { try { await load(); if (P.view !== "order") draw(); } catch {} } return; }
       if (document.querySelector(".modal") || P.view === "order" || P.view === "report") { if (P.d?.links?.length) { const n = P.d.inbox.length; try { await loadInbox(); } catch {} if (P.d.inbox.length !== n && !document.querySelector(".modal")) draw(); } return; }
       try { await load(); draw(); } catch {} }, 15000);
   };
