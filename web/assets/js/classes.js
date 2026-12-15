@@ -13,6 +13,7 @@ const BID = () => ctx().BID;
 const biz = () => ctx().D.biz;
 const rpc = (fn, args) => q(sb.rpc(fn, args));
 const feesOk = () => A.can("c_fees");
+export const isSchool = () => ctx()?.D?.biz?.categories?.slug === "school";
 const owner = () => A.can("settings");
 const spin = `<div class="loading"><span class="spinner"></span></div>`;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -133,11 +134,16 @@ function studentForm(s = null, pre = {}) {
       <div class="field"><label for="st-dob">Date of birth <span class="muted">(optional)</span></label><input id="st-dob" type="date" value="${esc(v.dob || "")}"></div>
       <div class="field"><label for="st-joined">Joined on</label><input id="st-joined" type="date" value="${esc(v.joined || today())}"></div>
       ${s ? `<div class="field"><label for="st-status">Status</label><select id="st-status">${[["active", "Active"], ["paused", "On break (no new fees)"], ["left", "Left"]].map(([k, l]) => `<option value="${k}" ${v.status === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
+      ${isSchool() ? `<div class="field"><label for="st-father">Father's name</label><input id="st-father" maxlength="100" value="${esc(v.father_name || "")}"></div>
+      <div class="field"><label for="st-mother">Mother's name</label><input id="st-mother" maxlength="100" value="${esc(v.mother_name || "")}"></div>
+      <div class="field"><label for="st-gender">Gender</label><select id="st-gender">${[["", "—"], ["F", "Girl"], ["M", "Boy"], ["O", "Other"]].map(([k, l]) => `<option value="${k}" ${v.gender === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label for="st-blood">Blood group</label><select id="st-blood">${["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((k) => `<option value="${k}" ${v.blood_group === k ? "selected" : ""}>${k || "—"}</option>`).join("")}</select></div>
+      <div class="field" style="grid-column:1/-1"><label for="st-photo">Photo link <span class="muted">(optional, for the ID card)</span></label><input id="st-photo" type="url" maxlength="500" value="${esc(v.photo_url || "")}" placeholder="https://…"></div>` : ""}
       <div class="field" style="grid-column:1/-1"><label for="st-addr">Address <span class="muted">(optional)</span></label><input id="st-addr" maxlength="300" value="${esc(v.address || "")}"></div>
-      <div class="field" style="grid-column:1/-1"><label>Batches${feesOk() ? " and fee" : ""}</label>
+      <div class="field" style="grid-column:1/-1"><label>${isSchool() ? "Class & section" : `Batches${feesOk() ? " and fee" : ""}`}</label>
         ${bopts.length ? `<div class="list" id="st-batches">${bopts.map((b) => { const e = cur.find((x) => x.batch_id === b.id); return `<div class="item" style="padding:8px 10px"><label class="check grow" style="margin:0"><input type="checkbox" value="${b.id}" ${e || (pre.batch_id === b.id) ? "checked" : ""}> <span><b>${esc(b.name)}</b> <span class="muted small">${esc(when(b))}</span></span></label>
-          ${feesOk() ? `<span class="small muted">₹</span><input class="st-fee" data-b="${b.id}" type="number" min="0" step="1" style="width:100px" value="${e ? +e.fee_amount : +b.fee_amount}" aria-label="Fee for ${esc(b.name)}"><span class="small muted" style="white-space:nowrap">${CYCLE[b.fee_cycle]}</span>` : ""}</div>`; }).join("")}</div>
-          <span class="muted small">Change the amount for a concession. ${s ? "Changes apply to fees raised from now on." : "This month's fee is raised as soon as you save."}</span>` : `<p class="muted small">No batches yet. <a href="#cbatches">Add a batch</a> first, or save and add batches later.</p>`}</div>
+          ${feesOk() && !isSchool() ? `<span class="small muted">₹</span><input class="st-fee" data-b="${b.id}" type="number" min="0" step="1" style="width:100px" value="${e ? +e.fee_amount : +b.fee_amount}" aria-label="Fee for ${esc(b.name)}"><span class="small muted" style="white-space:nowrap">${CYCLE[b.fee_cycle]}</span>` : ""}</div>`; }).join("")}</div>
+          <span class="muted small">${isSchool() ? "Fees come from the fee structure (Fee structure page)." : ""}</span><span class="muted small" ${isSchool() ? "hidden" : ""}>Change the amount for a concession. ${s ? "Changes apply to fees raised from now on." : "This month's fee is raised as soon as you save."}</span>` : `<p class="muted small">${isSchool() ? `No sections yet. <a href="#sclasses">Add classes & sections</a> first` : `No batches yet. <a href="#cbatches">Add a batch</a> first`}, or save and add batches later.</p>`}</div>
       <div class="field" style="grid-column:1/-1"><label for="st-notes">Notes <span class="muted">(optional)</span></label><input id="st-notes" maxlength="500" value="${esc(v.notes || "")}"></div>
     </div><p class="err" id="st-err"></p>
     <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">${s ? "Save" : "Add student"}</button></div></form>`, { wide: true });
@@ -147,14 +153,15 @@ function studentForm(s = null, pre = {}) {
       const ph = g("#st-pphone").value.replace(/\D/g, ""); if (ph.length < 10) throw new Error("Enter the parent's 10-digit WhatsApp number");
       const row = { name: g("#st-name").value.trim(), grade: g("#st-grade").value.trim(), parent_name: g("#st-pname").value.trim(), parent_phone: ph, phone: g("#st-phone").value.replace(/\D/g, ""),
         school: g("#st-school").value.trim(), dob: g("#st-dob").value || null, joined: g("#st-joined").value || today(), address: g("#st-addr").value.trim(), notes: g("#st-notes").value.trim(),
-        ...(s ? { status: g("#st-status").value } : {}) };
+        ...(s ? { status: g("#st-status").value } : {}),
+        ...(isSchool() ? { father_name: g("#st-father").value.trim(), mother_name: g("#st-mother").value.trim(), gender: g("#st-gender").value, blood_group: g("#st-blood").value, photo_url: g("#st-photo").value.trim() } : {}) };
       let sid = s?.id;
       if (s) await q(sb.from("cl_students").update(row).eq("id", s.id));
       else sid = (await q(sb.from("cl_students").insert({ business_id: BID(), ...row }).select("id").single())).id;
       const want = $$("#st-batches input[type=checkbox]", m).filter((x) => x.checked).map((x) => x.value);
-      for (const bid of want) { const fee = feesOk() ? +(m.querySelector(`.st-fee[data-b="${bid}"]`)?.value || 0) : null, ex = C.enrol.find((x) => x.student_id === sid && x.batch_id === bid);
-        if (ex) await q(sb.from("cl_enrolments").update({ active: true, ends: null, ...(feesOk() ? { fee_amount: fee } : {}) }).eq("id", ex.id));
-        else await q(sb.from("cl_enrolments").insert({ business_id: BID(), student_id: sid, batch_id: bid, starts: row.joined > today() ? row.joined : (s ? today() : row.joined), ...(feesOk() ? { fee_amount: fee } : {}) })); }
+      for (const bid of want) { const fee = feesOk() && !isSchool() ? +(m.querySelector(`.st-fee[data-b="${bid}"]`)?.value || 0) : null, ex = C.enrol.find((x) => x.student_id === sid && x.batch_id === bid);
+        if (ex) await q(sb.from("cl_enrolments").update({ active: true, ends: null, ...(fee != null ? { fee_amount: fee } : {}) }).eq("id", ex.id));
+        else await q(sb.from("cl_enrolments").insert({ business_id: BID(), student_id: sid, batch_id: bid, starts: row.joined > today() ? row.joined : (s ? today() : row.joined), ...(fee != null ? { fee_amount: fee } : {}) })); }
       for (const ex of cur.filter((x) => !want.includes(x.batch_id))) await q(sb.from("cl_enrolments").update({ active: false, ends: today() }).eq("id", ex.id));
       await rpc("cl_fees_run", { p_business: BID() }).catch(() => {});
       if (pre.enquiry_id) await q(sb.from("cl_enquiries").update({ status: "joined", student_id: sid, updated_at: new Date().toISOString() }).eq("id", pre.enquiry_id));
@@ -434,16 +441,17 @@ async function drawTests() {
     ${A.can("classes") ? `<button class="btn primary" data-cl="test-new">+ Add test</button>` : ""}</div>
     ${tests.length ? `<div class="table-wrap"><table><thead><tr><th>Test</th><th>Batch</th><th>Date</th><th style="text-align:right">Average</th><th style="text-align:right">Highest</th><th></th></tr></thead><tbody>
     ${tests.map((t) => { const ms = marks.filter((m) => m.test_id === t.id && m.marks != null).map((m) => +m.marks), avg = ms.length ? ms.reduce((a, x) => a + x, 0) / ms.length : null;
-      return `<tr><td><b>${esc(t.name)}</b>${t.subject ? `<br><span class="small muted">${esc(t.subject)}</span>` : ""}</td><td class="small">${esc(B(t.batch_id)?.name || "")}</td><td class="small">${fmtDate(t.test_date)}</td>
+      return `<tr><td><b>${esc(t.name)}</b>${t.subject || t.term ? `<br><span class="small muted">${esc([t.subject, t.term].filter(Boolean).join(" · "))}</span>` : ""}</td><td class="small">${esc(B(t.batch_id)?.name || "")}</td><td class="small">${fmtDate(t.test_date)}</td>
         <td class="num" style="text-align:right">${avg == null ? "—" : `${avg.toFixed(1)}/${+t.max_marks}`}</td><td class="num" style="text-align:right">${ms.length ? `${Math.max(...ms)}/${+t.max_marks}` : "—"}</td>
         <td style="text-align:right"><button class="btn sm ${ms.length ? "" : "primary"}" data-cl="marks" data-id="${t.id}">${ms.length ? "Marks & results" : "Enter marks"}</button></td></tr>`; }).join("")}</tbody></table></div>`
       : `<div class="card empty">No tests yet. Add a test, enter marks, and parents see the result and rank on their link.</div>`}`;
   $("#ct-batch").onchange = (e) => { C.testBatch = e.target.value; drawTests(); };
 }
 function testForm() {
-  formModal({ title: "New test", submitLabel: "Add & enter marks", values: { batch_id: C.testBatch || C.batches.find((b) => b.active)?.id, test_date: today(), max_marks: 100 },
+  formModal({ title: "New test", submitLabel: "Add & enter marks", values: { batch_id: C.testBatch || C.batches.find((b) => b.active)?.id, test_date: today(), max_marks: 100, term: "" },
     fields: [{ key: "name", label: "Test name", required: true, placeholder: "Unit test 3" }, { key: "batch_id", label: "Batch", type: "select", options: C.batches.filter((b) => b.active).map((b) => [b.id, b.name]) },
-      { key: "subject", label: "Subject", placeholder: "Optional" }, { key: "test_date", label: "Date", type: "date" }, { key: "max_marks", label: "Out of (max marks)", type: "number", min: 1 }],
+      { key: "subject", label: "Subject", placeholder: isSchool() ? "Maths" : "Optional" }, { key: "test_date", label: "Date", type: "date" }, { key: "max_marks", label: "Out of (max marks)", type: "number", min: 1 },
+      ...(isSchool() ? [{ key: "term", label: "Exam / term (for the report card)", type: "select", options: [["", "Class test only (not on report card)"], ...((C.set?.school?.terms || ["Term 1", "Term 2"]).map((x) => [x, x]))] }] : [])],
     onSave: async (v) => { const t = await q(sb.from("cl_tests").insert({ business_id: BID(), ...v, max_marks: +v.max_marks || 100 }).select("id").single()); setTimeout(() => marksForm(t.id), 50); A.softRender(); } });
 }
 async function marksForm(tid) {

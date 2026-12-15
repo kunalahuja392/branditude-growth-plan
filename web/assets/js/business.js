@@ -13,6 +13,7 @@ import { registerTeam, AREA_OF } from "./team.js";
 import { registerAccounts } from "./accounts.js";
 import { registerGaming } from "./gaming.js";
 import { registerClasses } from "./classes.js";
+import { registerSchool } from "./school.js";
 import { registerFood } from "./food.js";
 import { scanCard } from "./card-scan.js";
 
@@ -28,7 +29,7 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", sclasses: "classes", sfeeset: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
@@ -37,7 +38,11 @@ const lockBadge = (r, badge) => (ROUTE_MOD[r] && !hasMod(ROUTE_MOD[r]) ? "🔒" 
 const item = (r, label, icon, badge = "") => [r, label, icon, lockBadge(r, badge)];
 const ROUTES = () => [
   // Coaching & tuition classes: students, batches, fees, attendance (business type "Coaching & Education" only)
-  ...((modInfo("classes")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Classes", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("cbatches", "Batches & timetable", "clock"),
+  // Schools: same module, school pages (academic year, fee structure, report cards, homework, transport, certificates)
+  ...(D.biz?.categories?.slug === "school" ? [{ label: "School", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("sclasses", "Classes & year", "grid"),
+    item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("sfeeset", "Fee structure", "receipt"), item("ctests", "Exams & marks", "book"), item("sreport", "Report cards", "chart"),
+    item("shw", "Homework & notices", "bell"), item("sbus", "Transport", "clock"), item("scert", "Certificates & ID cards", "card"), item("cenq", "Admission enquiries", "users")] }]
+  : (modInfo("classes")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Classes", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("cbatches", "Batches & timetable", "clock"),
     item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("cenq", "Enquiries", "bell"), item("ctests", "Tests & marks", "book")] }] : []),
   // Gaming clubs: station timers, LP bills, bookings (business type "Gaming Club" only)
   ...((modInfo("gaming")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Gaming", items: [item("gboard", "Live board", "grid"), item("gbookings", "Bookings", "clock"), item("gbills", "Bills", "receipt"),
@@ -1479,4 +1484,5 @@ registerTeam(moduleApi);
 registerAccounts(moduleApi);
 registerGaming(moduleApi);
 registerClasses(moduleApi);
+registerSchool(moduleApi);
 registerFood({ ...moduleApi, setOrderBadge: (n) => { if (D.newOnline !== n) { D.newOnline = n; nav(); } } });

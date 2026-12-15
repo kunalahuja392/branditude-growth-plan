@@ -177,7 +177,7 @@ def header(cur=""):
   <a class="brand" href="/"><img src="/assets/img/branditude-mark.svg" alt="" width="40" height="35"><span>Branditude<small>Growth tools for local business</small></span></a>
   <nav class="nav" id="site-nav" aria-label="Main">
     <div class="drop"><button class="navbtn" type="button" aria-expanded="false">Products ▾</button><div class="drop-menu">{menu}</div></div>
-    <a href="/restaurant-app"{" aria-current=page" if cur=="rest" else ""}>Restaurant app</a><a href="/#plans">Plans</a><a href="/gaming"{" aria-current=page" if cur=="game" else ""}>Gaming clubs</a><a href="/coaching"{" aria-current=page" if cur=="coach" else ""}>Coaching</a><a href="/#faq">FAQ</a><a href="/demo"{" aria-current=page" if cur=="demo" else ""}>Book a demo</a><a href="/login" data-signin>Login</a>
+    <a href="/restaurant-app"{" aria-current=page" if cur=="rest" else ""}>Restaurant app</a><a href="/#plans">Plans</a><a href="/gaming"{" aria-current=page" if cur=="game" else ""}>Gaming clubs</a><a href="/coaching"{" aria-current=page" if cur=="coach" else ""}>Coaching</a><a href="/school"{" aria-current=page" if cur=="school" else ""}>Schools</a><a href="/#faq">FAQ</a><a href="/demo"{" aria-current=page" if cur=="demo" else ""}>Book a demo</a><a href="/login" data-signin>Login</a>
   </nav>
   <div class="actions"><a class="btn line sm hide-m" href="/demo">Book a demo</a><a class="btn primary sm hide-m" href="/#plans">See prices</a><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span></button></div>
 </div></header>'''
@@ -186,14 +186,14 @@ def footer():
     prods = "".join(f'<a href="/{P[k]["file"][:-5]}">{P[k]["name"]}</a>' for k in ORDER)
     return f'''<footer><div class="wrap">
   <div><img class="flogo" src="/assets/img/branditude-logo-light.png" alt="Branditude, correct attitude for your brand" width="150" height="101"><p>Simple growth tools for cafés, salons, clinics, gyms and shops across India.</p><p data-year style="margin-top:14px"></p></div>
-  <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/coaching">Coaching class software</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
-  <div><b>Who it's for</b><a href="/for/restaurants">Restaurants</a><a href="/for/cafes">Cafés</a><a href="/for/salons">Salons & spas</a><a href="/for/clinics">Clinics & dentists</a><a href="/for/gyms">Gyms</a><a href="/for/retail-shops">Retail shops</a><a href="/coaching">Coaching classes</a><a href="/nagpur">Nagpur</a></div>
+  <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/coaching">Coaching class software</a><a href="/school">School management software</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
+  <div><b>Who it's for</b><a href="/for/restaurants">Restaurants</a><a href="/for/cafes">Cafés</a><a href="/for/salons">Salons & spas</a><a href="/for/clinics">Clinics & dentists</a><a href="/for/gyms">Gyms</a><a href="/for/retail-shops">Retail shops</a><a href="/coaching">Coaching classes</a><a href="/school">Schools</a><a href="/nagpur">Nagpur</a></div>
   <div><b>Company</b><a href="/#plans">Plans & prices</a><a href="/#faq">FAQ</a><a href="/#contact">Contact</a><a href="/guides/">Guides</a><a href="https://www.branditudeglobal.com/" target="_blank" rel="noopener">Branditude Global (agency)</a><a href="/privacy">Privacy policy</a></div>
   <div><b>Already a client?</b><a href="/login" data-signin>Login to dashboard</a><a href="#" data-install>Install the app</a><a href="/download/BranditudeGrowth-Windows.zip">Windows app</a></div>
 </div></footer>
 <a class="wa-float" id="wa-float" data-wa="Hi Branditude! I'd like to know more and book a free demo." href="https://wa.me/918855837148?text=Hi%20Branditude!%20I%27d%20like%20to%20know%20more%20and%20book%20a%20free%20demo." target="_blank" rel="noopener" aria-label="Chat with Branditude on WhatsApp"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.7 6.6 1.7 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.9-1.7l-.4-.3-3.8 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 10 9.9 5.2 16 5.2S27 10 27 15.9 22.1 26.4 16 26.4zm6-7.8c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.2l-1 1.3c-.2.2-.4.3-.7.1-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.5c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.2 3.4 1.4 3.6c.2.2 2.4 3.7 5.9 5.1 2.9 1.1 3.5.9 4.1.8.6-.1 2-.8 2.3-1.6.3-.8.3-1.5.2-1.6-.1-.2-.3-.3-.6-.4z"/></svg><span>WhatsApp us</span></a>
 <div id="checkout-root"></div>
-<script type="module" src="/assets/js/store.js?v=9"></script>
+<script type="module" src="/assets/js/store.js?v=10"></script>
 </body>
 </html>'''
 
@@ -428,6 +428,59 @@ def coaching():
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#cplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the coaching class software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
     return head("Coaching Class Software: Fees, Attendance & Parent App | Branditude", "Fee reminders and receipts, attendance with parent alerts, enquiries, tests and a parent page for coaching and tuition classes in India. Two plans from ₹499/month.", "#ffffff", path="/coaching", crumbs=[("Coaching class software","/coaching")], extra=[offer("Coaching class software","Batches, fees with receipts, attendance, enquiries, tests and a parent page for coaching classes.","/coaching",499)]) + "\n" + body
+
+def school():
+    feats = [
+      ("Classes, sections & academic year", "Nursery to Class 12 with sections, class teachers and roll numbers. At year end, promote everyone in one click; students who repeat stay back and Class 12 passes out."),
+      ("Fee structure that raises itself", "Tuition, admission, annual, exam and lab fees with the months they fall due and the classes they apply to. Every instalment is raised on time for every student."),
+      ("Concessions & late fees", "Sibling, staff ward, merit or RTE discounts per student. A late fee is added once a fee is overdue by the days you choose."),
+      ("Parents pay online", "Parents pay from their link by UPI, card or net banking into your own Razorpay account. The receipt appears instantly; cash and cheque receipts too."),
+      ("Attendance with parent alerts", "Mark a section in seconds. Absent students' parents get a WhatsApp in one tap. Month register with % per student."),
+      ("Exams & report cards", "Enter marks per subject and term. Report cards with totals, %, CBSE-style grades, rank and teacher's remarks build themselves, ready to print or share."),
+      ("Homework & circulars", "Post homework for a section or a notice for the whole school. Parents see it on their link and you can WhatsApp it in a tap."),
+      ("Transport", "Bus routes with stops, pickup times and driver details. The bus fee is raised every month for students on that bus."),
+      ("Certificates & ID cards", "Numbered transfer, bonafide and character certificates in one click. Print student ID cards with photo, blood group and a QR code."),
+      ("Admissions desk", "Every admission enquiry with its source and follow-up date, so walk-ins in admission season turn into admissions."),
+      ("A link for every parent", "Attendance, marks, report card, homework, bus details, fees due and receipts on one private page. No app to install, no login."),
+      ("Staff see only their part", "Give teachers attendance, homework and marks. Keep fees and receipts to the accounts desk."),
+    ]
+    fg = "".join(f'<div class="feat"><span class="dot" style="background:#e8f4ee;color:#1f7a4d">{ICON["grad"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
+    pains = [("Fee collection takes weeks of phone calls", "Fees are raised on their months with late fees after the due date. Parents get a reminder with a pay link and pay online in a minute."),
+             ("Report cards take the whole exam week", "Teachers enter marks once. Totals, grades and ranks are worked out, and every report card prints in one go."),
+             ("Parents miss circulars and homework", "Everything goes to the parent's link and to WhatsApp, so the diary and the notice board are on their phone."),
+             ("Year-end promotion is a spreadsheet job", "One click moves every section up a class into the new year and copies the fee structure.")]
+    pg = "".join(f'<div class="feat"><h3>{t}</h3><p>{d}</p></div>' for t, d in pains)
+    body = f'''<body data-page="school">
+{header("school")}
+<main id="main">
+<section class="hero" style="padding:72px 0 88px;background:linear-gradient(180deg,#eaf5ef,#fff)"><div class="wrap" style="grid-template-columns:1fr">
+  <div><span class="kicker" style="color:#1f7a4d"><span class="dot" style="background:#1f7a4d;color:#fff;width:32px;height:32px;border-radius:10px">{ICON["grad"]}</span>School management software</span>
+  <h1 style="max-width:19ch">Fees collected online, report cards in minutes, parents always informed.</h1>
+  <p class="lede" style="margin-top:20px">For pre-schools and K-12 schools. Admissions, fee structure with online payment, attendance, exams and report cards, homework, transport, TC and ID cards, all in one place, with a link for every parent. We set it up with your fee structure.</p>
+  <div class="cta"><a class="btn primary" href="#splans">See the 2 plans</a><a class="btn line" href="/demo?for=school">Book a free demo</a></div></div>
+</div></section>
+<section><div class="wrap"><div class="sec-head"><h2>What it fixes</h2></div><div class="feat-grid">{pg}</div></div></section>
+<section style="background:#f7f8fc"><div class="wrap"><div class="sec-head"><h2>Everything the school office runs on</h2></div><div class="feat-grid">{fg}</div></div></section>
+<section id="splans"><div class="wrap">
+  <div class="sec-head"><h2>Two plans. No per-student charges.</h2><p class="lede" style="margin-top:16px">School runs admissions, fees, attendance, report cards, homework and transport. School Pro adds accounts, teacher salary and WhatsApp broadcasts to every parent.</p>
+  <div class="bill-toggle" role="group" aria-label="Billing"><button type="button" data-bill="monthly" aria-pressed="true">Monthly</button><button type="button" data-bill="yearly" aria-pressed="false">Yearly <em>2 months free</em></button></div></div>
+  <p class="trial-pill" data-trialnote hidden></p>
+  <div class="plans" data-plans="school"><p class="muted">Loading prices…</p></div>
+  <p class="gst-note" data-gst></p>
+</div></section>
+<section id="faq"><div class="wrap"><div class="sec-head"><h2>Questions from schools</h2></div><div class="faq">{faq([
+  ("Do parents need to install an app?", "No. Each parent gets a private link that opens in the phone's browser, with attendance, report card, homework, bus details, fees due and receipts."),
+  ("Where does online fee money go?", "Straight to your school's own Razorpay account. We never hold your fees. Receipts are made automatically when a parent pays."),
+  ("Is it charged per student?", "No. One flat monthly or yearly price for the school, however many students you have."),
+  ("Can it follow our fee structure?", "Yes. Add each fee with its amount, the months it is due and the classes it applies to. Quarterly tuition, one-time admission fee and exam fees in some classes all work."),
+  ("Which grading does the report card use?", "CBSE-style A1 to E grades by default. You choose the exams or terms that appear on it, like Periodic test, Half yearly and Annual."),
+  ("Can we move our existing student list?", "Yes. Send us your Excel sheet and we add the students, sections and fee structure for you."),
+  ("Is there a contract?", "No. Pay monthly and stop any month, or pay yearly and get 2 months free.")])}</div></div></section>
+{CONTACT}
+</main>
+<div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#splans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the school software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
+{footer()}'''
+    return head("School Management Software: Fees, Report Cards & Parent App | Branditude", "Online fee collection, fee structure with late fees, attendance, report cards, homework, transport, TC and ID cards for schools in India. Flat price from ₹999/month.", "#ffffff", path="/school", crumbs=[("School management software","/school")], extra=[offer("School management software","Fees with online payment, attendance, report cards, homework, transport and certificates for schools.","/school",999)]) + "\n" + body
 
 def video(name, poster_alt):
     YT = {"loyalty-card":"rjPXKH472gU","reviews":"PDeeu6PB3qo","staff-attendance":"z2e94Q4m0bI","qr-menu":"tsuF1ozTq7k","gaming":"ttekcWY9nN0","restaurant-app":"TJZzpsDMr9s"}
@@ -744,6 +797,7 @@ open(os.path.join(OUT, "index.html"), "w").write(home())
 for k in ORDER: open(os.path.join(OUT, P[k]["file"]), "w").write(product(k))
 open(os.path.join(OUT, "gaming.html"), "w").write(gaming())
 open(os.path.join(OUT, "coaching.html"), "w").write(coaching())
+open(os.path.join(OUT, "school.html"), "w").write(school())
 open(os.path.join(OUT, "restaurant-app.html"), "w").write(restaurant())
 open(os.path.join(OUT, "demo.html"), "w").write(demo())
 os.makedirs(os.path.join(OUT, "for"), exist_ok=True); os.makedirs(os.path.join(OUT, "guides"), exist_ok=True)

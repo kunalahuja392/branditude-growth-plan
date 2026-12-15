@@ -9,7 +9,7 @@ export const AREA_OF = {
   orders: "menu", pos: "menu", menu: "menu", inventory: "menu", insights: "menu", waiter: "menu", fdorders: "menu", fdstore: "settings", fdoffers: "customers", fdmoney: "accounts", staff: "attendance", salary: "attendance", accounts: "accounts",
   plan: "settings", profile: "settings", team: "settings",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "g_reports", gsetup: "settings",
-  cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cenq: "classes", ctests: "classes", cfees: "c_fees",
+  cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cenq: "classes", ctests: "classes", cfees: "c_fees", sclasses: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", sfeeset: "c_fees",
 };
 export const AREAS = [
   ["customers", "Customers & visits", "Log visits, scan loyalty cards, customers, offers, feedback"],
@@ -40,7 +40,7 @@ const joinLink = (email) => new URL(`login.html?join=1&email=${encodeURIComponen
 const inviteMsg = (email) => `Hi! I've added you to ${ctx().D.biz.name} on Branditude Growth Plan. Create your login with this email (${email}) here: ${joinLink(email)}`;
 
 const gamingBiz = () => ctx().D.biz?.categories?.slug === "gaming-club";
-const classBiz = () => ctx().D.biz?.categories?.slug === "coaching-education";
+const classBiz = () => ["coaching-education", "school"].includes(ctx().D.biz?.categories?.slug);
 const areaFits = (k) => (k === "gaming" ? gamingBiz() : k === "classes" ? classBiz() : true);
 async function callLogin(body) {
   const { data, error } = await sb.functions.invoke("team-login", { body });

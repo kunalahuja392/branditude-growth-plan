@@ -31,6 +31,13 @@ body{min-height:100vh;background:var(--paper)}
 .dots{display:flex;flex-wrap:wrap;gap:5px}
 .dots i{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;background:#e7f6ec;color:#1b7a3d}
 .dots i.A{background:#fde8e8;color:#b42318}.dots i.L{background:#fff4e0;color:#9a5b00}.dots i.E{background:var(--paper);color:var(--ink-3)}
+.c-post{padding:10px 0;border-top:1px solid var(--line)}.c-post:first-of-type{border-top:0}
+.c-post b{display:block;font-size:15px}.c-post p{margin:4px 0 0;font-size:14.5px;white-space:pre-wrap}
+.c-tag{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--paper);color:var(--ink-3);margin-right:6px}
+.c-tag.hw{background:#e8effd;color:#1d4ed8}.c-tag.ci{background:#fff4e0;color:#9a5b00}
+.c-card table{width:100%;border-collapse:collapse;font-size:14px}.c-card td,.c-card th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.c-card th{font-size:12.5px;color:var(--ink-3);font-weight:600}.c-card .r{text-align:right}
+.c-terms{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .c-foot{text-align:center;color:var(--ink-3);font-size:13px}
 .c-foot a{color:inherit}
 </style>
@@ -47,30 +54,65 @@ const t12 = (x) => { if (!x) return ""; const [h, m] = String(x).split(":").map(
 const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>Report not found</h2><p class="muted">${esc(m)}</p></div>`);
 (async () => {
   if (t.length < 16) return fail("This link looks incomplete. Ask the class to send it again.");
-  const { data: d, error } = await sb.rpc("cl_report", { p_token: t });
+  const [{ data: d, error }, { data: X }] = await Promise.all([sb.rpc("cl_report", { p_token: t }), sb.rpc("sc_parent", { p_token: t })]);
   if (error) return fail("We couldn't load the report. Check your internet and try again.");
   if (!d) return fail("This link isn't valid any more. Ask the class to send it again.");
   const S = d.student, B = d.business, at = d.attendance || {}, due = (d.fees_due || []).reduce((a, f) => a + +f.due, 0);
   document.title = `${S.name} · ${B.name}`;
   const counted = (+at.present || 0) + (+at.absent || 0), pct = counted ? Math.round((100 * at.present) / counted) : null;
   const latest = (d.tests || []).find((y) => y.marks != null);
+  const x = X || {}, card = x.card || {}, terms = (card.terms || []).filter((z) => z.subjects), school = !!x.school;
+  const sub = school && card.class ? [card.class.name, card.roll_no ? "Roll " + card.roll_no : "", B.name] : [S.grade, B.name];
   const upi = B.upi_id ? `upi://pay?pa=${encodeURIComponent(B.upi_id)}&pn=${encodeURIComponent(B.name)}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent("Fees " + S.name)}` : "";
   el.innerHTML = `
-    <div class="c-head"><div class="c-ic" aria-hidden="true">🎓</div><div><h1>${esc(S.name)}</h1><p>${esc([S.grade, B.name].filter(Boolean).join(" · "))} · Adm. #${S.admission_no}</p></div></div>
+    <div class="c-head"><div class="c-ic" aria-hidden="true">${school ? "🏫" : "🎓"}</div><div><h1>${esc(S.name)}</h1><p>${esc(sub.filter(Boolean).join(" · "))} · Adm. #${S.admission_no}</p></div></div>
     <div class="c-sec"><div class="c-big">
       <div><b>${pct == null ? "—" : pct + "%"}</b><span>Attendance<br>last 90 days</span></div>
       <div><b>${latest ? `${+latest.marks}/${+latest.max}` : "—"}</b><span>Latest test</span></div>
       <div><b style="color:${due > 0 ? "var(--bad)" : "var(--good)"}">${due > 0 ? inr(due) : "✓"}</b><span>${due > 0 ? "Fees due" : "Fees paid"}</span></div></div></div>
     ${due > 0 ? `<div class="c-sec"><h2>Fees due</h2>${d.fees_due.map((f) => `<div class="c-rw"><div class="grow">${esc(f.title)}<small>due ${fmtDate(f.due_date)}</small></div><b>${inr(f.due)}</b></div>`).join("")}
-      ${B.upi_id ? `<a class="btn primary" style="width:100%;justify-content:center;margin-top:12px" href="${esc(upi)}">Pay ${inr(due)} by UPI</a><p class="small muted" style="text-align:center;margin:8px 0 0">UPI ID: <b>${esc(B.upi_id)}</b>. Send the screenshot to the class after paying.</p>` : ""}</div>` : ""}
+      ${x.online_pay ? `<button class="btn primary" id="c-pay" style="width:100%;justify-content:center;margin-top:12px">Pay ${inr(due)} online</button><p class="small muted" style="text-align:center;margin:8px 0 0">UPI, cards or net banking. You get the receipt here straight away.</p>` : ""}
+      ${B.upi_id && !x.online_pay ? `<a class="btn primary" style="width:100%;justify-content:center;margin-top:12px" href="${esc(upi)}">Pay ${inr(due)} by UPI</a><p class="small muted" style="text-align:center;margin:8px 0 0">UPI ID: <b>${esc(B.upi_id)}</b>. Send the screenshot to the class after paying.</p>` : ""}</div>` : ""}
+    ${(x.posts || []).length ? `<div class="c-sec"><h2>Homework & notices</h2>${x.posts.map((p) => `<div class="c-post"><span class="c-tag ${p.kind === "homework" ? "hw" : "ci"}">${p.kind === "homework" ? "Homework" : "Notice"}</span><span class="small muted">${fmtDate(p.at)}${p.subject ? " · " + esc(p.subject) : ""}${p.due ? " · submit by " + fmtDate(p.due) : ""}</span>
+      <b>${esc(p.title)}</b>${p.body ? `<p>${esc(p.body)}</p>` : ""}</div>`).join("")}</div>` : ""}
+    ${terms.length ? `<div class="c-sec c-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Report card ${esc(card.year?.name || "")}</h2><button class="btn sm" id="c-print">Print</button></div>
+      <div class="c-terms" style="margin-top:10px">${terms.map((z, i) => `<button class="chip" data-term="${i}" aria-pressed="${i === terms.length - 1}">${esc(z.term)}</button>`).join("")}</div><div id="c-term"></div></div>` : ""}
+    ${x.transport ? `<div class="c-sec"><h2>School bus</h2><div class="c-rw"><div class="grow">${esc(x.transport.route)}<small>Stop: ${esc(x.transport.stop || "—")}${x.transport.time ? " · pickup " + t12(x.transport.time) : ""}${x.transport.vehicle ? " · " + esc(x.transport.vehicle) : ""}</small></div>${x.transport.driver_phone ? `<a class="btn sm" href="tel:${esc(x.transport.driver_phone)}">Call ${esc(x.transport.driver || "driver")}</a>` : ""}</div></div>` : ""}
     ${(d.tests || []).length ? `<div class="c-sec"><h2>Test results</h2>${d.tests.map((x) => `<div class="c-rw"><div class="grow">${esc(x.name)}<small>${fmtDate(x.date)}${x.subject ? " · " + esc(x.subject) : ""}${x.avg != null ? ` · class average ${x.avg}` : ""}${x.remark ? " · " + esc(x.remark) : ""}</small></div>
       <div style="text-align:right"><b>${x.absent ? "Absent" : x.marks == null ? "—" : `${+x.marks}/${+x.max}`}</b>${x.marks != null && x.of > 1 ? `<small>rank ${x.rank} of ${x.of}</small>` : ""}</div></div>`).join("")}</div>` : ""}
     ${(at.recent || []).length ? `<div class="c-sec"><h2>Recent attendance</h2><div class="dots">${at.recent.map((r) => `<i class="${r.status}" title="${fmtDate(r.day)}">${new Date(r.day).getDate()}</i>`).join("")}</div>
       <p class="small muted" style="margin:10px 0 0">Green present · red absent · orange late · grey leave. ${+at.absent || 0} absent in the last 90 days.</p></div>` : ""}
     ${(d.batches || []).length ? `<div class="c-sec"><h2>Timetable</h2>${d.batches.map((b) => `<div class="c-rw"><div class="grow">${esc(b.name)}<small>${esc([b.subject, b.teacher].filter(Boolean).join(" · "))}</small></div><span class="small" style="text-align:right">${(b.days || []).length === 7 ? "Every day" : (b.days || []).slice().sort().map((x) => DAYS[x]).join(", ")}<br>${t12(b.start)}${b.end ? "–" + t12(b.end) : ""}</span></div>`).join("")}</div>` : ""}
     ${(d.receipts || []).length ? `<div class="c-sec"><h2>Payments</h2>${d.receipts.map((r) => `<div class="c-rw"><div class="grow">Receipt #${r.no}<small>${fmtDate(r.date)} · ${String(r.mode).toUpperCase()}</small></div><b>${inr(r.amount)}</b></div>`).join("")}</div>` : ""}
-    <div class="c-sec" style="display:flex;gap:10px;flex-wrap:wrap">${B.phone ? `<a class="btn" href="tel:${esc(B.phone)}">Call the class</a><a class="btn wa" href="https://wa.me/${esc(String(B.phone).replace(/\D/g, ""))}">WhatsApp</a>` : ""}${B.google_review_link ? `<a class="btn" href="${esc(B.google_review_link)}" target="_blank" rel="noopener">⭐ Review us on Google</a>` : ""}</div>
+    <div class="c-sec" style="display:flex;gap:10px;flex-wrap:wrap">${B.phone ? `<a class="btn" href="tel:${esc(B.phone)}">Call the ${school ? "school" : "class"}</a><a class="btn wa" href="https://wa.me/${esc(String(B.phone).replace(/\D/g, ""))}">WhatsApp</a>` : ""}${B.google_review_link ? `<a class="btn" href="${esc(B.google_review_link)}" target="_blank" rel="noopener">⭐ Review us on Google</a>` : ""}</div>
     <p class="c-foot">${esc([B.address, B.city].filter(Boolean).join(", "))}<br>Powered by <a href="/">Branditude Growth Plan</a></p>`;
+  const termHTML = (z) => `<table><thead><tr><th>Subject</th><th class="r">Marks</th><th class="r">%</th><th class="r">Grade</th></tr></thead><tbody>
+    ${z.subjects.map((r) => `<tr><td>${esc(r.subject)}</td><td class="r">${+r.marks}/${+r.max}</td><td class="r">${r.pct ?? "—"}</td><td class="r"><b>${esc(r.grade || "")}</b></td></tr>`).join("")}
+    <tr><td><b>Total</b></td><td class="r"><b>${+z.total}/${+z.max}</b></td><td class="r"><b>${z.pct ?? "—"}</b></td><td class="r"><b>${esc(z.grade || "")}</b></td></tr></tbody></table>
+    <p class="small muted" style="margin:8px 0 0">${z.of > 1 ? `Rank ${z.rank} of ${z.of} in class. ` : ""}${card.attendance?.days ? `Attendance ${card.attendance.present}/${card.attendance.days} days. ` : ""}</p>${z.remark ? `<p style="margin:6px 0 0"><b>Teacher's remark:</b> ${esc(z.remark)}</p>` : ""}`;
+  const showTerm = (i) => { $("#c-term").innerHTML = termHTML(terms[i]); document.querySelectorAll("[data-term]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.term == i)); };
+  if (terms.length) { showTerm(terms.length - 1); document.querySelectorAll("[data-term]").forEach((b) => (b.onclick = () => showTerm(+b.dataset.term)));
+    $("#c-print").onclick = () => { const w = window.open("", "_blank"); if (!w) return;
+      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Report card · ${esc(S.name)}</title><style>body{font:14px system-ui,sans-serif;color:#16203a;margin:0}@page{margin:14mm}h1{font-size:22px;margin:0;text-align:center}h2{font-size:16px;margin:18px 0 6px}.c{text-align:center;color:#555;margin:2px 0 14px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #bbb;padding:6px 8px;text-align:left}.r{text-align:right}.meta td{border:0;padding:3px 0}.sig{display:flex;justify-content:space-between;margin-top:48px}</style></head><body>
+        <h1>${esc(B.name)}</h1><p class="c">${esc([B.address, B.city].filter(Boolean).join(", "))}<br><b>Report card ${esc(card.year?.name || "")}</b></p>
+        <table class="meta"><tr><td>Name: <b>${esc(S.name)}</b></td><td>Class: <b>${esc(card.class?.name || S.grade || "")}</b></td></tr><tr><td>Admission no: <b>${S.admission_no}</b></td><td>Roll no: <b>${card.roll_no ?? "—"}</b></td></tr></table>
+        ${terms.map((z) => `<h2>${esc(z.term)}</h2>${termHTML(z)}`).join("")}
+        <div class="sig"><span>Class teacher</span><span>Parent</span><span>Principal</span></div><script>window.onload=()=>setTimeout(()=>print(),300)<\/script></body></html>`); w.document.close(); }; }
+  const pay = $("#c-pay");
+  if (pay) {
+    const call = async (body) => { const { data, error } = await sb.functions.invoke("sc-pay", { body: { token: t, ...body } }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } return data; };
+    call({ action: "check" }).then((r) => r?.booked && location.reload()).catch(() => {});
+    pay.onclick = async () => {
+      pay.disabled = true; pay.textContent = "Opening payment…";
+      try {
+        if (!window.Razorpay) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://checkout.razorpay.com/v1/checkout.js"; sc.onload = ok; sc.onerror = () => no(new Error("Payment page didn't load. Check your internet.")); document.head.appendChild(sc); });
+        const o = await call({ action: "start" });
+        new window.Razorpay({ key: o.key_id, order_id: o.order_id, amount: o.amount, currency: "INR", name: o.name, description: o.description, prefill: o.prefill, theme: { color: "#10183a" },
+          handler: async (r) => { pay.textContent = "Confirming…"; try { const v = await call({ action: "verify", ...r }); if (v.pending) alert("Payment received. Your receipt will show here in a few minutes."); location.reload(); } catch (e) { alert(e.message); location.reload(); } },
+          modal: { ondismiss: () => { pay.disabled = false; pay.textContent = `Pay ${inr(due)} online`; } } }).open();
+      } catch (e) { alert(e.message); pay.disabled = false; pay.textContent = `Pay ${inr(due)} online`; }
+    };
+  }
 })();
 </script>
 </body>
