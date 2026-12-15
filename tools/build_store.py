@@ -150,6 +150,7 @@ def head(title, desc, theme="#ffffff", path="/", crumbs=None, extra=None):
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>if(/(access_token|error_description)=/.test(location.hash))location.replace("/app.html"+location.hash)</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{t}</title>
 <meta name="description" content="{d}">

@@ -7,7 +7,21 @@ const fail = (m) => (main.innerHTML = `<div class="auth-wrap"><div class="auth">
 
 export async function signOut() { await sb.auth.signOut(); location.href = "login.html"; }
 
+let inviteShown = false;
 sb.auth.onAuthStateChange((event) => {
+  // First visit from an invite email: the new owner picks their own password
+  if (window.__BGP_INVITE && !inviteShown && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
+    inviteShown = true;
+    setTimeout(() => {
+      const m = openModal(`<div class="modal-head"><h2>Welcome! Create your password</h2></div>
+        <p class="muted" style="margin-top:-4px">You'll sign in with your email and this password from now on.</p>
+        <form id="pw"><div class="field"><label for="pw1">Password (8+ characters)</label><input id="pw1" type="password" minlength="8" required autocomplete="new-password"></div>
+        <p class="err" id="pw-err"></p><div class="modal-foot"><button class="btn primary">Save password</button></div></form>`);
+      m.querySelector("#pw").onsubmit = async (e) => { e.preventDefault();
+        const { error } = await sb.auth.updateUser({ password: m.querySelector("#pw1").value });
+        if (error) m.querySelector("#pw-err").textContent = friendly(error); else { window.__BGP_INVITE = false; closeModal(); toast("Password saved. Welcome aboard!"); } };
+    }, 1200);
+  }
   if (event === "PASSWORD_RECOVERY") {
     const m = openModal(`<div class="modal-head"><h2>Set a new password</h2></div>
       <form id="pw"><div class="field"><label for="pw1">New password (8+ characters)</label><input id="pw1" type="password" minlength="8" required autocomplete="new-password"></div>
