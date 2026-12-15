@@ -10,6 +10,7 @@ ICON = {
  "loy": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="8" cy="12.5" r="1.6" fill="currentColor"/><circle cx="12" cy="12.5" r="1.6" fill="currentColor"/><circle cx="16" cy="12.5" r="1.6"/></svg>',
  "stf": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
  "qr": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.5"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.5"/><path d="M14 14h3v3h-3zM17.5 17.5h3v3h-3z" fill="currentColor" stroke="none"/></svg>',
+ "grad": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/><path d="M22 10v6"/></svg>',
  "game": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12a4 4 0 0 1 3.9 4.8l-1 4.6a2.3 2.3 0 0 1-4 1L15 16H9l-1.9 2.4a2.3 2.3 0 0 1-4-1l-1-4.6A4 4 0 0 1 6 8z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="16" cy="12" r=".8" fill="currentColor"/></svg>',
  "rest": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11h14l-1.2 7.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/></svg>',
  "bike": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-7h5l3 7M10 10l-1.5-3H6M15 10l1-3h2.5"/></svg>',
@@ -176,7 +177,7 @@ def header(cur=""):
   <a class="brand" href="/"><img src="/assets/img/branditude-mark.svg" alt="" width="40" height="35"><span>Branditude<small>Growth tools for local business</small></span></a>
   <nav class="nav" id="site-nav" aria-label="Main">
     <div class="drop"><button class="navbtn" type="button" aria-expanded="false">Products ▾</button><div class="drop-menu">{menu}</div></div>
-    <a href="/restaurant-app"{" aria-current=page" if cur=="rest" else ""}>Restaurant app</a><a href="/#plans">Plans</a><a href="/gaming"{" aria-current=page" if cur=="game" else ""}>Gaming clubs</a><a href="/#faq">FAQ</a><a href="/demo"{" aria-current=page" if cur=="demo" else ""}>Book a demo</a><a href="/login" data-signin>Login</a>
+    <a href="/restaurant-app"{" aria-current=page" if cur=="rest" else ""}>Restaurant app</a><a href="/#plans">Plans</a><a href="/gaming"{" aria-current=page" if cur=="game" else ""}>Gaming clubs</a><a href="/coaching"{" aria-current=page" if cur=="coach" else ""}>Coaching</a><a href="/#faq">FAQ</a><a href="/demo"{" aria-current=page" if cur=="demo" else ""}>Book a demo</a><a href="/login" data-signin>Login</a>
   </nav>
   <div class="actions"><a class="btn line sm hide-m" href="/demo">Book a demo</a><a class="btn primary sm hide-m" href="/#plans">See prices</a><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span></button></div>
 </div></header>'''
@@ -185,14 +186,14 @@ def footer():
     prods = "".join(f'<a href="/{P[k]["file"][:-5]}">{P[k]["name"]}</a>' for k in ORDER)
     return f'''<footer><div class="wrap">
   <div><img class="flogo" src="/assets/img/branditude-logo-light.png" alt="Branditude, correct attitude for your brand" width="150" height="101"><p>Simple growth tools for cafés, salons, clinics, gyms and shops across India.</p><p data-year style="margin-top:14px"></p></div>
-  <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
-  <div><b>Who it's for</b><a href="/for/restaurants">Restaurants</a><a href="/for/cafes">Cafés</a><a href="/for/salons">Salons & spas</a><a href="/for/clinics">Clinics & dentists</a><a href="/for/gyms">Gyms</a><a href="/for/retail-shops">Retail shops</a><a href="/nagpur">Nagpur</a></div>
+  <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/coaching">Coaching class software</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
+  <div><b>Who it's for</b><a href="/for/restaurants">Restaurants</a><a href="/for/cafes">Cafés</a><a href="/for/salons">Salons & spas</a><a href="/for/clinics">Clinics & dentists</a><a href="/for/gyms">Gyms</a><a href="/for/retail-shops">Retail shops</a><a href="/coaching">Coaching classes</a><a href="/nagpur">Nagpur</a></div>
   <div><b>Company</b><a href="/#plans">Plans & prices</a><a href="/#faq">FAQ</a><a href="/#contact">Contact</a><a href="/guides/">Guides</a><a href="https://www.branditudeglobal.com/" target="_blank" rel="noopener">Branditude Global (agency)</a><a href="/privacy">Privacy policy</a></div>
   <div><b>Already a client?</b><a href="/login" data-signin>Login to dashboard</a><a href="#" data-install>Install the app</a><a href="/download/BranditudeGrowth-Windows.zip">Windows app</a></div>
 </div></footer>
 <a class="wa-float" id="wa-float" data-wa="Hi Branditude! I'd like to know more and book a free demo." href="https://wa.me/918855837148?text=Hi%20Branditude!%20I%27d%20like%20to%20know%20more%20and%20book%20a%20free%20demo." target="_blank" rel="noopener" aria-label="Chat with Branditude on WhatsApp"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.7 6.6 1.7 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.9-1.7l-.4-.3-3.8 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 10 9.9 5.2 16 5.2S27 10 27 15.9 22.1 26.4 16 26.4zm6-7.8c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.2l-1 1.3c-.2.2-.4.3-.7.1-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.5c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.2 3.4 1.4 3.6c.2.2 2.4 3.7 5.9 5.1 2.9 1.1 3.5.9 4.1.8.6-.1 2-.8 2.3-1.6.3-.8.3-1.5.2-1.6-.1-.2-.3-.3-.6-.4z"/></svg><span>WhatsApp us</span></a>
 <div id="checkout-root"></div>
-<script type="module" src="/assets/js/store.js?v=8"></script>
+<script type="module" src="/assets/js/store.js?v=9"></script>
 </body>
 </html>'''
 
@@ -378,6 +379,55 @@ def gaming():
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#gplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the Gaming Club software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
     return head("Gaming Café Software: Timers & LP Billing | Branditude", "Live station timers, LP (loser pays) splits, happy-hour pricing, snacks and bills for gaming cafés. Two plans from ₹850/month.", "#0e1426", path="/gaming", crumbs=[("Gaming club software","/gaming")], extra=[offer("Gaming club software","Station timers, LP billing, happy-hour pricing and bookings for gaming cafés.","/gaming",850)]) + "\n" + body
+
+def coaching():
+    feats = [
+      ("Batches & timetable", "Days, time, teacher, room and seats for every batch, and a weekly timetable on one screen."),
+      ("Admissions in a minute", "Student and parent's WhatsApp number, batches and a per-student fee for concessions. Admission numbers are given for you."),
+      ("Fees that raise themselves", "Monthly, every 3 months or one-time fees are raised on your due date. Part payments, numbered receipts and a list of who owes what."),
+      ("Fee reminders in one tap", "Remind a parent on WhatsApp with the amount due and your UPI ID, straight from the due list."),
+      ("Attendance in seconds", "Everyone starts present; tap the absentees and save. Then message each absent student's parent in one tap. Month register with % per student."),
+      ("Enquiries & demo classes", "Every enquiry with its source, follow-up date and demo date. Admit in one tap when they join."),
+      ("Tests, marks & rank", "Enter marks for a test and see each student's rank and the class average. Send every parent their child's result on WhatsApp."),
+      ("A page for every parent", "A private link with attendance %, test results, fees due with a UPI pay button, timetable and receipts. No app or login for parents."),
+      ("Front desk without the fees", "Give staff the front desk (students, attendance, enquiries, tests) and keep fees and receipts to people you choose."),
+    ]
+    fg = "".join(f'<div class="feat"><span class="dot" style="background:#e9eefc;color:#2f4fb8">{ICON["grad"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
+    pains = [("Parents forget to pay, and asking is awkward", "The due list shows who owes what, with a one-tap WhatsApp reminder carrying the amount and your UPI ID. Parents can pay from their own page."),
+             ("Attendance lives in a register", "Mark a batch in seconds on the phone. Absent students' parents hear the same day, and the month register works itself out."),
+             ("Enquiries slip through the cracks", "Every call and walk-in becomes an enquiry with a follow-up date, so demo classes turn into admissions."),
+             ("Parents keep asking how their child is doing", "Send results after every test, and give each parent a link with attendance, marks and fees in one place.")]
+    pg = "".join(f'<div class="feat"><h3>{t}</h3><p>{d}</p></div>' for t, d in pains)
+    body = f'''<body data-page="coaching">
+{header("coach")}
+<main id="main">
+<section class="hero" style="padding:72px 0 88px;background:linear-gradient(180deg,#eef2fd,#fff)"><div class="wrap" style="grid-template-columns:1fr">
+  <div><span class="kicker" style="color:#2f4fb8"><span class="dot" style="background:#2f4fb8;color:#fff;width:32px;height:32px;border-radius:10px">{ICON["grad"]}</span>Coaching & tuition class software</span>
+  <h1 style="max-width:18ch">Fees on time, attendance in seconds, parents kept in the loop.</h1>
+  <p class="lede" style="margin-top:20px">For coaching centres, tuition classes and academies. Batches, admissions, fees with receipts, attendance, enquiries and test results, all from one phone, with WhatsApp to parents in one tap. We set it up for you.</p>
+  <div class="cta"><a class="btn primary" href="#cplans">See the 2 plans</a><a class="btn line" href="/demo?for=coaching">Book a free demo</a></div></div>
+</div></section>
+<section><div class="wrap"><div class="sec-head"><h2>What it fixes</h2></div><div class="feat-grid">{pg}</div></div></section>
+<section style="background:#f7f8fc"><div class="wrap"><div class="sec-head"><h2>Everything a class runs on</h2></div><div class="feat-grid">{fg}</div></div></section>
+<section id="cplans"><div class="wrap">
+  <div class="sec-head"><h2>Two plans. Everything included.</h2><p class="lede" style="margin-top:16px">Coaching Classes runs your students, fees and attendance. Coaching Pro adds accounts, teacher salary and WhatsApp offers to parents.</p>
+  <div class="bill-toggle" role="group" aria-label="Billing"><button type="button" data-bill="monthly" aria-pressed="true">Monthly</button><button type="button" data-bill="yearly" aria-pressed="false">Yearly <em>2 months free</em></button></div></div>
+  <p class="trial-pill" data-trialnote hidden></p>
+  <div class="plans" data-plans="coaching"><p class="muted">Loading prices…</p></div>
+  <p class="gst-note" data-gst></p>
+</div></section>
+<section id="faq"><div class="wrap"><div class="sec-head"><h2>Questions from class owners</h2></div><div class="faq">{faq([
+  ("Do parents need to install an app?", "No. Each parent gets a private link that opens in the phone's browser, with attendance, marks, fees due and receipts."),
+  ("Are WhatsApp messages sent automatically?", "Today every message is one tap: the app opens WhatsApp with the message ready for that parent, from your own number. There's no per-message charge for these."),
+  ("Can I give a discount to some students?", "Yes. Set a different fee per student in a batch, or apply a discount or waiver on any fee."),
+  ("Can my receptionist see fees?", "Only if you allow it. The front desk and Fees & receipts are separate permissions."),
+  ("Does it work for music, dance or sports academies?", "Yes. Anything with batches, monthly fees and attendance works the same way."),
+  ("Is there a contract?", "No. Pay monthly and stop any month, or pay yearly and get 2 months free.")])}</div></div></section>
+{CONTACT}
+</main>
+<div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#cplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the coaching class software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
+{footer()}'''
+    return head("Coaching Class Software: Fees, Attendance & Parent App | Branditude", "Fee reminders and receipts, attendance with parent alerts, enquiries, tests and a parent page for coaching and tuition classes in India. Two plans from ₹499/month.", "#ffffff", path="/coaching", crumbs=[("Coaching class software","/coaching")], extra=[offer("Coaching class software","Batches, fees with receipts, attendance, enquiries, tests and a parent page for coaching classes.","/coaching",499)]) + "\n" + body
 
 def video(name, poster_alt):
     YT = {"loyalty-card":"rjPXKH472gU","reviews":"PDeeu6PB3qo","staff-attendance":"z2e94Q4m0bI","qr-menu":"tsuF1ozTq7k","gaming":"ttekcWY9nN0","restaurant-app":"TJZzpsDMr9s"}
@@ -567,7 +617,7 @@ def industries_hub():
 <main id="main">
 {hero(("#eef3fb","#2f6bc4","#1f4f97"), [("Home","/"),("Industries","/for/")], "Growth tools for every kind of local business", "Pick your type of business to see the problems we solve, the tools that fit and the plan most owners choose.")}
 <section><div class="wrap"><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">{cards}</div>
-<p style="margin-top:24px">Run a gaming café? See <a href="/gaming">gaming club software</a>. Want your own delivery app? See the <a href="/restaurant-app">restaurant ordering app</a>. In Nagpur? See <a href="/nagpur">Branditude in Nagpur</a>.</p></div></section>
+<p style="margin-top:24px">Run a gaming café? See <a href="/gaming">gaming club software</a>. Run coaching or tuition classes? See <a href="/coaching">coaching class software</a>. Want your own delivery app? See the <a href="/restaurant-app">restaurant ordering app</a>. In Nagpur? See <a href="/nagpur">Branditude in Nagpur</a>.</p></div></section>
 {page_end("Hi Branditude, which tools fit my business?")}'''
     return head("Tools for Restaurants, Cafés, Salons, Clinics & Gyms | Branditude", "Google reviews, loyalty cards, staff attendance and QR menus for restaurants, cafés, salons, clinics, gyms and retail shops in India.", path="/for/", crumbs=[("Industries","/for/")]) + "\n" + body
 
@@ -693,6 +743,7 @@ def guides_hub():
 open(os.path.join(OUT, "index.html"), "w").write(home())
 for k in ORDER: open(os.path.join(OUT, P[k]["file"]), "w").write(product(k))
 open(os.path.join(OUT, "gaming.html"), "w").write(gaming())
+open(os.path.join(OUT, "coaching.html"), "w").write(coaching())
 open(os.path.join(OUT, "restaurant-app.html"), "w").write(restaurant())
 open(os.path.join(OUT, "demo.html"), "w").write(demo())
 os.makedirs(os.path.join(OUT, "for"), exist_ok=True); os.makedirs(os.path.join(OUT, "guides"), exist_ok=True)

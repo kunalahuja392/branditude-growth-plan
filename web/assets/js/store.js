@@ -22,6 +22,7 @@ const per = () => (billing === "yearly" ? "/year" : "/month");
 const price = (p, b = billing) => (b === "yearly" ? +p.yearly_price : +p.monthly_price) * (1 - (+p.discount_percent || 0) / 100);
 const plans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && !p.categories);
 const gamingPlans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && (p.categories || []).includes("gaming-club"));
+const coachingPlans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && (p.categories || []).includes("coaching-education"));
 const foodPlans = () => PKGS.filter((p) => /^food-/.test(p.slug));
 const bySlug = (s) => PKGS.find((p) => p.slug === s);
 const mod = (k) => MODS.find((m) => m.key === k);
@@ -52,7 +53,7 @@ function drawAll() {
   $$("[data-gst]").forEach((el) => (el.textContent = gr > 0 ? `Prices exclude ${Math.round(gr * 100)}% GST, added at checkout.` : "Prices are in Indian rupees. No GST is charged."));
   if (TRIAL) $$("[data-trial]").forEach((el) => { el.hidden = false; el.textContent = `${TRIAL}-day free trial`; });
   if (TRIAL) $$("[data-trialnote]").forEach((el) => { el.hidden = false; el.innerHTML = `<b>Try it free for ${TRIAL} days.</b> Sign up and use everything now, no payment needed to start.`; });
-  drawPlans(); drawGaming(); drawFood(); drawAddons(); drawTables();
+  drawPlans(); drawGaming(); drawCoaching(); drawFood(); drawAddons(); drawTables();
 }
 function planCard(p, dark) {
   const w = worth(p), pr = price(p), chips = (p.modules || []).filter((k) => PROD[k]).map((k) => `<span class="${PROD[k][0]}">${PROD[k][1]}</span>`).join("");
@@ -66,6 +67,7 @@ function planCard(p, dark) {
 }
 function drawPlans() { const el = $("[data-plans=main]"); if (el) el.innerHTML = plans().map((p) => planCard(p)).join(""); }
 function drawFood() { const el = $("[data-plans=food]"); if (el) el.innerHTML = foodPlans().map((p) => planCard(p)).join(""); }
+function drawCoaching() { const el = $("[data-plans=coaching]"); if (el) el.innerHTML = coachingPlans().map((p) => planCard(p)).join(""); }
 function drawGaming() { const el = $("[data-plans=gaming]"); if (el) el.innerHTML = gamingPlans().map((p) => planCard(p, true)).join(""); }
 function drawAddons() {
   const el = $("[data-addons]"); if (!el) return;
