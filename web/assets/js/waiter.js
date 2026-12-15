@@ -9,8 +9,7 @@ import { printReceipt } from "./btprint.js";
 let A = null;
 const BID = () => A.ctx().D.biz.id;
 const W = { view: "tables", d: null, x: null, cart: [], cat: "", q: "", timer: null, seenCalls: new Set(), seenReady: new Set(), first: true };
-const APPS = { zomato: "Zomato", swiggy: "Swiggy", boh: "Back of House Co" };
-const APP_TAB = { zomato: "Zomato", swiggy: "Swiggy", boh: "BOH Co" };
+const APPS = { zomato: "Zomato", swiggy: "Swiggy" };
 const KIND = { dine_in: "Table", takeaway: "Takeaway", delivery: "Delivery" };
 const CALL = { waiter: ["🙋", "Needs a waiter"], water: ["💧", "Water"], bill: ["🧾", "Wants the bill"], cutlery: ["🍴", "Cutlery"] };
 const mins = (t) => Math.max(0, Math.round((Date.now() - new Date(t)) / 6e4));
@@ -45,9 +44,8 @@ function groups() {
 }
 const sent = (x) => (x?.orders || []).flatMap((o) => o.order_items.map((i) => ({ ...i, order_status: o.status, order_id: o.id })));
 const calc = (lines, channel) => { const st = W.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0);
-  const byApp = channel && (st.channels?.[channel]?.gst_by_platform ?? (channel === "zomato" || channel === "swiggy"));
-  if (byApp) return Math.round(sub);
-  const serv = channel ? 0 : Math.round(sub * (+st.service_charge || 0)) / 100, base = sub + serv;
+  if (channel) return Math.round(sub);
+  const serv = Math.round(sub * (+st.service_charge || 0)) / 100, base = sub + serv;
   const tot = !+st.gst_rate ? base : st.gst_inclusive ? base : base * (1 + +st.gst_rate / 100); return Math.round(tot); };
 
 function draw() {
@@ -66,7 +64,7 @@ function draw() {
         ${x ? `<span>${inr(calc(sent(x)))} · ${mins(x.first)}m</span>${x.printed ? "<i>bill printed</i>" : ""}` : "<span>Free</span>"}${c ? `<em>🙋 ${c}</em>` : ""}</button>`; }).join("")}</div>`).join("") || `<p class="muted">No tables yet. Add them in QR menu → Tables.</p>`;
   } else if (W.view === "takeaway" || W.view === "delivery") {
     const list = [...g.values()].filter((x) => x.kind === W.view);
-    body = `<div class="w-new"><button class="btn primary" data-w="new" data-v="${W.view}">+ New ${W.view}</button>${W.view === "delivery" ? appsOn.map((k) => `<button class="btn" data-w="new" data-v="${k}">+ ${APP_TAB[k]}</button>`).join("") : ""}</div>
+    body = `<div class="w-new"><button class="btn primary" data-w="new" data-v="${W.view}">+ New ${W.view}</button>${W.view === "delivery" ? appsOn.map((k) => `<button class="btn" data-w="new" data-v="${k}">+ ${APPS[k]}</button>`).join("") : ""}</div>
       <div class="list">${list.map((x) => `<button type="button" class="item w-row" data-w="open" data-k="${esc(x.key)}"><div class="grow"><b>${x.channel ? `<span class="pos-app app-${x.channel}">${APPS[x.channel]}</span> ` : ""}${esc(x.label)}</b>
         <span class="small muted">${sent(x).reduce((t, i) => t + i.qty, 0)} items · ${mins(x.first)} min</span></div><b class="num">${inr(calc(sent(x), x.channel))}</b></button>`).join("") || `<p class="muted small">No open ${W.view} orders.</p>`}</div>`;
   } else {
