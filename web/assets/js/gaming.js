@@ -155,6 +155,26 @@ function payModeModal(b, pays) {
     const nb = await rpc("gc_bill_payments_edit", { p_bill: b.id, p: { cash: v("#pm-cash"), upi: v("#pm-upi"), card: v("#pm-card") } });
     closeModal(); toast("Payment updated"); if (A.isRoute("gbills")) drawBills(); billModal({ ...b, ...nb }); });
 }
+// discount on an unpaid / part-paid bill
+function billDiscModal(b) {
+  let kind = "amt"; const sub = +b.subtotal;
+  const m = openModal(`<div class="modal-head"><h2>％ Discount · ${esc(b.number)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="muted" style="margin-top:-4px">Bill before discount: <b>${inr2(sub)}</b>${+b.paid > 0 ? ` · already paid ${inr2(b.paid)}` : ""}</p>
+    <div class="row" style="gap:6px;margin-bottom:8px"><button class="chip" data-k="amt" aria-pressed="true">₹ Amount</button><button class="chip" data-k="pct" aria-pressed="false">% Percent</button>
+      ${[5, 10, 20].map((x) => `<button class="chip" data-q="${x}">${x}%</button>`).join("")}</div>
+    <div class="field"><label id="bd-l">Discount (₹)</label><input id="bd-v" type="number" inputmode="decimal" min="0" step="1" value="${+b.discount || ""}" placeholder="0"></div>
+    <p id="bd-n" style="margin:10px 0 0;font-size:1.15rem"></p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="bd-go">Save discount</button></div>`);
+  const amt = () => { const v = Math.max(0, +$("#bd-v", m).value || 0); return Math.min(sub, kind === "pct" ? Math.round(sub * v) / 100 : v); };
+  const draw = () => { const a = amt(); $("#bd-l", m).textContent = kind === "pct" ? "Discount (%)" : "Discount (₹)";
+    $("#bd-n", m).innerHTML = a ? `${inr2(sub)} − ${inr2(a)} = <b>${inr2(sub - a)}</b> <span class="muted small">(round-off applied on save)</span>` : `<span class="muted">No discount</span>`; };
+  m.querySelectorAll("[data-k]").forEach((x) => (x.onclick = () => { kind = x.dataset.k; m.querySelectorAll("[data-k]").forEach((y) => y.setAttribute("aria-pressed", String(y === x))); $("#bd-v", m).value = ""; draw(); }));
+  m.querySelectorAll("[data-q]").forEach((x) => (x.onclick = () => { kind = "pct"; m.querySelectorAll("[data-k]").forEach((y) => y.setAttribute("aria-pressed", String(y.dataset.k === "pct"))); $("#bd-v", m).value = x.dataset.q; draw(); }));
+  $("#bd-v", m).addEventListener("input", draw); draw();
+  $("#bd-go", m).onclick = () => guard($("#bd-go", m), async () => {
+    const nb = await rpc("gc_bill_discount", { p_bill: b.id, p_amount: amt() }); closeModal(); toast(`Discount saved · now ${inr(nb.total)} to collect ${inr(nb.due)}`);
+    if (A.isRoute("gbills")) drawBills(); refreshDues(); billModal((await q(sb.from("gc_bills").select("*").eq("id", b.id)))[0]); });
+}
 // collect a pending bill: cash, UPI and card in any mix (e.g. ₹100 cash + ₹55 UPI)
 function payModal(b, after) {
   const due = +b.due;
@@ -1098,12 +1118,13 @@ async function billModal(b) {
     ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button>` : ""}</p>` : ""}
     <div class="modal-foot" style="justify-content:flex-start;flex-wrap:wrap"><a class="btn" target="_blank" href="${url}">📄 Open</a><a class="btn" target="_blank" href="${url}&print=thermal">🖨️ Thermal</a>
       ${b.customer_phone ? `<button class="btn wa" id="g-wb">💬 Send bill</button>` : ""}${b.due > 0 && b.status !== "void" && b.customer_phone ? `<button class="btn wa" id="g-wd">💬 Payment reminder</button>` : ""}
-      ${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
+      ${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>${canDisc() ? `<button class="btn" id="g-dsc">％ ${+b.discount > 0 ? "Change discount" : "Discount"}</button>` : ""}` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
   const on = (id, fn) => { const x = $(id, m); if (x) x.onclick = () => guard(x, fn); };
   on("#g-pm", async () => payModeModal(b, pays));
   on("#g-wb", async () => sendWA("bill", b.id, b.customer_phone, await billText(b)));
   on("#g-wd", async () => sendWA("due", b.id, b.customer_phone, await dueText(b)));
   on("#g-pay", async () => payModal(b, () => { drawBills(); refreshDues(); }));
+  on("#g-dsc", async () => billDiscModal(b));
   on("#g-void", async () => formModal({ title: `Cancel ${b.number}`, submitLabel: "Cancel bill", fields: [{ key: "reason", label: "Reason", required: true, full: true }],
     onSave: async (v) => { await rpc("gc_bill_void", { p_bill: b.id, p_reason: v.reason }); toast("Bill cancelled, stock returned"); drawBills(); refreshDues(); } }));
 }
