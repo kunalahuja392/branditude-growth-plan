@@ -7,6 +7,7 @@ let C, D = {};
 const isSuper = () => C.profile.role === "super_admin";
 const ROUTES = () => [
   { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""], ["food", "Food delivery", "food"]] },
+  { label: "Back of House Co", items: [["supply", "Supply orders", "receipt", D.supNew || ""], ["supcat", "Supply catalogue", "box"]] },
   { label: "Catalogue", items: [["packages", "Packages", "box"], ["promos", "Package discounts", "tag"], ["categories", "Categories", "grid"], ["products", "Category services", "spark"], ["keywords", "Keyword suggestions", "star"], ["whatsapp", "WhatsApp", "wa"]] },
   { label: "Agency", items: [...(isSuper() ? [["agents", "Agents & referrals", "users"], ["team", "Team", "shield"], ["settings", "Settings", "cog"]] : []), ["signout", "Sign out", "out"]] },
 ];
@@ -19,7 +20,8 @@ export async function mount(ctx) {
 }
 async function loadStats() { try { D.stats = await q(sb.rpc("admin_stats"));
   const soon = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
-  D.stats.ending_7d = (await q(sb.from("businesses").select("id").eq("status", "active").lte("subscription_ends", soon))).length; } catch (e) { toast(e.message, "error"); D.stats = D.stats || {}; } }
+  D.stats.ending_7d = (await q(sb.from("businesses").select("id").eq("status", "active").lte("subscription_ends", soon))).length; } catch (e) { toast(e.message, "error"); D.stats = D.stats || {}; }
+  try { D.supNew = (await q(sb.from("sup_orders").select("id").eq("status", "placed"))).length; } catch { D.supNew = 0; } }
 const cats = async (force) => (D.cats && !force ? D.cats : (D.cats = await q(sb.from("categories").select("*").order("sort"))));
 const mods = async (force) => (D.mods && !force ? D.mods : (D.mods = await q(sb.from("modules").select("*").order("sort"))));
 const modName = (k) => (D.mods || []).find((m) => m.key === k)?.name || k;
@@ -344,6 +346,77 @@ function prodForm(p = { active: true, billing: "one_time", sort: 100, product_ca
       toast("Service saved"); render(); } });
 }
 
+/* ---------------- Back of House Co: supply orders & catalogue ---------------- */
+const SUP_ST = { placed: ["New", "warn"], confirmed: ["Confirmed", "info"], dispatched: ["Out for delivery", "info"], delivered: ["Delivered", "good"], cancelled: ["Cancelled", ""] };
+const SUP_PAY = { cod: "Cash on delivery", upi: "UPI on delivery", credit: "Monthly credit" };
+let SUP_F = "open";
+const supCfg = async () => (await q(sb.from("settings").select("value").eq("key", "boh_supply").maybeSingle()))?.value || {};
+VIEWS.supply = async () => {
+  const [orders, bizs] = await Promise.all([q(sb.from("sup_orders").select("*").order("created_at", { ascending: false }).limit(300)), q(sb.from("businesses").select("id,name,city,phone"))]);
+  D.supOrders = orders; const bz = Object.fromEntries(bizs.map((b) => [b.id, b]));
+  const f = { open: (o) => ["placed", "confirmed", "dispatched"].includes(o.status), placed: (o) => o.status === "placed", dispatched: (o) => o.status === "dispatched", delivered: (o) => o.status === "delivered", unpaid: (o) => o.status === "delivered" && !o.paid, all: () => true };
+  const list = orders.filter(f[SUP_F]), tomorrow = new Date(Date.now() + 5.5 * 36e5 + 864e5).toISOString().slice(0, 10), todayI = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10);
+  // packing list: everything to deliver today and tomorrow that isn't delivered yet
+  const pick = {}; orders.filter((o) => ["placed", "confirmed"].includes(o.status) && o.deliver_on && o.deliver_on <= tomorrow).forEach((o) => o.lines.forEach((l) => { const k = l.name + "|" + l.pack_size + "|" + l.unit; pick[k] = (pick[k] || 0) + +l.qty; }));
+  const open = orders.filter(f.open), dueAmt = orders.filter((o) => o.status === "delivered" && !o.paid).reduce((t, o) => t + +o.total, 0);
+  const tabs = [["open", "To deliver"], ["placed", "New"], ["dispatched", "Out for delivery"], ["delivered", "Delivered"], ["unpaid", "Not paid"], ["all", "All"]];
+  return head("Supply orders", "Orders restaurants place with Back of House Co from their Inventory page.") + `
+  <div class="grid g4" style="margin-bottom:16px">${kpi("New orders", orders.filter(f.placed).length, "confirm them")}${kpi("To deliver", open.length, inr(open.reduce((t, o) => t + +o.total, 0)))}
+    ${kpi("Delivered, not paid", inr(dueAmt), `${orders.filter(f.unpaid).length} orders`)}${kpi("This month", inr(orders.filter((o) => o.status !== "cancelled" && o.created_at.slice(0, 7) === todayI.slice(0, 7)).reduce((t, o) => t + +o.total, 0)), "order value")}</div>
+  ${Object.keys(pick).length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Packing list: today & tomorrow</h2><button class="btn sm ghost" data-a="sup-print">Print</button></div>
+    <div class="chips">${Object.entries(pick).sort().map(([k, n]) => { const [nm, ps, u] = k.split("|"); return `<span class="tag"><b>${n}</b> × ${esc(nm)} (${+ps} ${esc(u)})</span>`; }).join("")}</div></div>` : ""}
+  <div class="row" style="gap:6px;margin-bottom:12px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button class="chip" data-a="sup-f" data-id="${k}" aria-pressed="${SUP_F === k}">${l}</button>`).join("")}</div>
+  ${list.length ? `<div class="list">${list.map((o) => { const b = bz[o.business_id] || {}; return `<div class="card" style="margin-bottom:10px">
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>#${o.order_no} · ${esc(b.name || "Restaurant")}</b> <span class="pill ${SUP_ST[o.status][1]}">${SUP_ST[o.status][0]}</span>${o.purchase_id ? ' <span class="pill good">Received</span>' : ""}
+      <div class="small muted">${b.city ? esc(b.city) + " · " : ""}Placed ${fmtDT(o.created_at)}${o.deliver_on ? ` · deliver <b>${fmtDate(o.deliver_on)}</b>` : ""} · ${SUP_PAY[o.pay_mode] || o.pay_mode} · ${o.paid ? "paid" : "not paid"}</div>
+      ${o.address ? `<div class="small">${esc(o.address)}</div>` : ""}${o.note ? `<div class="small">📝 ${esc(o.note)}</div>` : ""}${o.cancel_reason ? `<div class="small muted">Cancelled: ${esc(o.cancel_reason)}</div>` : ""}</div>
+      <b class="num" style="font-size:18px">${inr(o.total)}</b></div>
+    <div class="small" style="margin:8px 0">${o.lines.map((l) => `${l.qty} × ${esc(l.name)} <span class="muted">(${+l.pack_size} ${esc(l.unit)})</span>`).join(" · ")}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      ${o.status === "placed" ? `<button class="btn sm primary" data-a="sup-st" data-id="${o.id}" data-st="confirmed">Confirm</button>` : ""}
+      ${["placed", "confirmed"].includes(o.status) ? `<button class="btn sm" data-a="sup-st" data-id="${o.id}" data-st="dispatched">Out for delivery</button>` : ""}
+      ${["confirmed", "dispatched"].includes(o.status) ? `<button class="btn sm" data-a="sup-st" data-id="${o.id}" data-st="delivered">Delivered</button>` : ""}
+      ${o.status !== "cancelled" ? `<button class="btn sm ghost" data-a="sup-paid" data-id="${o.id}" data-st="${o.paid ? "0" : "1"}">${o.paid ? "Mark not paid" : "Mark paid"}</button>` : ""}
+      ${(b.phone || o.phone) ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/${String(o.phone || b.phone).replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${b.name || ""}, about your Back of House Co order #${o.order_no} (${inr(o.total)}): `)}">WhatsApp</a>` : ""}
+      ${!["delivered", "cancelled"].includes(o.status) ? `<button class="btn sm ghost" data-a="sup-cancel" data-id="${o.id}">Cancel</button>` : ""}</div></div>`; }).join("")}</div>` : `<div class="card empty">No orders here.</div>`}`;
+};
+VIEWS.supcat = async () => {
+  D.supProds = await q(sb.from("sup_products").select("*").order("sort").order("name")); const cfg = await supCfg();
+  return head("Supply catalogue", "What restaurants can order from Back of House Co. Prices are per pack, before GST.", `${isSuper() ? `<button class="btn" data-a="sup-cfg">Terms & delivery</button>` : ""}<button class="btn primary" data-a="sup-new">${ico("plus")} New product</button>`) + `
+  <div class="card" style="margin-bottom:14px"><p class="small" style="margin:0">${cfg.active === false ? "<b>Not taking orders.</b> " : ""}Minimum order ${+cfg.min_order ? inr(cfg.min_order) : "none"} · Delivery ${+cfg.delivery_fee ? inr(cfg.delivery_fee) : "free"}${+cfg.free_above ? `, free above ${inr(cfg.free_above)}` : ""}${cfg.note ? ` · ${esc(cfg.note)}` : ""}</p></div>
+  ${D.supProds.length ? `<div class="table-wrap"><table><thead><tr><th>Product</th><th>Pack</th><th style="text-align:right">Price</th><th style="text-align:right">GST</th><th style="text-align:right">Min</th><th>Status</th><th></th></tr></thead><tbody>
+  ${D.supProds.map((p) => `<tr><td><div class="who"><b>${esc(p.name)}</b><span>${esc(p.category || "")}${p.description ? " · " + esc(p.description) : ""}</span></div></td><td>${+p.pack_size} ${esc(p.unit)}</td>
+    <td class="num" style="text-align:right">${inr2(p.price)}</td><td class="num" style="text-align:right">${+p.gst_rate}%</td><td class="num" style="text-align:right">${p.min_qty}</td>
+    <td>${!p.active ? '<span class="pill">Hidden</span>' : p.in_stock ? '<span class="pill good">In stock</span>' : '<span class="pill warn">Out of stock</span>'}</td>
+    <td style="white-space:nowrap"><button class="btn sm ghost" data-a="sup-stock" data-id="${p.id}">${p.in_stock ? "Out of stock" : "In stock"}</button><button class="btn sm ghost" data-a="sup-edit" data-id="${p.id}">Edit</button></td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="card empty"><p><b>Add the first products</b></p><p class="muted">Paneer, oil, vegetables, packaging… Each with its pack size, price before GST and GST rate.</p></div>`}`;
+};
+function supProdForm(p = { unit: "kg", pack_size: 1, gst_rate: 0, min_qty: 1, in_stock: true, active: true, sort: 100 }) {
+  formModal({ title: p.id ? `Edit ${p.name}` : "New supply product", values: { ...p, gst_rate: String(+p.gst_rate) },
+    fields: [{ key: "name", label: "Name", required: true, full: true, placeholder: "Paneer (Amul) 1 kg" }, { key: "category", label: "Group", placeholder: "Dairy" },
+      { key: "unit", label: "Unit", type: "select", options: ["kg", "g", "l", "ml", "pcs", "pack", "dozen", "box", "bottle", "tray"].map((u) => [u, u]) },
+      { key: "pack_size", label: "Units in one pack", type: "number", min: 0.001, step: "any", required: true, help: "e.g. 15 for a 15 l oil tin, 50 for a pack of 50 boxes" },
+      { key: "price", label: "Price per pack ₹ (before GST)", type: "number", min: 0, step: "any", required: true },
+      { key: "gst_rate", label: "GST", type: "select", options: [["0", "0%"], ["5", "5%"], ["12", "12%"], ["18", "18%"], ["28", "28%"]] },
+      { key: "min_qty", label: "Minimum packs", type: "number", min: 1 }, { key: "sort", label: "Order", type: "number" },
+      { key: "description", label: "Short note (optional)", full: true, placeholder: "Brand, cut, shelf life…" },
+      { key: "in_stock", label: "In stock", type: "checkbox" }, { key: "active", label: "Show to restaurants", type: "checkbox" }],
+    onSave: async (v) => { const row = { name: v.name.trim(), category: (v.category || "").trim(), unit: v.unit, pack_size: +v.pack_size, price: +v.price, gst_rate: +v.gst_rate, min_qty: Math.max(1, +v.min_qty || 1),
+        sort: +v.sort || 100, description: (v.description || "").trim(), in_stock: !!v.in_stock, active: !!v.active, updated_at: new Date().toISOString() };
+      if (p.id) await q(sb.from("sup_products").update(row).eq("id", p.id)); else await q(sb.from("sup_products").insert(row));
+      toast("Product saved"); render(); } });
+}
+async function supCfgForm() {
+  const c = await supCfg();
+  formModal({ title: "Back of House Co terms", values: { active: c.active !== false, name: c.name || "Back of House Co", phone: c.phone || "", min_order: +c.min_order || 0, delivery_fee: +c.delivery_fee || 0, free_above: +c.free_above || 0, note: c.note || "" },
+    fields: [{ key: "active", label: "Taking orders", type: "checkbox", full: true }, { key: "name", label: "Name shown to restaurants", required: true }, { key: "phone", label: "Phone (on purchase entries)" },
+      { key: "min_order", label: "Minimum order ₹ (before GST)", type: "number", min: 0 }, { key: "delivery_fee", label: "Delivery fee ₹", type: "number", min: 0 },
+      { key: "free_above", label: "Free delivery above ₹ (0 = never)", type: "number", min: 0 }, { key: "note", label: "Note for restaurants", full: true, placeholder: "Order by 9 pm for next-day delivery." }],
+    onSave: async (v) => { await q(sb.from("settings").upsert({ key: "boh_supply", public: true, updated_at: new Date().toISOString(),
+        value: { active: !!v.active, name: v.name.trim(), phone: (v.phone || "").trim(), min_order: +v.min_order || 0, delivery_fee: +v.delivery_fee || 0, free_above: +v.free_above || 0, note: (v.note || "").trim() } }));
+      toast("Terms saved"); render(); } });
+}
+
 /* ---------------- Keyword suggestions ---------------- */
 let KW_CAT = null;
 VIEWS.keywords = async () => {
@@ -616,6 +689,19 @@ after.settings = () => {
 /* ---------------- actions ---------------- */
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-a]"); if (!el || !C) return;
+  if (/^sup-/.test(el.dataset.a)) { const a = el.dataset.a, id = el.dataset.id;
+    try {
+      if (a === "sup-f") { SUP_F = id; return render(); }
+      if (a === "sup-st") { await q(sb.rpc("sup_set_status", { p_id: id, p_status: el.dataset.st, p_paid: null })); toast("Updated"); await loadStats(); return render(); }
+      if (a === "sup-paid") { await q(sb.rpc("sup_set_status", { p_id: id, p_status: null, p_paid: el.dataset.st === "1" })); toast("Updated"); return render(); }
+      if (a === "sup-cancel") return formModal({ title: "Cancel this order?", submitLabel: "Cancel order", fields: [{ key: "why", label: "Reason (the restaurant sees it)", required: true }],
+        onSave: async (v) => { await q(sb.rpc("sup_cancel_order", { p_id: id, p_reason: v.why })); toast("Order cancelled"); await loadStats(); render(); } });
+      if (a === "sup-print") { const w = window.open("", "_blank"); if (w) { w.document.write(`<title>Packing list</title><body style="font-family:sans-serif">${$("#main .chips")?.outerHTML || ""}<script>print()<\/script></body>`); w.document.close(); } return; }
+      if (a === "sup-new") return supProdForm();
+      if (a === "sup-edit") return supProdForm(D.supProds.find((p) => p.id === id));
+      if (a === "sup-stock") { const p = D.supProds.find((x) => x.id === id); await q(sb.from("sup_products").update({ in_stock: !p.in_stock, updated_at: new Date().toISOString() }).eq("id", id)); return render(); }
+      if (a === "sup-cfg") return supCfgForm();
+    } catch (err) { return toast(err.message, "error"); } }
   const a = el.dataset.a, id = el.dataset.id;
   try {
     switch (a) {

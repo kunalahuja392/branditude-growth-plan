@@ -9,7 +9,7 @@ const today = () => new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10)
 const daysAgo = (n) => new Date(Date.now() + 5.5 * 36e5 - n * 864e5).toISOString().slice(0, 10);
 const UNITS = ["kg", "g", "l", "ml", "pcs", "pack", "dozen", "box", "bottle", "tray"];
 const qn = (v) => (+v).toLocaleString("en-IN", { maximumFractionDigits: 3 });
-const I = { tab: "stock", from: daysAgo(30), to: today(), rep: null, menu: [], recipes: [], purchases: [], vendors: [] };
+const I = { sup: null, cart: {}, supq: "", supcat: "", tab: "stock", from: daysAgo(30), to: today(), rep: null, menu: [], recipes: [], purchases: [], vendors: [] };
 
 // ======================================================================== Inventory
 async function loadInv() {
@@ -32,7 +32,7 @@ function drawInv() {
   el.innerHTML = `${A.head("Inventory", "Raw materials, purchases and recipes. Every KOT deducts stock by recipe, and cancelled items put it back.")}
     <div class="grid g4" style="margin-bottom:14px">${A.kpi("Stock value", inr(r.value || 0), `${list.length} item${list.length === 1 ? "" : "s"}`)}${A.kpi("Running low", String(low.length), low.slice(0, 3).map((x) => x.name).join(", "))}
       ${A.kpi("Expiring in 2 days", String(exp.length), exp.slice(0, 3).map((x) => x.name).join(", "))}${A.kpi("Purchases not paid", inr(unpaid), `${r.purchases?.count || 0} bills in these dates`)}</div>
-    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg" role="group">${tab("stock", "Stock", low.length + exp.length)}${tab("purchases", "Purchases")}${tab("recipes", "Recipes")}${tab("report", "Usage & waste")}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg" role="group">${tab("stock", "Stock", low.length + exp.length)}${tab("purchases", "Purchases")}${tab("recipes", "Recipes")}${tab("report", "Usage & waste")}${tab("supplies", "🛒 Order supplies", (I.sup?.orders || []).filter((o) => ["placed", "confirmed", "dispatched"].includes(o.status)).length)}</div>
       <span style="flex:1"></span>${A.can("menu") ? `<button class="btn" data-inv="item">+ Item</button><button class="btn" data-inv="count">Stock count</button><button class="btn primary" data-inv="purchase">+ Purchase</button>` : ""}</div>
     <div id="inv-tab"></div>`;
   const t = $("#inv-tab");
@@ -40,6 +40,95 @@ function drawInv() {
   if (I.tab === "purchases") t.innerHTML = purchasesTab();
   if (I.tab === "recipes") t.innerHTML = recipesTab();
   if (I.tab === "report") t.innerHTML = reportTab();
+  if (I.tab === "supplies") { t.innerHTML = '<div class="loading"><span class="spinner"></span></div>'; loadSup().then(drawSup).catch((e) => (t.innerHTML = `<div class="card empty">${esc(e.message)}</div>`)); }
+}
+
+// ======================================================================== Back of House Co: order supplies
+const SUP_ST = { placed: ["Placed", "warn"], confirmed: ["Confirmed", "info"], dispatched: ["Out for delivery", "info"], delivered: ["Delivered", "good"], cancelled: ["Cancelled", ""] };
+const PAY = { cod: "Pay on delivery (cash)", upi: "Pay on delivery (UPI)", credit: "Monthly credit (if agreed)" };
+const packLabel = (p) => (+p.pack_size === 1 ? `per ${p.unit}` : `${qn(p.pack_size)} ${p.unit} pack`);
+const conv = (from, to) => (from === to ? 1 : from === "kg" && to === "g" ? 1000 : from === "g" && to === "kg" ? 0.001 : from === "l" && to === "ml" ? 1000 : from === "ml" && to === "l" ? 0.001 : null);
+async function loadSup() {
+  const b = BID();
+  const [products, cfg, orders, links] = await Promise.all([
+    q(sb.from("sup_products").select("*").eq("active", true).order("sort").order("name")),
+    q(sb.from("settings").select("value").eq("key", "boh_supply").maybeSingle()).then((r) => r?.value || {}).catch(() => ({})),
+    q(sb.from("sup_orders").select("*").eq("business_id", b).order("created_at", { ascending: false }).limit(50)),
+    q(sb.from("sup_links").select("product_id,inv_item_id").eq("business_id", b)).catch(() => []),
+  ]);
+  I.sup = { products, cfg, orders, links };
+}
+function supTotals() {
+  const S = I.sup, lines = Object.entries(I.cart).map(([id, n]) => [S.products.find((p) => p.id === id), n]).filter(([p, n]) => p && n > 0);
+  const sub = lines.reduce((t, [p, n]) => t + p.price * n, 0), gst = lines.reduce((t, [p, n]) => t + Math.round(p.price * n * p.gst_rate) / 100, 0);
+  const fee = +S.cfg.free_above > 0 && sub >= +S.cfg.free_above ? 0 : +S.cfg.delivery_fee || 0;
+  return { lines, sub, gst, fee, total: Math.round(sub + gst + fee) };
+}
+function drawSup() {
+  const t = $("#inv-tab"); if (!t || I.tab !== "supplies") return;
+  const S = I.sup, cfg = S.cfg, name = cfg.name || "Back of House Co", cats = [...new Set(S.products.map((p) => p.category).filter(Boolean))];
+  const ql = I.supq.trim().toLowerCase(), list = S.products.filter((p) => (!I.supcat || p.category === I.supcat) && (!ql || p.name.toLowerCase().includes(ql)));
+  const T = supTotals(), tomorrow = new Date(Date.now() + 5.5 * 36e5 + 864e5).toISOString().slice(0, 10);
+  const terms = [+cfg.min_order ? `Minimum order ${inr(cfg.min_order)}` : "", +cfg.delivery_fee ? `Delivery ${inr(cfg.delivery_fee)}${+cfg.free_above ? `, free above ${inr(cfg.free_above)}` : ""}` : "Free delivery", cfg.note || ""].filter(Boolean).join(" · ");
+  const open = S.orders.filter((o) => o.status !== "cancelled" && !(o.status === "delivered" && o.purchase_id));
+  t.innerHTML = `<div class="card" style="margin-bottom:14px;border-left:4px solid #1f2a37"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <div><b style="font-size:17px">🛒 Order from ${esc(name)}</b><p class="small muted" style="margin:4px 0 0">Raw materials and packaging delivered to your kitchen. Prices before GST. ${esc(terms)}</p></div>
+      ${S.links.length ? `<button class="btn" data-sup="low">Reorder low stock</button>` : ""}</div></div>
+    ${cfg.active === false ? `<div class="card empty">${esc(name)} isn't taking orders right now.</div>` : !S.products.length ? `<div class="card empty">The ${esc(name)} catalogue is being set up. Check back soon.</div>` : `
+    <div class="grid" style="grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start" id="sup-grid">
+      <div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><input id="sup-q" type="search" placeholder="Search products" value="${esc(I.supq)}" style="flex:1;min-width:160px">
+        <div class="chips"><button type="button" class="chip" data-supcat="" aria-pressed="${!I.supcat}">All</button>${cats.map((c) => `<button type="button" class="chip" data-supcat="${esc(c)}" aria-pressed="${I.supcat === c}">${esc(c)}</button>`).join("")}</div></div>
+        <div class="list">${list.map((p) => { const n = I.cart[p.id] || 0; return `<div class="item"><div class="grow"><b>${esc(p.name)}</b><span class="small muted">${inr2(p.price)} ${packLabel(p)} · GST ${+p.gst_rate}%${p.min_qty > 1 ? ` · min ${p.min_qty}` : ""}${p.description ? " · " + esc(p.description) : ""}</span></div>
+          ${!p.in_stock ? '<span class="pill">Out of stock</span>' : n ? `<span class="pos-qty"><button type="button" data-sup="dec" data-id="${p.id}" aria-label="One less">−</button><b class="num">${n}</b><button type="button" data-sup="inc" data-id="${p.id}" aria-label="One more">+</button></span>` : `<button class="btn sm" data-sup="inc" data-id="${p.id}">Add</button>`}</div>`; }).join("") || '<p class="muted small">No products match.</p>'}</div></div>
+      <div class="card" style="position:sticky;top:12px"><div class="card-head"><h2>Your order</h2></div>
+        ${T.lines.length ? `<div class="list">${T.lines.map(([p, n]) => `<div class="item"><div class="grow"><b>${n} × ${esc(p.name)}</b><span class="small muted">${packLabel(p)}</span></div><span class="num">${inr2(p.price * n)}</span></div>`).join("")}</div>
+        <div class="pos-tot" style="margin-top:8px"><div><span>Items</span><span class="num">${inr2(T.sub)}</span></div><div><span>GST</span><span class="num">${inr2(T.gst)}</span></div><div><span>Delivery</span><span class="num">${T.fee ? inr2(T.fee) : "Free"}</span></div><div class="g"><span>Total</span><span class="num">${inr(T.total)}</span></div></div>
+        ${+cfg.min_order && T.sub < +cfg.min_order ? `<p class="small" style="color:var(--bad)">Add ${inr(cfg.min_order - T.sub)} more to reach the minimum order.</p>` : ""}
+        <div class="field"><label for="sup-d">Deliver on</label><input type="date" id="sup-d" value="${tomorrow}" min="${today()}"></div>
+        <div class="field"><label for="sup-pay">Payment</label><select id="sup-pay">${Object.entries(PAY).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+        <div class="field"><label for="sup-n">Note (optional)</label><input id="sup-n" placeholder="Back gate, call before coming…"></div>
+        <button class="btn primary" style="width:100%" data-sup="place">Place order · ${inr(T.total)}</button>` : `<p class="muted small">Add products from the list.</p>`}</div>
+    </div>`}
+    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Your ${esc(name)} orders</h2></div>${S.orders.length ? `<div class="list">${S.orders.map((o) => `<div class="item"><div class="grow">
+      <b>#${o.order_no} · ${inr(o.total)} <span class="pill ${SUP_ST[o.status][1]}">${o.purchase_id ? "Received in stock" : SUP_ST[o.status][0]}</span></b>
+      <span class="small muted">Placed ${fmtDT(o.created_at)}${o.deliver_on ? ` · for ${fmtDate(o.deliver_on)}` : ""} · ${PAY[o.pay_mode] || o.pay_mode}${o.paid ? " · paid" : ""}</span>
+      <span class="small">${o.lines.map((l) => `${l.qty} × ${esc(l.name)}`).join(", ")}</span>${o.cancel_reason ? `<span class="small muted">${esc(o.cancel_reason)}</span>` : ""}</div>
+      ${o.status === "placed" && A.can("menu") ? `<button class="btn sm ghost" data-sup="cancel" data-id="${o.id}">Cancel</button>` : ""}
+      ${["confirmed", "dispatched", "delivered"].includes(o.status) && !o.purchase_id && A.can("menu") ? `<button class="btn sm primary" data-sup="recv" data-id="${o.id}">Received</button>` : ""}</div>`).join("")}</div>` : '<p class="muted small">No orders yet.</p>'}</div>`;
+  const sq = $("#sup-q"); if (sq) sq.oninput = () => { I.supq = sq.value; const pos = sq.selectionStart; drawSup(); const n = $("#sup-q"); n.focus(); n.setSelectionRange(pos, pos); };
+  if (window.matchMedia("(max-width: 900px)").matches) { const g = $("#sup-grid"); if (g) g.style.gridTemplateColumns = "1fr"; }
+}
+function supLow() {
+  const S = I.sup, inv = I.rep?.items || []; let n = 0;
+  for (const l of S.links) { const p = S.products.find((x) => x.id === l.product_id), it = inv.find((x) => x.id === l.inv_item_id);
+    if (!p || !it || !p.in_stock || !(+it.min_qty > 0) || +it.qty > +it.min_qty) continue;
+    const m = conv(p.unit, it.unit); if (!m) continue;
+    const need = Math.max(p.min_qty, Math.ceil((+it.min_qty * 2 - +it.qty) / (p.pack_size * m))); I.cart[p.id] = Math.max(I.cart[p.id] || 0, need); n++; }
+  toast(n ? `Added ${n} low item${n === 1 ? "" : "s"} to your order` : "Nothing linked is running low. Items get linked when you mark an order received.");
+  drawSup();
+}
+async function supPlace(btn) {
+  const T = supTotals(); if (!T.lines.length) return;
+  btn.disabled = true;
+  try { const o = await q(sb.rpc("sup_place_order", { p_business: BID(), p: { lines: T.lines.map(([p, n]) => ({ product_id: p.id, qty: n })), deliver_on: $("#sup-d").value, pay_mode: $("#sup-pay").value, note: $("#sup-n").value } }));
+    I.cart = {}; toast(`Order #${o.order_no} placed with ${I.sup.cfg.name || "Back of House Co"} · ${inr(o.total)}`); drawInv(); }
+  catch (e) { toast(e.message, "error"); btn.disabled = false; }
+}
+function supReceive(o) {
+  const inv = items(), S = I.sup;
+  const md = openModal(`<div class="modal-head"><h2>Received order #${o.order_no}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="small muted" style="margin-top:0">Check what arrived. It goes into your stock as a purchase from ${esc(S.cfg.name || "Back of House Co")}. Pick the stock item each product belongs to (remembered next time).</p>
+    <div class="list">${o.lines.map((l, i) => { const ok = inv.filter((x) => conv(l.unit, x.unit)), ln = l.name.toLowerCase();
+      // remembered link first, else a stock item whose name sits inside the product name (Milk ← "Amul Milk 1 l"), longest name wins
+      const linked = S.links.find((x) => x.product_id === l.product_id)?.inv_item_id || ok.filter((x) => ln.includes(x.name.toLowerCase()) || x.name.toLowerCase().includes(ln)).sort((a, b) => b.name.length - a.name.length)[0]?.id;
+      return `<div class="item" style="flex-wrap:wrap"><div class="grow"><b>${esc(l.name)}</b><span class="small muted">Ordered ${l.qty} × ${qn(l.pack_size)} ${esc(l.unit)}</span></div>
+        <label class="small">Packs received <input type="number" min="0" step="1" data-rcv="${i}" value="${l.qty}" style="width:80px"></label>
+        <select data-rlink="${i}" style="max-width:220px"><option value="">${inv.some((x) => x.name.toLowerCase() === l.name.toLowerCase()) ? "Same name in stock" : "Add as new stock item"}</option>${ok.map((x) => `<option value="${x.id}" ${x.id === linked ? "selected" : ""}>${esc(x.name)} (${esc(x.unit)})</option>`).join("")}</select></div>`; }).join("")}</div>
+    <div class="modal-foot"><button class="btn primary" id="rcv-go">Add to stock</button></div>`, { wide: true });
+  md.querySelector("#rcv-go").onclick = async (e) => { e.target.disabled = true;
+    try { const lines = o.lines.map((l, i) => ({ i, qty: +md.querySelector(`[data-rcv="${i}"]`).value || 0, inv_item_id: md.querySelector(`[data-rlink="${i}"]`).value || null }));
+      await q(sb.rpc("sup_receive", { p_id: o.id, p_lines: lines })); closeModal(); toast("Added to your stock ✓");
+      await loadInv(); await loadSup(); I.tab = "supplies"; drawInv(); } catch (err) { toast(err.message, "error"); e.target.disabled = false; } };
 }
 
 function stockTab(list) {
@@ -254,6 +343,15 @@ export function registerInventory(api) {
     if (b && A.isRoute("inventory")) { const a = b.dataset.inv, x = itemById(b.dataset.id);
       if (a === "item") itemForm(null); if (a === "edit") itemForm(x); if (a === "waste") wasteForm(x); if (a === "count") countForm(); if (a === "purchase") purchaseForm();
       if (a === "recipe") recipeForm(I.menu.find((m) => m.id === b.dataset.id)); }
+    const sp = e.target.closest("[data-sup]");
+    if (sp && A.isRoute("inventory") && I.sup) { const a = sp.dataset.sup, p = I.sup.products.find((x) => x.id === sp.dataset.id);
+      if (a === "inc") { I.cart[p.id] = (I.cart[p.id] || 0) ? I.cart[p.id] + 1 : p.min_qty; drawSup(); }
+      if (a === "dec") { const n = (I.cart[p.id] || 0) - 1; if (n < p.min_qty) delete I.cart[p.id]; else I.cart[p.id] = n; drawSup(); }
+      if (a === "place") supPlace(sp); if (a === "low") supLow();
+      if (a === "cancel") formModal({ title: "Cancel this order?", submitLabel: "Cancel order", fields: [{ key: "why", label: "Reason", placeholder: "Ordered by mistake" }],
+        onSave: async (v) => { await q(sb.rpc("sup_cancel_order", { p_id: sp.dataset.id, p_reason: v.why || "" })); toast("Order cancelled"); setTimeout(async () => { await loadSup(); drawSup(); }, 0); } });
+      if (a === "recv") supReceive(I.sup.orders.find((o) => o.id === sp.dataset.id)); }
+    const sc = e.target.closest("[data-supcat]"); if (sc && A.isRoute("inventory")) { I.supcat = sc.dataset.supcat; drawSup(); }
     const d = e.target.closest("[data-ins-days]"); if (d) { M.days = +d.dataset.insDays; M.tips = null; return drawInsights(); }
     const s = e.target.closest("[data-ins]");
     if (s && A.isRoute("insights")) { if (s.dataset.ins === "tips") tips(); if (s.dataset.ins === "make") comboForm(M.d.combos[+s.dataset.i]); }
