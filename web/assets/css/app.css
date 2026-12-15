@@ -513,3 +513,23 @@ body.w-mode main{overflow:auto}
 .w-mode #waiter-view{width:100%;overflow-x:hidden}.w-mode #waiter-view>*{min-width:0;max-width:100%}.w-cats{min-width:0;max-width:100%}
 .pos-off{display:inline-block;padding:6px 10px;border-radius:99px;background:#fff4d6;color:#7a4b00;font:700 13px var(--body);border:0}
 .pos-off.bad{background:var(--bad);color:#fff;cursor:pointer}
+
+/* ---------- smooth page changes ---------- */
+@keyframes routeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#main.route-in>*{animation:routeIn .22s cubic-bezier(.2,.7,.2,1) both}
+@media (prefers-reduced-motion:reduce){#main.route-in>*{animation:none}}
+
+/* ---------- welcome card (new businesses) ---------- */
+.welcome{padding:22px;margin-bottom:16px;background:linear-gradient(135deg,#fff 0%,#f3f6ff 100%);border:1px solid #dfe6fb}
+.welcome-top{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.welcome-kicker{display:inline-block;font-size:12.5px;font-weight:700;color:#1f7a4d;background:#e6f5ec;border-radius:99px;padding:3px 10px}
+.welcome h2{margin:8px 0 4px;font-size:22px}.welcome p{margin:0;color:var(--ink-3)}
+.welcome-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:16px 0}
+.welcome-tile{display:flex;flex-direction:column;gap:3px;padding:14px;border-radius:14px;background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;transition:transform .15s,box-shadow .15s,border-color .15s}
+.welcome-tile:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(22,32,58,.08);border-color:#c9d4f5}
+.welcome-tile svg{width:22px;height:22px;color:var(--accent)}.welcome-tile b{font-size:14.5px}.welcome-tile span{font-size:13px;color:var(--ink-3)}
+.welcome-steps ol{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:6px}
+.welcome-steps li a{display:inline-block;padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-size:13.5px}
+.welcome-steps li.ok a{background:#e6f5ec;border-color:#bfe3cd;color:#1b6b40}
+.welcome-bar{height:6px;border-radius:99px;background:#e6eaf3;overflow:hidden;margin-bottom:4px}.welcome-bar i{display:block;height:100%;background:linear-gradient(90deg,#1f7a4d,#34b36b);border-radius:inherit;transition:width .4s}
+.bio-hero{display:flex;gap:14px;align-items:center;flex-wrap:wrap}

@@ -2,7 +2,7 @@
 //   #sclasses Classes & year (sections, roll numbers, promotion)   #sfeeset Fee structure (heads, concessions, late fee, online pay)
 //   #sreport Report cards   #shw Homework & notices   #sbus Transport   #scert Certificates & ID cards
 import { sb, q } from "./sb.js";
-import { $, $$, esc, inr, toast, openModal, closeModal, confirmBox, formModal, prettyPhone, fmtDate, todayISO } from "./ui.js";
+import { $, $$, esc, inr, toast, openModal, closeModal, confirmBox, formModal, prettyPhone, fmtDate, todayISO, ico } from "./ui.js";
 import { printHTML } from "./staff.js";
 import { qrDataUrl } from "./payqr.js";
 
@@ -359,6 +359,86 @@ function schoolInfo() {
     onSave: async (v) => { await rpc("sc_settings_save", { p_business: BID(), p: { school: { board: v.board || "", affiliation_no: v.affiliation_no || "", school_code: v.school_code || "", principal: v.principal || "", terms: v.terms?.length ? v.terms : ["Term 1", "Term 2"] } } }); toast("Saved"); A.softRender(); } });
 }
 
+/* ---------------------------------------------------------------- Advance fee rewards (the school's loyalty card) */
+async function drawAdv() {
+  const el = $("#sa-view"); await load();
+  if (!S.y) { el.innerHTML = noYear(); return; }
+  const st = S.set || {}, tiers = st.adv_tiers || [], credits = feesOk() || A.can("classes") ? await q(sb.from("sc_credits").select("*").eq("business_id", BID()).order("created_at", { ascending: false }).limit(500)) : [];
+  const bal = {}; credits.forEach((c) => (bal[c.student_id] = (bal[c.student_id] || 0) + +c.amount));
+  const holders = Object.entries(bal).filter(([, v]) => v > 0.004).map(([id, v]) => ({ s: stu(id), v })).filter((x) => x.s).sort((a, b) => b.v - a.v);
+  const earned = credits.filter((c) => c.kind === "earn").reduce((a, c) => a + +c.amount, 0), used = -credits.filter((c) => c.kind === "redeem").reduce((a, c) => a + +c.amount, 0);
+  el.innerHTML = `<div class="card" style="margin-bottom:14px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,#16203a,#2b3a66);color:#fff;border:0">
+      <div class="grow" style="min-width:240px"><div style="font-size:13px;opacity:.75">Your school's loyalty card</div><b style="font-size:20px">Pay fees in advance, get money back</b>
+        <div style="font-size:14px;opacity:.85;margin-top:4px">${tiers.slice(0, 3).map((t) => `${t.months} months ahead → ${+t.pct}% back`).join(" · ")}${tiers.length > 3 ? " · and so on" : ""}. The reward is used automatically on the next fee.</div></div>
+      <label class="check" style="color:#fff;margin:0"><input type="checkbox" id="sa-on" ${st.adv_on ? "checked" : ""} ${owner() ? "" : "disabled"}> <b>${st.adv_on ? "On" : "Off"}</b></label></div>
+    <div class="grid g3" style="margin-bottom:14px">${A.kpi("Rewards given", inr(earned), `${credits.filter((c) => c.kind === "earn").length} advance payments`)}${A.kpi("Used on fees", inr(used), "taken off next fees")}${A.kpi("Credit waiting", inr(earned - used + credits.filter((c) => c.kind === "adjust").reduce((a, c) => a + +c.amount, 0)), `${holders.length} student${holders.length === 1 ? "" : "s"}`)}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+      <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Reward for each advance</h3>${owner() ? `<button class="btn sm" data-sc="adv-tiers">Edit</button>` : ""}</div>
+        <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><thead><tr><th>Paid ahead</th><th style="text-align:right">Back as credit</th><th style="text-align:right">On ₹10,000</th></tr></thead><tbody>
+        ${tiers.map((t) => `<tr><td>${t.months} months</td><td class="num" style="text-align:right"><b>${+t.pct}%</b></td><td class="num" style="text-align:right">${inr(Math.round(100 * +t.pct))}</td></tr>`).join("")}</tbody></table></div>
+        <p class="small muted">Only the advance part earns the reward (fees for the coming months), not old dues.</p></div>
+      <div class="card"><h3 style="margin-top:0">Take an advance</h3>${feesOk() ? `<div class="fields"><div class="field" style="grid-column:1/-1"><label for="ad-q">Student</label>${studentPick("ad")}</div>
+        <div class="field"><label for="ad-m">Months ahead</label><select id="ad-m">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i === 2 ? "selected" : ""}>${i + 1} month${i ? "s" : ""}</option>`).join("")}</select></div>
+        <div class="field"><label for="ad-mode">Paid by</label><select id="ad-mode"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank">Bank transfer</option><option value="cheque">Cheque</option></select></div></div>
+        <div id="ad-quote" class="small muted" style="min-height:22px">Choose a student to see the amount and reward.</div><button class="btn primary" data-sc="adv-pay" ${st.adv_on ? "" : "disabled"} style="margin-top:8px">Take advance & give reward</button>${st.adv_on ? "" : `<p class="small muted">Turn the card on first.</p>`}`
+        : `<p class="muted">Ask someone with the Fees permission.</p>`}</div>
+      <div class="card"><h3 style="margin-top:0">Credit waiting to be used</h3>${holders.length ? `<div class="list">${holders.map((h) => `<div class="item"><div class="grow"><b>${esc(h.s.name)}</b><span class="muted small">${esc(secOf(h.s.id)?.name || "")}</span></div><b>${inr(h.v)}</b>${owner() ? `<button class="btn sm ghost" data-sc="adv-adj" data-id="${h.s.id}">Change</button>` : ""}</div>`).join("")}</div>` : `<p class="muted small">No unused credit.</p>`}</div>
+    </div>
+    ${credits.length ? `<h3 style="margin:18px 0 8px">History</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Student</th><th>What</th><th style="text-align:right">Credit</th></tr></thead><tbody>${credits.slice(0, 100).map((c) => `<tr><td class="small">${fmtDate(c.created_at)}</td><td>${esc(stu(c.student_id)?.name || "")}</td><td class="small">${esc(c.note || c.kind)}</td><td class="num" style="text-align:right;color:${+c.amount > 0 ? "var(--good)" : "var(--ink-2)"}">${+c.amount > 0 ? "+" : ""}${inr(c.amount)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  const on = $("#sa-on"); if (on) on.onchange = () => guard(on, async () => { await rpc("sc_settings_save", { p_business: BID(), p: { adv_on: on.checked } }); toast(on.checked ? "Advance fee rewards are on" : "Turned off"); A.softRender(); });
+  const quote = async () => { const s = pickedStudent("ad"), box = $("#ad-quote"); if (!box) return; S.advQ = null; if (!s) { box.textContent = "Choose a student to see the amount and reward."; return; }
+    try { const r = await rpc("sc_advance_quote", { p_business: BID(), p_student: s.id, p_months: +$("#ad-m").value }); S.advQ = { ...r, s };
+      box.innerHTML = +r.advance > 0 ? `Due now <b>${inr(r.due_now)}</b> + next ${r.months} months <b>${inr(r.advance)}</b> = <b style="color:var(--ink)">${inr(r.total)}</b>. Reward: <b style="color:var(--good)">${+r.pct}% = ${inr(r.reward)}</b> credit for the next fee.${+r.credit ? ` (${inr(r.credit)} credit already used in this.)` : ""}`
+        : `No fees fall in the next ${r.months} months for ${esc(s.name)}.`; } catch (e) { box.textContent = e.message; } };
+  if ($("#ad-q")) { $("#ad-q").onchange = quote; $("#ad-m").onchange = quote; }
+}
+function tiersForm() {
+  const t = S.set?.adv_tiers || [];
+  const m = openModal(`<div class="modal-head"><h2>Rewards for paying ahead</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="muted" style="margin-top:-4px">How much comes back as credit when a parent pays this many months ahead. Paying more months than the last row uses the last row.</p>
+    <div class="table-wrap"><table style="min-width:0"><thead><tr><th>Months ahead</th><th>% back</th></tr></thead><tbody id="tr-rows">
+    ${Array.from({ length: 12 }, (_, i) => { const x = t.find((r) => +r.months === i + 1); return `<tr><td>${i + 1} month${i ? "s" : ""}</td><td><input type="number" min="0" max="50" step="0.5" data-m="${i + 1}" value="${x ? +x.pct : ""}" placeholder="—" style="width:90px" aria-label="Percent for ${i + 1} months"></td></tr>`; }).join("")}</tbody></table></div>
+    <p class="err" id="tr-err"></p><div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="tr-save">Save</button></div>`);
+  m.querySelector("#tr-save").onclick = (e) => guard(e.target, async () => { const tiers = $$("#tr-rows input", m).filter((i) => i.value !== "").map((i) => ({ months: +i.dataset.m, pct: +i.value }));
+    try { await rpc("sc_settings_save", { p_business: BID(), p: { adv_tiers: tiers } }); closeModal(); toast("Rewards saved"); A.softRender(); } catch (x) { m.querySelector("#tr-err").textContent = x.message; } });
+}
+async function advPay(btn) {
+  const qt = S.advQ; if (!qt || !(+qt.advance > 0)) return toast("Choose a student with fees in those months", "error");
+  if (!(await confirmBox(`Take ${inr(qt.total)} from ${qt.s.name}?`, `${qt.months} months paid ahead. ${inr(qt.reward)} credit goes on the next fee.`, "Take payment"))) return;
+  await guard(btn, async () => { const r = await rpc("sc_advance_pay", { p_business: BID(), p_student: qt.s.id, p_months: qt.months, p_mode: $("#ad-mode").value, p_note: "" });
+    toast(`Receipt #${r.receipt_no} · ${inr(r.amount)} · ${inr(r.reward)} credit added`);
+    if (qt.s.parent_phone) parentsSheet("Tell the parent", [qt.s], `Dear ${qt.s.parent_name || "parent"}, we received ${inr(r.amount)} for ${first(qt.s.name)} (${qt.months} months in advance, receipt #${r.receipt_no}). Thank you! ${inr(r.reward)} has been added as credit and will be taken off the next fee. Details: ${link(qt.s)}\n– ${biz().name}`);
+    S.advQ = null; drawAdv(); });
+}
+function advAdj(sid) {
+  formModal({ title: `Change credit · ${stu(sid)?.name || ""}`, submitLabel: "Save", fields: [{ key: "amount", label: "Add (+) or remove (−) ₹", type: "number", required: true }, { key: "note", label: "Reason", required: true }],
+    onSave: async (v) => { await rpc("sc_credit_adjust", { p_business: BID(), p_student: sid, p_amount: +v.amount, p_note: v.note }); toast("Saved"); A.softRender(); } });
+}
+
+/* ---------------------------------------------------------------- welcome / setup (school Today page) */
+export async function schoolWelcome(el, api) {
+  A = A || api; const b = biz(); if (!el || !b) return;
+  const hideKey = "bgp_welcome_" + b.id; let hidden = false; try { hidden = localStorage.getItem(hideKey) === "1"; } catch {}
+  await load().catch(() => {});
+  const [heads, staffN] = await Promise.all([S.y ? q(sb.from("sc_fee_heads").select("id").eq("year_id", S.y.id).limit(1)).catch(() => []) : [], q(sb.from("staff").select("id").eq("business_id", BID()).limit(1)).catch(() => [])]);
+  const steps = [["Set the academic year", !!S.y, "#sclasses"], ["Add classes & sections", S.secs.length > 0, "#sclasses"], ["Add the fee structure", heads.length > 0, "#sfeeset"],
+    ["Admit students", S.students.length > 0, "#cstudents"], ["Add staff for attendance", staffN.length > 0, "#staff"], ["Add your Google review link", !!b.google_review_link, "#profile"]];
+  const done = steps.filter((x) => x[1]).length, trial = b.status === "trial" && b.subscription_ends, ea = b.early_access || [];
+  const tiles = [["#sfeeset", "rupee", "Fees & online payment", "Fee structure, late fees, parents pay online"], ["#sadv", "card", "Loyalty: advance fee rewards", "Pay 2+ months ahead, get % back"],
+    ["#staff", "clock", "Staff attendance & QR", "Teachers check in with phone + QR"], ...(ea.includes("biometric") ? [["#staff?bio", "shield", "Biometric · Early access", "Connect your fingerprint machine"]] : []),
+    ["#feedback", "star", "Review & feedback QR", "More Google reviews from parents"], ["#scert", "users", "Parent app & ID cards", "A link per parent, ID cards with QR"]];
+  if (hidden && done === steps.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="welcome card">
+    <div class="welcome-top"><div class="grow"><div class="welcome-kicker">${trial ? `Free demo · ${Math.max(0, Math.ceil((new Date(b.subscription_ends) - new Date()) / 864e5))} days left (till ${fmtDate(b.subscription_ends)})` : "Welcome"}</div>
+      <h2>Welcome, ${esc(b.name)} 👋</h2><p>Everything your school office needs is switched on. Start with the steps below; we're on WhatsApp if you need help.</p></div>
+      <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/918855837148?text=${encodeURIComponent(`Hi Branditude, this is ${b.name}. I need help with the setup.`)}">Help on WhatsApp</a>
+      ${done === steps.length ? `<button class="btn ghost sm" data-wel="hide" aria-label="Hide welcome">Hide</button>` : ""}</div>
+    <div class="welcome-tiles">${tiles.map(([h, ic, t, d]) => `<a class="welcome-tile" href="${h}">${ico(ic)}<b>${t}${h === "#staff?bio" ? ` <span class="pill warn">Early access</span>` : ""}</b><span>${d}</span></a>`).join("")}</div>
+    <div class="welcome-steps"><div class="welcome-bar"><i style="width:${Math.round((100 * done) / steps.length)}%"></i></div><span class="small muted">${done} of ${steps.length} set up</span>
+      <ol>${steps.map(([t, ok, h]) => `<li class="${ok ? "ok" : ""}"><a href="${h}">${ok ? "✓" : "○"} ${t}</a></li>`).join("")}</ol></div></div>`;
+  el.querySelector("[data-wel=hide]")?.addEventListener("click", () => { try { localStorage.setItem(hideKey, "1"); } catch {} el.innerHTML = ""; });
+}
+
 /* ---------------------------------------------------------------- events */
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-sc]"); if (!el || !A) return; const a = el.dataset.sc, id = el.dataset.id;
@@ -394,6 +474,9 @@ document.addEventListener("click", async (e) => {
     if (a === "cert-print") printCert(S.certs.find((c) => c.id === id));
     if (a === "idcards") idCards($("#id-sec").value);
     if (a === "school-info") schoolInfo();
+    if (a === "adv-tiers") tiersForm();
+    if (a === "adv-pay") await advPay(el);
+    if (a === "adv-adj") advAdj(id);
   } catch (x) { err(x); }
 });
 
@@ -413,4 +496,6 @@ export function registerSchool(api) {
   api.after.sbus = wrap("sb-view", drawBus);
   api.VIEWS.scert = view("st-certs", "Certificates & ID cards", "TC, bonafide and character certificates; student ID cards");
   api.after.scert = wrap("st-certs", drawCert);
+  api.VIEWS.sadv = view("sa-view", "Advance fee rewards", "Your school's loyalty card: parents who pay ahead get credit on the next fee");
+  api.after.sadv = wrap("sa-view", drawAdv);
 }

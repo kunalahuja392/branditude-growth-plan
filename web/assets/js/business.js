@@ -29,18 +29,24 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", sclasses: "classes", sfeeset: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", sclasses: "classes", sfeeset: "classes", sadv: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
 const allowed = (r) => r === "signout" || (r === "password" ? ["owner", "admin"].includes(D.me?.role) : can(AREA_OF[r] || "customers"));
 const lockBadge = (r, badge) => (ROUTE_MOD[r] && !hasMod(ROUTE_MOD[r]) ? "🔒" : badge);
 const item = (r, label, icon, badge = "") => [r, label, icon, lockBadge(r, badge)];
+// Each kind of business sees only its own pages: a school never sees POS or Zomato, a gaming club never sees the QR menu.
+const SLUG = () => D.biz?.categories?.slug || "";
+const SCHOOLISH = () => ["school", "college"].includes(SLUG());
+const EDU = () => ["school", "college", "coaching-education"].includes(SLUG());
+const HIDE_FOR = { edu: ["dashboard", "offers", "loyalty", "pos", "waiter", "orders", "menu", "inventory", "insights", "fdorders", "fdstore", "fdoffers", "fdmoney", "gboard", "gbookings", "gbills", "gstock", "gmembers", "gcash", "greports", "gsetup"] };
+const typeHides = (r) => (EDU() ? HIDE_FOR.edu.includes(r) : false);
 const ROUTES = () => [
   // Coaching & tuition classes: students, batches, fees, attendance (business type "Coaching & Education" only)
   // Schools: same module, school pages (academic year, fee structure, report cards, homework, transport, certificates)
-  ...(D.biz?.categories?.slug === "school" ? [{ label: "School", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("sclasses", "Classes & year", "grid"),
-    item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("sfeeset", "Fee structure", "receipt"), item("ctests", "Exams & marks", "book"), item("sreport", "Report cards", "chart"),
+  ...(SCHOOLISH() ? [{ label: SLUG() === "college" ? "College" : "School", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("sclasses", SLUG() === "college" ? "Courses & year" : "Classes & year", "grid"),
+    item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("sfeeset", "Fee structure", "receipt"), item("sadv", "Advance fee rewards", "card"), item("ctests", "Exams & marks", "book"), item("sreport", "Report cards", "chart"),
     item("shw", "Homework & notices", "bell"), item("sbus", "Transport", "clock"), item("scert", "Certificates & ID cards", "card"), item("cenq", "Admission enquiries", "users")] }]
   : (modInfo("classes")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Classes", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("cbatches", "Batches & timetable", "clock"),
     item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("cenq", "Enquiries", "bell"), item("ctests", "Tests & marks", "book")] }] : []),
@@ -50,12 +56,12 @@ const ROUTES = () => [
   // Online ordering & delivery (restaurants, cafés, bakeries, cloud kitchens): own website + app, orders feed POS and sales
   ...(modInfo("food_online") && fitsBiz("food_online") && (hasMod("food_online") || /^food-/.test(D.biz?.packages?.slug || "")) ? [{ label: "Online ordering", items: [item("fdorders", "Online orders", "receipt", D.newOnline || ""),
     item("fdstore", "Online store", "store"), item("fdoffers", "Coupons & banners", "tag"), item("fdmoney", "Online sales & payouts", "rupee")] }] : []),
-  { label: "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
+  { label: EDU() ? "Office" : "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", EDU() ? "Parents & contacts" : "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
     ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("waiter", "Waiter app", "users"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food"), item("inventory", "Inventory", "box"), item("insights", "Menu insights & combos", "spark")] : []), item("staff", "Staff & attendance", "clock")] },
   { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
-].map((g) => ({ ...g, items: g.items.filter((i) => allowed(i[0])) })).filter((g) => g.items.length);
+].map((g) => ({ ...g, items: g.items.filter((i) => allowed(i[0]) && !typeHides(i[0])) })).filter((g) => g.items.length);
 // On when: core module, in the plan, bought as an add-on, or on the free trial (everything unlocked). The database checks the same rule.
 const hasMod = (m) => D.biz?.status === "trial" || (D.biz?.lifetime && D.biz?.status === "active") || !!(D.mods || []).find((x) => x.key === m && x.core) || (D.biz?.packages?.modules || []).includes(m) || (D.biz?.addon_modules || []).includes(m);
 const modInfo = (k) => (D.mods || []).find((x) => x.key === k);
@@ -270,16 +276,19 @@ function alerts() {
 function nav() {
   const g = ROUTES(), has = (k) => g.some((x) => x.items.some((i) => i[0] === k));
   $("#nav").innerHTML = shell({ brandSub: "Growth Plan", groups: g, current: route(),
-    mobile: has("gboard") ? { primary: ["gboard", "gbills", "customers"].filter(has), short: { gboard: "Board", gbills: "Bills", customers: "Customers" }, action: null }
+    mobile: has("cdash") ? { primary: ["cdash", "cstudents", SCHOOLISH() ? "cfees" : "catt"].filter(has), short: { cdash: "Today", cstudents: "Students", cfees: "Fees", catt: "Attendance" }, action: null }
+      : has("gboard") ? { primary: ["gboard", "gbills", "customers"].filter(has), short: { gboard: "Board", gbills: "Bills", customers: "Customers" }, action: null }
       : { primary: ["dashboard", "customers", "feedback"].filter(has), short: { dashboard: "Home", feedback: "Reviews", customers: "Customers" }, action: can("customers") && canWrite() ? { a: "visit", label: "Log visit", icon: "plus" } : null },
     footer: `<div class="who-box"><b>${esc(D.biz.name)}</b><span>${esc(D.biz.packages?.name || "")} plan · ${esc(D.biz.status.replace("_", " "))}</span></div>` });
 }
 let pendingRender = false;
+let lastRoute = "";
 function render() {
   nav(); const r = route(), m = $("#main");
   if (!r) { m.innerHTML = `<div class="card empty" style="margin-top:40px">Your login doesn't have access to anything yet. Ask the owner to give you access under Team &amp; logins.</div>`; return; }
   const lock = ROUTE_MOD[r] && !hasMod(ROUTE_MOD[r]);
   m.innerHTML = banner() + (lock ? lockedView(ROUTE_MOD[r]) : VIEWS[r]()); !lock && after[r] && after[r](); m.scrollTop = 0;
+  if (r !== lastRoute) { m.classList.remove("route-in"); void m.offsetWidth; m.classList.add("route-in"); lastRoute = r; }
 }
 function softRender() { const a = document.activeElement; if (a && $("#main").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { pendingRender = true; nav(); return; } render(); }
 document.addEventListener("focusout", () => { if (pendingRender) setTimeout(() => { const a = document.activeElement; if (a && $("#main").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; pendingRender = false; render(); }); });

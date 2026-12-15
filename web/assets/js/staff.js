@@ -1,5 +1,6 @@
 // Business portal: Staff & attendance (#staff) and Salary (#salary)
 import { sb, q } from "./sb.js";
+import { drawBio, bioOn } from "./biometric.js";
 import { $, esc, inr, inr2, fmtDate, toast, openModal, closeModal, confirmBox, formModal, ico, normPhone, prettyPhone, phoneOk, phoneHint, copy } from "./ui.js";
 import { computeStaffMonth, DEFAULT_SETTINGS, CODES, ist, todayIST, monthDates } from "./payroll.js";
 
@@ -50,12 +51,14 @@ const recOf = (staffId, day) => S.d.att.find((r) => r.staff_id === staffId && r.
 /* =================== Staff & attendance =================== */
 function drawStaff() {
   const el = $("#st-view"); if (!el) return;
-  const tabs = [["today", "Today"], ["register", "Monthly register"], ["staff", "Staff"], ["rules", "Salary & attendance rules"], ["holidays", "Holidays"]];
+  const tabs = [["today", "Today"], ["register", "Monthly register"], ["staff", "Staff"], ["rules", "Salary & attendance rules"], ["holidays", "Holidays"], ...(bioOn(ctx().D.biz) ? [["bio", "Biometric ✦"]] : [])];
+  if (S.tab === "bio" && !bioOn(ctx().D.biz)) S.tab = "today";
   el.innerHTML = A.head("Staff & attendance", "Staff check in on their phone with their PIN. Late marks, half days and salary are worked out from your rules.",
     `<button class="btn" data-st="qr">${ico("grid")} Check-in QR</button><button class="btn primary" data-st="add" ${can() ? "" : "disabled"}>${ico("plus")} Add staff</button>`) +
     `<div class="tabs" role="tablist" style="margin-bottom:16px;max-width:820px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${S.tab === k}" data-st-tab="${k}">${l}</button>`).join("")}</div>
-     <div id="st-body">${({ today: tabToday, register: tabRegister, staff: tabStaffList, rules: tabRules, holidays: tabHolidays })[S.tab]()}</div>`;
+     <div id="st-body">${S.tab === "bio" ? "" : ({ today: tabToday, register: tabRegister, staff: tabStaffList, rules: tabRules, holidays: tabHolidays })[S.tab]()}</div>`;
   if (S.tab === "rules") wireRules();
+  if (S.tab === "bio") drawBio($("#st-body"), { BID: ctx().BID, can: A.can, reload: () => drawBio($("#st-body"), { BID: ctx().BID, can: A.can, reload: () => A.softRender() }) }).catch((e) => ($("#st-body").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
 }
 
 function tabToday() {
@@ -502,7 +505,7 @@ async function exportSalary(kind) {
 export function registerStaff(api) {
   A = api;
   api.VIEWS.staff = () => `<div id="st-view"><div class="loading"><span class="spinner"></span></div></div>`;
-  api.after.staff = async () => { const want = S.tab === "today" ? ymNow() : S.ym || ymNow(); S.ym = want; try { await load(want); drawStaff(); } catch (e) { $("#st-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
+  api.after.staff = async () => { if (/\?bio/.test(location.hash) && bioOn(ctx().D.biz)) { S.tab = "bio"; history.replaceState(null, "", "#staff"); } const want = S.tab === "today" ? ymNow() : S.ym || ymNow(); S.ym = want; try { await load(want); drawStaff(); } catch (e) { $("#st-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
   api.VIEWS.salary = () => `<div id="sal-view"><div class="loading"><span class="spinner"></span></div></div>`;
   api.after.salary = async () => { S.ym = S.ym || ymNow(); try { await load(S.ym); drawSalary(); } catch (e) { $("#sal-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
 }

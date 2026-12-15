@@ -2,7 +2,7 @@
 // The money goes straight to the school's own Razorpay account (keys saved in Settings → stored in fd_keys, never sent to the browser).
 // verify_jwt is off: parents are not signed in; every call carries the student's link token instead.
 //
-//   { action:"start",  token, amount? }   → { key_id, order_id, amount (paise), name, prefill }
+//   { action:"start",  token, amount?, months? } → { key_id, order_id, amount (paise), name, prefill }   months = pay that many months ahead (reward credited)
 //   { action:"verify", token, razorpay_order_id, razorpay_payment_id, razorpay_signature } → { ok, receipt_no } | { pending:true }
 //   { action:"check",  token }            → books any paid order of this student that was not booked yet (closed tab, slow network)
 
@@ -43,7 +43,8 @@ Deno.serve(async (req: Request) => {
   const token = String(body.token || "");
   if (token.length < 16) return json({ error: "Link not found" }, 404);
 
-  const { data: st, error: e1 } = await admin.rpc("sc_online_start", { p_token: token });
+  const months = body.action === "start" ? Math.max(0, Math.min(12, parseInt(body.months) || 0)) : 0;
+  const { data: st, error: e1 } = await admin.rpc("sc_online_start", { p_token: token, p_months: months });
   if (e1) return json({ error: e1.message }, 400);
   const k = await keys(st.business_id);
   if (!k) return json({ error: "Online payment is not set up for this school yet." }, 503);
@@ -51,7 +52,7 @@ Deno.serve(async (req: Request) => {
   try {
     if (body.action === "start") {
       const due = Number(st.due) || 0;
-      const want = body.amount ? Math.min(Number(body.amount), due) : due;
+      const want = body.amount && !months ? Math.min(Number(body.amount), due) : due;
       if (!(want >= 1)) return json({ error: "Nothing is due right now." }, 400);
       const paise = Math.round(want * 100);
       const r = await fetch("https://api.razorpay.com/v1/orders", {
@@ -60,9 +61,9 @@ Deno.serve(async (req: Request) => {
       });
       const o = await r.json();
       if (!r.ok) return json({ error: o?.error?.description || "Payment could not start. Try again." }, 502);
-      const { error } = await admin.from("sc_online").insert({ gw_order: o.id, business_id: st.business_id, student_id: st.student_id, amount: want });
+      const { error } = await admin.from("sc_online").insert({ gw_order: o.id, business_id: st.business_id, student_id: st.student_id, amount: want, months });
       if (error) return json({ error: error.message }, 500);
-      return json({ key_id: k.id, order_id: o.id, amount: paise, name: st.school, description: `Fees for ${st.name}`, prefill: { name: st.name, contact: st.phone } });
+      return json({ key_id: k.id, order_id: o.id, amount: paise, name: st.school, description: months ? `Fees for ${st.name} · ${months} months in advance` : `Fees for ${st.name}`, prefill: { name: st.name, contact: st.phone } });
     }
 
     if (body.action === "verify") {

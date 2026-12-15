@@ -5,6 +5,7 @@
 import { sb, q } from "./sb.js";
 import { $, $$, esc, inr, nfmt, toast, copy, openModal, closeModal, confirmBox, formModal, prettyPhone, fmtDate, todayISO, barChart } from "./ui.js";
 import { printHTML } from "./staff.js";
+import { schoolWelcome } from "./school.js";
 
 let A;
 const C = { students: null, batches: null, enrol: null, set: null, sq: "", sstat: "active", sbatch: "", feeTab: "due", attDay: null, attBatch: null, enqF: "open", testBatch: "", fromD: null, toD: null };
@@ -13,7 +14,7 @@ const BID = () => ctx().BID;
 const biz = () => ctx().D.biz;
 const rpc = (fn, args) => q(sb.rpc(fn, args));
 const feesOk = () => A.can("c_fees");
-export const isSchool = () => ctx()?.D?.biz?.categories?.slug === "school";
+export const isSchool = () => ["school", "college"].includes(ctx()?.D?.biz?.categories?.slug);
 const owner = () => A.can("settings");
 const spin = `<div class="loading"><span class="spinner"></span></div>`;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -62,6 +63,8 @@ async function drawDash() {
   if (feesOk()) { const f = await q(sb.from("cl_fees").select("student_id,amount,discount,paid,due_date").eq("business_id", BID()).in("status", ["due", "partial"]).lt("due_date", today()).limit(5000));
     const by = {}; f.forEach((x) => { const r = (by[x.student_id] = by[x.student_id] || { due: 0, since: x.due_date }); r.due += +x.amount - +x.discount - +x.paid; if (x.due_date < r.since) r.since = x.due_date; });
     overdue = Object.entries(by).map(([id, r]) => ({ s: S(id), ...r })).filter((x) => x.s).sort((a, b) => b.due - a.due); }
+  const wel = isSchool() ? `<div id="sc-welcome"></div>` : "";
+  if (isSchool() && !C.students.length) { el.innerHTML = wel; schoolWelcome($("#sc-welcome"), A); return; }
   if (!C.students.length && !C.batches.length) {
     el.innerHTML = `<div class="card" style="padding:28px"><h2 style="margin-top:0">Set up your classes in 3 steps</h2><ol style="line-height:2;padding-left:20px;margin:0 0 16px">
       <li><b>Add your batches</b>: name, days, time and monthly fee</li><li><b>Add students</b> with the parent's WhatsApp number and their batches</li><li>Every month fees are raised on the due day. Take fees, mark attendance, and parents get reminders in one tap.</li></ol>
@@ -72,7 +75,7 @@ async function drawDash() {
     A.kpi("Attendance · 7 days", d.att_7d == null ? "—" : d.att_7d + "%", d.absent_today.length ? `${d.absent_today.length} absent today` : "no absences today"),
     feesOk() ? A.kpi("Collected this month", inr(d.collected_month), `${inr(d.collected_today)} today`) : A.kpi("Enquiries this month", nfmt(d.enq_month), `${d.joined_month} joined`),
     feesOk() ? A.kpi("Fees overdue", inr(d.overdue_total), d.overdue_students ? `${d.overdue_students} student${d.overdue_students === 1 ? "" : "s"} · ${inr(d.due_total)} due in all` : "everyone has paid") : A.kpi("Follow-ups due", nfmt(d.enq_due), `${d.enq_open} open enquiries`)];
-  el.innerHTML = `<div class="grid g4" style="margin-bottom:16px">${kpis.join("")}</div>
+  el.innerHTML = wel + `<div class="grid g4" style="margin-bottom:16px">${kpis.join("")}</div>
     <div class="grid g2">
       <div class="card"><div class="card-head"><h2>Today's classes</h2><a class="btn sm" href="#cbatches">Timetable</a></div>
         ${tb.length ? `<div class="list">${tb.map((b) => { const n = studentsOf(b.id).length; return `<div class="item"><div class="grow"><b>${esc(b.name)}</b><span class="muted small">${b.start_time ? t12(b.start_time) + " – " + t12(b.end_time) : "No time set"}${b.teacher ? " · " + esc(b.teacher) : ""}${b.room ? " · " + esc(b.room) : ""} · ${n} student${n === 1 ? "" : "s"}</span></div>
@@ -92,6 +95,7 @@ async function drawDash() {
         ${d.tests_upcoming.map((t) => `<div class="item"><div class="grow"><b>📝 ${esc(t.name)}</b><span class="muted small">${esc(t.batch)} · ${fmtDate(t.date)}</span></div><a class="btn sm" href="#ctests">Marks</a></div>`).join("")}</div></div>` : ""}
       ${feesOk() && (d.by_month || []).length ? `<div class="card"><div class="card-head"><h2>Fees collected</h2><span class="muted small">last 6 months</span></div>${barChart(d.by_month, { label: (p) => new Date(p.m + "-01").toLocaleDateString("en-IN", { month: "short" }), value: (p) => +p.amt })}</div>` : ""}
     </div>`;
+  if (isSchool()) schoolWelcome($("#sc-welcome"), A);
 }
 
 /* ---------------------------------------------------------------- Students */

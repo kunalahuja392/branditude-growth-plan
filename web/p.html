@@ -38,6 +38,10 @@ body{min-height:100vh;background:var(--paper)}
 .c-card table{width:100%;border-collapse:collapse;font-size:14px}.c-card td,.c-card th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 .c-card th{font-size:12.5px;color:var(--ink-3);font-weight:600}.c-card .r{text-align:right}
 .c-terms{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.c-loyal{background:linear-gradient(135deg,#16203a,#2b3a66);color:#fff;border:0}.c-loyal small{font-size:12px;opacity:.75}
+.c-adv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.c-advo{display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-radius:14px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);color:#fff;font:inherit;text-align:left;cursor:pointer;transition:background .15s,transform .15s}
+button.c-advo:hover{background:rgba(255,255,255,.18)}button.c-advo:active{transform:scale(.97)}.c-advo b{font-size:14px}.c-advo span{font-size:13px;opacity:.85}.c-advo em{font-style:normal;font-size:12px;color:#9be7b4;font-weight:700}
 .c-foot{text-align:center;color:var(--ink-3);font-size:13px}
 .c-foot a{color:inherit}
 </style>
@@ -54,7 +58,7 @@ const t12 = (x) => { if (!x) return ""; const [h, m] = String(x).split(":").map(
 const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>Report not found</h2><p class="muted">${esc(m)}</p></div>`);
 (async () => {
   if (t.length < 16) return fail("This link looks incomplete. Ask the class to send it again.");
-  const [{ data: d, error }, { data: X }] = await Promise.all([sb.rpc("cl_report", { p_token: t }), sb.rpc("sc_parent", { p_token: t })]);
+  const [{ data: d, error }, { data: X }, { data: AV }] = await Promise.all([sb.rpc("cl_report", { p_token: t }), sb.rpc("sc_parent", { p_token: t }), sb.rpc("sc_parent_adv", { p_token: t })]);
   if (error) return fail("We couldn't load the report. Check your internet and try again.");
   if (!d) return fail("This link isn't valid any more. Ask the class to send it again.");
   const S = d.student, B = d.business, at = d.attendance || {}, due = (d.fees_due || []).reduce((a, f) => a + +f.due, 0);
@@ -73,6 +77,10 @@ const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center
     ${due > 0 ? `<div class="c-sec"><h2>Fees due</h2>${d.fees_due.map((f) => `<div class="c-rw"><div class="grow">${esc(f.title)}<small>due ${fmtDate(f.due_date)}</small></div><b>${inr(f.due)}</b></div>`).join("")}
       ${x.online_pay ? `<button class="btn primary" id="c-pay" style="width:100%;justify-content:center;margin-top:12px">Pay ${inr(due)} online</button><p class="small muted" style="text-align:center;margin:8px 0 0">UPI, cards or net banking. You get the receipt here straight away.</p>` : ""}
       ${B.upi_id && !x.online_pay ? `<a class="btn primary" style="width:100%;justify-content:center;margin-top:12px" href="${esc(upi)}">Pay ${inr(due)} by UPI</a><p class="small muted" style="text-align:center;margin:8px 0 0">UPI ID: <b>${esc(B.upi_id)}</b>. Send the screenshot to the class after paying.</p>` : ""}</div>` : ""}
+    ${AV && (AV.on || +AV.credit > 0) ? `<div class="c-sec c-loyal"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><small>${esc(B.name)} · Loyalty card</small><h2 style="margin:2px 0 0;color:#fff">Pay ahead, get money back</h2></div><div style="text-align:right"><small>Credit</small><b style="display:block;font-size:22px">${inr(AV.credit || 0)}</b></div></div>
+      ${+AV.credit > 0 ? `<p style="margin:8px 0 0;font-size:14px;opacity:.9">Your credit is taken off the next fee automatically.</p>` : ""}
+      ${(AV.options || []).length ? `<div class="c-adv">${AV.options.slice(0, 6).map((o) => `<${x.online_pay ? "button" : "div"} class="c-advo" ${x.online_pay ? `data-months="${o.months}"` : ""}><b>${o.months} months</b><span>${inr(o.total)}</span><em>${+o.pct}% back · ${inr(o.reward)}</em></${x.online_pay ? "button" : "div"}>`).join("")}</div>
+        <p style="margin:8px 0 0;font-size:13px;opacity:.85">${x.online_pay ? "Tap to pay online for that many months ahead (includes anything due now)." : "Pay at the school office for that many months ahead (includes anything due now)."}</p>` : ""}</div>` : ""}
     ${(x.posts || []).length ? `<div class="c-sec"><h2>Homework & notices</h2>${x.posts.map((p) => `<div class="c-post"><span class="c-tag ${p.kind === "homework" ? "hw" : "ci"}">${p.kind === "homework" ? "Homework" : "Notice"}</span><span class="small muted">${fmtDate(p.at)}${p.subject ? " · " + esc(p.subject) : ""}${p.due ? " · submit by " + fmtDate(p.due) : ""}</span>
       <b>${esc(p.title)}</b>${p.body ? `<p>${esc(p.body)}</p>` : ""}</div>`).join("")}</div>` : ""}
     ${terms.length ? `<div class="c-sec c-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Report card ${esc(card.year?.name || "")}</h2><button class="btn sm" id="c-print">Print</button></div>
@@ -98,20 +106,23 @@ const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center
         <table class="meta"><tr><td>Name: <b>${esc(S.name)}</b></td><td>Class: <b>${esc(card.class?.name || S.grade || "")}</b></td></tr><tr><td>Admission no: <b>${S.admission_no}</b></td><td>Roll no: <b>${card.roll_no ?? "—"}</b></td></tr></table>
         ${terms.map((z) => `<h2>${esc(z.term)}</h2>${termHTML(z)}`).join("")}
         <div class="sig"><span>Class teacher</span><span>Parent</span><span>Principal</span></div><script>window.onload=()=>setTimeout(()=>print(),300)<\/script></body></html>`); w.document.close(); }; }
-  const pay = $("#c-pay");
+  const pay = $("#c-pay") || (document.querySelector("[data-months]") ? document.createElement("button") : null);
   if (pay) {
     const call = async (body) => { const { data, error } = await sb.functions.invoke("sc-pay", { body: { token: t, ...body } }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } return data; };
     call({ action: "check" }).then((r) => r?.booked && location.reload()).catch(() => {});
-    pay.onclick = async () => {
-      pay.disabled = true; pay.textContent = "Opening payment…";
+    const go = async (months = 0, btn = pay) => {
+      const old = btn.innerHTML; btn.disabled = true; btn.textContent = "Opening payment…";
+      const reset = () => { btn.disabled = false; btn.innerHTML = old; };
       try {
         if (!window.Razorpay) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://checkout.razorpay.com/v1/checkout.js"; sc.onload = ok; sc.onerror = () => no(new Error("Payment page didn't load. Check your internet.")); document.head.appendChild(sc); });
-        const o = await call({ action: "start" });
+        const o = await call({ action: "start", months });
         new window.Razorpay({ key: o.key_id, order_id: o.order_id, amount: o.amount, currency: "INR", name: o.name, description: o.description, prefill: o.prefill, theme: { color: "#10183a" },
-          handler: async (r) => { pay.textContent = "Confirming…"; try { const v = await call({ action: "verify", ...r }); if (v.pending) alert("Payment received. Your receipt will show here in a few minutes."); location.reload(); } catch (e) { alert(e.message); location.reload(); } },
-          modal: { ondismiss: () => { pay.disabled = false; pay.textContent = `Pay ${inr(due)} online`; } } }).open();
-      } catch (e) { alert(e.message); pay.disabled = false; pay.textContent = `Pay ${inr(due)} online`; }
+          handler: async (r) => { btn.textContent = "Confirming…"; try { const v = await call({ action: "verify", ...r }); if (v.pending) alert("Payment received. Your receipt will show here in a few minutes."); location.reload(); } catch (e) { alert(e.message); location.reload(); } },
+          modal: { ondismiss: reset } }).open();
+      } catch (e) { alert(e.message); reset(); }
     };
+    pay.onclick = () => go(0, pay);
+    document.querySelectorAll("button[data-months]").forEach((b) => (b.onclick = () => go(+b.dataset.months, b)));
   }
 })();
 </script>
