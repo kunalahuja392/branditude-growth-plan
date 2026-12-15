@@ -14,7 +14,10 @@ const ctx = () => A.ctx();
 const can = () => ctx().canWrite;
 const BID = () => ctx().BID;
 const MODES = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]];
-const APPS = { zomato: "Zomato", swiggy: "Swiggy" };
+const APPS = { zomato: "Zomato", swiggy: "Swiggy", boh: "Back of House Co" };
+const APP_TAB = { zomato: "Zomato", swiggy: "Swiggy", boh: "BOH Co" };
+// platform collects and pays GST (section 9(5)): Zomato/Swiggy yes by default, Back of House Co no unless switched on
+const gstByApp = (ch) => { const v = P.d?.settings?.channels?.[ch]?.gst_by_platform; return v == null ? ch === "zomato" || ch === "swiggy" : !!v; };
 const appsOn = () => Object.keys(APPS).filter((k) => P.d.settings.channels?.[k]?.on);
 
 const since = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} m`; };
@@ -156,7 +159,7 @@ function topBar() {
   const pc = printerCfg(), pr = pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
   const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && (P.x?.channel ? P.x.channel === v : P.x?.kind === v))}">${l}</button>`;
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
-    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
+    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APP_TAB[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
     <span id="pos-sync"></span>${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
@@ -188,8 +191,8 @@ function calc(lines, disc = 0, pct = false, pts = 0, nc = false) {
   const st = P.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0);
   if (nc) return { sub, disc: sub, serv: 0, tax: 0, round: 0, total: 0, pval: 0 };
   const d0 = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc)), pval = Math.round(pts * (+P.d.loy.point_value || 1) * 100) / 100, d = d0 + pval;
-  if (P.x?.channel) { const t = Math.round(sub - d); return { sub, disc: d0, pval: 0, serv: 0, tax: 0, round: +(t - (sub - d)).toFixed(2), total: t }; }
-  const serv = Math.round((sub - d) * (+st.service_charge || 0)) / 100, base = sub - d + serv; let tax = 0, tot = base;
+  if (P.x?.channel && gstByApp(P.x.channel)) { const t = Math.round(sub - d); return { sub, disc: d0, pval: 0, serv: 0, tax: 0, round: +(t - (sub - d)).toFixed(2), total: t }; }
+  const serv = P.x?.channel ? 0 : Math.round((sub - d) * (+st.service_charge || 0)) / 100, base = sub - d + serv; let tax = 0, tot = base;
   if (+st.gst_rate) { if (st.gst_inclusive) tax = Math.round((base - base / (1 + st.gst_rate / 100)) * 100) / 100; else { tax = Math.round(base * st.gst_rate) / 100; tot = base + tax; } }
   const r = Math.round(tot); return { sub, disc: d0, pval, serv, tax, round: +(r - tot).toFixed(2), total: r };
 }
@@ -288,9 +291,9 @@ function drawAppSettle(el) {
     <div class="pos-lines">${sentLines(x).map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}</span><span class="num">${inr2(i.qty * i.price)}</span></div>`).join("")}</div>
     <div class="pos-set"><label>Offer paid by you <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"></span></label></div>
     <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.disc ? `<div><span>Offer</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}
-      <div class="g"><span>Order value</span><span class="num">${inr(c.total)}</span></div>
+      ${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}<div class="g"><span>Order value</span><span class="num">${inr(c.total)}</span></div>
       <div><span>${APPS[x.channel]} commission ${rate}% + GST</span><span class="num">−${inr2(comm)}</span></div><div><span><b>You get</b></span><span class="num"><b>${inr2(c.total - comm)}</b></span></div></div>
-    <p class="small muted" style="margin:6px 0">No GST or service charge on this bill: ${APPS[x.channel]} collects GST from the customer. Change the commission in ⚙ Bill settings.</p>
+    <p class="small muted" style="margin:6px 0">${gstByApp(x.channel) ? `No GST or service charge on this bill: ${APPS[x.channel]} collects GST from the customer.` : `Your GST is on this bill; no service charge.`} Change the commission in ⚙ Bill settings.</p>
     <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">✓ Close ${APPS[x.channel]} order · print</button></div>`;
   $("#ps-d", el).oninput = (e) => { S.disc = Math.max(0, +e.target.value || 0); const f = document.activeElement?.id; drawCart(); if (f) { const i = $("#" + f); i?.focus(); } };
   el.onclick = (e) => { if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); } };
@@ -447,7 +450,7 @@ async function printBill(b) {
     ...(+b.discount - +(b.points_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0)) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
     ...(+b.tax ? [{ left: `CGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
     { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
-    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
+    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}.${+b.tax ? "" : ` GST paid by ${APPS[b.channel]}.`}`, center: true }] : []), ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
   return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center"><b style="font-size:17px">${esc(biz.name)}</b>${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
@@ -523,7 +526,7 @@ async function drawReport() {
       <div class="table-wrap"><table style="min-width:0"><thead><tr><th>QR</th><th style="text-align:right">In these dates</th><th style="text-align:right">Today</th><th style="text-align:right">This month</th></tr></thead><tbody>
       ${qrs.map((x) => `<tr><td><b>${esc(x.label)}</b>${x.active ? "" : ' <span class="pill">off</span>'}<br><span class="small muted">${esc(x.vpa)}</span></td><td class="num" style="text-align:right">${inr2(x.range)}</td>
         <td class="num" style="text-align:right">${inr2(x.day)}${x.daily_cap ? `<br><span class="small muted">of ${inr(x.daily_cap)}</span>` : ""}</td><td class="num" style="text-align:right">${inr2(x.month)}${x.monthly_cap ? `<br><span class="small muted">of ${inr(x.monthly_cap)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
-    ${ch && (Object.keys(ch.range).length || Object.keys(ch.pending).length) ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Zomato &amp; Swiggy</h2><span class="muted small">commission includes 18% GST</span></div>
+    ${ch && (Object.keys(ch.range).length || Object.keys(ch.pending).length) ? `<div class="card" style="margin-top:16px"><div class="card-head"><h2>Delivery partners</h2><span class="muted small">commission includes 18% GST</span></div>
       <div class="table-wrap"><table style="min-width:0"><thead><tr><th>App</th><th style="text-align:right">Orders</th><th style="text-align:right">Order value</th><th style="text-align:right">Commission</th><th style="text-align:right">You get</th><th style="text-align:right">Payout not received yet</th><th></th></tr></thead><tbody>
       ${Object.keys(APPS).filter((k) => ch.range[k] || ch.pending[k]).map((k) => { const a = ch.range[k] || {}, pd = ch.pending[k]; return `<tr><td><span class="pos-app app-${k}">${APPS[k]}</span></td><td class="num" style="text-align:right">${a.bills || 0}</td><td class="num" style="text-align:right">${inr2(a.sales || 0)}</td><td class="num" style="text-align:right">−${inr2(a.commission || 0)}</td><td class="num" style="text-align:right"><b>${inr2(a.payout || 0)}</b></td>
         <td class="num" style="text-align:right">${pd ? `${inr2(pd.payout)}<br><span class="small muted">${plural(pd.bills, "order")} since ${new Date(pd.oldest).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>` : '<span class="muted">All received</span>'}</td>
@@ -573,18 +576,23 @@ function printerForm() {
 }
 function settingsForm() {
   const s = P.d.settings;
-  formModal({ title: "Bill settings", submitLabel: "Save", values: { z_out: P.d.links.find((l) => l.channel === "zomato")?.outlet_id || "", s_out: P.d.links.find((l) => l.channel === "swiggy")?.outlet_id || "", z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
+  formModal({ title: "Bill settings", submitLabel: "Save", values: { z_out: P.d.links.find((l) => l.channel === "zomato")?.outlet_id || "", s_out: P.d.links.find((l) => l.channel === "swiggy")?.outlet_id || "", b_out: P.d.links.find((l) => l.channel === "boh")?.outlet_id || "",
+      b_on: !!s.channels?.boh?.on, b_c: s.channels?.boh?.commission ?? 0, b_gst: !!s.channels?.boh?.gst_by_platform, z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
     fields: [{ key: "gst_rate", label: "GST on food", type: "select", options: [["0", "No GST"], ["5", "5% (most restaurants)"], ["12", "12%"], ["18", "18%"], ["28", "28%"]] },
       { key: "gst_inclusive", label: "Menu prices already include GST", type: "checkbox" },
       { key: "service_charge", label: "Service charge %", type: "number", min: 0, max: 20, step: "0.5", help: "Optional. Customers can ask to remove it, so keep 0 unless you show it on the menu." },
       { key: "gstin", label: "GSTIN (printed on the bill)", placeholder: "Optional" }, { key: "bill_footer", label: "Line at the bottom of the bill", full: true, placeholder: "Thank you! Visit again." },
       { key: "z_on", label: "Take Zomato orders in the POS", type: "checkbox" }, { key: "z_c", label: "Zomato commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Zomato contract. 18% GST is added on top." },
       { key: "s_on", label: "Take Swiggy orders in the POS", type: "checkbox" }, { key: "s_c", label: "Swiggy commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Swiggy contract. 18% GST is added on top." },
+      { key: "b_on", label: "Take Back of House Co orders in the POS", type: "checkbox" }, { key: "b_c", label: "Back of House Co commission %", type: "number", min: 0, max: 60, step: "0.5", help: "18% GST is added on top." },
+      { key: "b_gst", label: "Back of House Co collects and pays the GST on its orders", type: "checkbox", help: "Tick only if Back of House Co is the e-commerce operator paying GST under section 9(5). Then your bill for these orders has no GST." },
       { key: "z_out", label: "Zomato restaurant ID (for automatic orders)", placeholder: "e.g. 19876543", help: "Leave blank until Branditude's Zomato link is live. Find it in the Zomato partner app." },
-      { key: "s_out", label: "Swiggy restaurant ID (for automatic orders)", placeholder: "e.g. 445566", help: "Leave blank until Branditude's Swiggy link is live." }],
+      { key: "s_out", label: "Swiggy restaurant ID (for automatic orders)", placeholder: "e.g. 445566", help: "Leave blank until Branditude's Swiggy link is live." },
+      { key: "b_out", label: "Back of House Co outlet ID (for automatic orders)", help: "Leave blank until Back of House Co sends orders automatically." }],
     onSave: async (v) => { await q(sb.from("menu_settings").upsert({ business_id: BID(), gst_rate: +v.gst_rate, gst_inclusive: !!v.gst_inclusive, service_charge: +v.service_charge || 0, gstin: (v.gstin || "").trim().toUpperCase(), bill_footer: (v.bill_footer || "").trim(), updated_at: new Date().toISOString(),
-        channels: { zomato: { on: !!v.z_on, commission: Math.min(60, Math.max(0, +v.z_c || 0)) }, swiggy: { on: !!v.s_on, commission: Math.min(60, Math.max(0, +v.s_c || 0)) } } }));
-      for (const [ch, val] of [["zomato", v.z_out], ["swiggy", v.s_out]]) {
+        channels: { zomato: { on: !!v.z_on, commission: Math.min(60, Math.max(0, +v.z_c || 0)) }, swiggy: { on: !!v.s_on, commission: Math.min(60, Math.max(0, +v.s_c || 0)) },
+          boh: { on: !!v.b_on, commission: Math.min(60, Math.max(0, +v.b_c || 0)), gst_by_platform: !!v.b_gst } } }));
+      for (const [ch, val] of [["zomato", v.z_out], ["swiggy", v.s_out], ["boh", v.b_out]]) {
         const id = String(val || "").trim().replace(/\s+/g, "").slice(0, 64), had = P.d.links.find((l) => l.channel === ch)?.outlet_id || "";
         if (id === had) continue;
         try { if (!id) await q(sb.from("channel_links").delete().eq("business_id", BID()).eq("channel", ch));

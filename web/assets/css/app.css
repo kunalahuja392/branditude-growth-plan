@@ -513,3 +513,5 @@ body.w-mode main{overflow:auto}
 .w-mode #waiter-view{width:100%;overflow-x:hidden}.w-mode #waiter-view>*{min-width:0;max-width:100%}.w-cats{min-width:0;max-width:100%}
 .pos-off{display:inline-block;padding:6px 10px;border-radius:99px;background:#fff4d6;color:#7a4b00;font:700 13px var(--body);border:0}
 .pos-off.bad{background:var(--bad);color:#fff;cursor:pointer}
+.pos-app.app-boh{background:#1f2a37}
+.pos-tab[data-kind="boh"][aria-pressed="false"]{border-color:#1f2a37}

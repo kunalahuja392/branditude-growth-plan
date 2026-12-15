@@ -1,5 +1,5 @@
 // Supabase Edge Function: Zomato / Swiggy order relay (official partner APIs).
-// POST /functions/v1/channel-webhook?ch=zomato|swiggy[&event=order|cancel|status]
+// POST /functions/v1/channel-webhook?ch=zomato|swiggy|boh[&event=order|cancel|status]   (boh = Back of House Co)
 // Header x-api-key must equal the CHANNEL_WEBHOOK_KEY secret (we give this header to the platform in its vendor form).
 // Each call is stored in channel_inbox and linked to a business by the platform's outlet id (channel_links); the POS shows new
 // orders for staff to accept or reject. verify_jwt is off: the platforms call it directly.
@@ -13,7 +13,7 @@ Deno.serve(async (req: Request) => {
   const url = new URL(req.url), ch = url.searchParams.get("ch") ?? "";
   if (req.method === "GET") return json({ status: "ok", service: "branditude-channel-webhook" });
   if (req.method !== "POST") return json({ status: "failed", message: "Use POST" }, 405);
-  if (!["zomato", "swiggy"].includes(ch)) return json({ status: "failed", message: "Unknown channel" }, 400);
+  if (!["zomato", "swiggy", "boh"].includes(ch)) return json({ status: "failed", message: "Unknown channel" }, 400);
   const key = Deno.env.get("CHANNEL_WEBHOOK_KEY") ?? "";
   if (key.length < 24) return json({ status: "failed", message: "Not configured" }, 503);
   if (!same(req.headers.get("x-api-key") ?? "", key)) return json({ status: "failed", message: "Unauthorized" }, 401);
