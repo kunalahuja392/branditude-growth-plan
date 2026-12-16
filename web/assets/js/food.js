@@ -76,9 +76,9 @@ async function drawStore() {
 
   <div class="card"><div class="card-head"><h2>Delivery</h2></div>
     <div class="fields">${tog("fs-del", "Delivery", s.delivery_on)}${tog("fs-pick", "Pickup / takeaway", s.pickup_on)}
-      <div class="field"><label for="fs-by">Who delivers</label><select id="fs-by"><option value="porter" ${s.delivery_by === "porter" ? "selected" : ""}>Delivery partner (Borzo / Shadowfax / Shiprocket Quick)</option><option value="own" ${s.delivery_by === "own" ? "selected" : ""}>Our own riders</option></select>
+      <div class="field"><label for="fs-by">Who delivers</label><select id="fs-by"><option value="porter" ${s.delivery_by === "porter" ? "selected" : ""}>Delivery partner (Porter / Borzo / Shadowfax / Shiprocket Quick)</option><option value="own" ${s.delivery_by === "own" ? "selected" : ""}>Our own riders</option></select>
         <span class="muted small">Partners take prepaid orders only and bill per trip. Cash on delivery works with your own riders.</span></div>
-      <div class="field"><label for="fs-pp">Which partner</label><select id="fs-pp">${[["auto", "Auto: fastest at a fair price"], ["borzo", "Always Borzo"], ["shadowfax", "Always Shadowfax"], ["shiprocket", "Always Shiprocket Quick"]].map(([v, t]) => `<option value="${v}" ${(s.partner_pick || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <div class="field"><label for="fs-pp">Which partner</label><select id="fs-pp">${[["auto", "Auto: fastest at a fair price"], ["porter", "Always Porter"], ["borzo", "Always Borzo"], ["shadowfax", "Always Shadowfax"], ["shiprocket", "Always Shiprocket Quick"]].map(([v, t]) => `<option value="${v}" ${(s.partner_pick || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select>
         <span class="muted small">Auto asks every partner for a price and pickup time and books the quickest one that costs no more than 25% (+₹15) above the cheapest.</span></div>
       ${fld("fs-rad", "Deliver up to (km)", s.radius_km, "number", 'step="0.5" min="0.5" max="30"')}
       ${fld("fs-fb", "Delivery fee (₹)", s.fee_base, "number", 'min="0"')}${fld("fs-fbk", "…covers the first (km)", s.fee_base_km, "number", 'step="0.5" min="0"')}${fld("fs-fpk", "Then per km (₹)", s.fee_per_km, "number", 'min="0"')}

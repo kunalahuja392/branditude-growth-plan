@@ -1,0 +1,8 @@
+{
+  "name": "porter-bot",
+  "private": true,
+  "type": "module",
+  "description": "Books Porter trips for Branditude food orders from the Branditude Porter Enterprise account (with Porter's OK).",
+  "scripts": { "start": "node bot.mjs" },
+  "dependencies": { "playwright": "1.48.2" }
+}

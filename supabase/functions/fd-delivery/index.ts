@@ -8,6 +8,11 @@
 //   borzo      BORZO_TOKEN, BORZO_CALLBACK_SECRET, BORZO_ENV=test|prod            (API 1.8, fully documented)
 //   shadowfax  SHADOWFAX_TOKEN, SHADOWFAX_CLIENT_CODE, SHADOWFAX_ENV=staging|prod  (hyperlocal marketplace API)
 //   shiprocket SHIPROCKET_QUICK_* — Shiprocket shares its Quick API only after access is approved; not connected yet
+//   porter     Branditude's Porter account, booked by the Porter robot (bots/porter-bot) through fd_porter_jobs, with Porter's OK
+//
+// Robot (header x-bot-key = internal_secrets.porter_bot_key): { bot:"claim", state, phone?, wallet?, note? } → next job or null
+//                                                            { bot:"done", job_id, result?, error? }
+// Staff (super admin page): { action:"porter_bot" } status · { action:"porter_signin", login (email) } · { action:"porter_otp", otp } · { action:"porter_signout" }
 //
 // Restaurant (Authorization: Bearer <token>, needs food_online / menu access):
 //   { action:"quotes", order_id } → { quotes:[{ partner, name, ok, fare, eta_min, error }], best }
@@ -23,7 +28,7 @@ const env = (n: string) => { const all = Deno.env.toObject(); const k = Object.k
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const secret = async (key: string) => (await admin.from("internal_secrets").select("value").eq("key", key).maybeSingle()).data?.value as string | undefined;
 const phone10 = (p: string) => String(p || "").replace(/\D/g, "").slice(-10);
-const NAMES: Record<string, string> = { borzo: "Borzo", shadowfax: "Shadowfax", shiprocket: "Shiprocket Quick" };
+const NAMES: Record<string, string> = { porter: "Porter", borzo: "Borzo", shadowfax: "Shadowfax", shiprocket: "Shiprocket Quick" };
 async function hmacHex(key: string, msg: string) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -143,6 +148,53 @@ function sfxTrack(d: any): Track {
     rider_name: d.rider_name || d.rider_details?.name || "", rider_phone: d.rider_contact || d.rider_phone || d.rider_details?.contact_number || "", tracking_url: d.track_url || d.tracking_url || "" };
 }
 
+// ---------------- Porter (robot) ----------------
+async function job(action: string, order_id: string | null, payload: Record<string, unknown>, waitMs: number) {
+  const { data: j, error } = await admin.from("fd_porter_jobs").insert({ action, order_id, payload }).select("id").single();
+  if (error) throw new Error(error.message);
+  const until = Date.now() + waitMs;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 1200));
+    const { data: x } = await admin.from("fd_porter_jobs").select("status,result,error").eq("id", j.id).single();
+    if (x?.status === "done") return x.result as Record<string, any>;
+    if (x?.status === "failed") throw new Error(x.error || "Porter robot failed");
+  }
+  await admin.from("fd_porter_jobs").update({ status: "failed", error: "Timed out", done_at: new Date().toISOString() }).eq("id", j.id).in("status", ["queued", "working"]);
+  throw new Error("Porter robot didn't answer in time");
+}
+function porterTrip(c: Ctx) {
+  const a = c.o.address || {};
+  return { order_no: c.o.order_no, restaurant: c.b.name, city: c.b.city || "",
+    pickup: { address: c.s.pickup_address || c.b.name, lat: c.s.lat, lng: c.s.lng, name: c.b.name, phone: phone10(c.s.pickup_phone || c.b.phone) },
+    drop: { address: [a.line, a.landmark].filter(Boolean).join(", "), lat: a.lat, lng: a.lng, name: c.o.customer_name || "Customer", phone: phone10(c.o.customer_phone) },
+    note: `Food order #${c.o.order_no} (prepaid, don't collect cash)` };
+}
+const porter: Partner = {
+  async creds() {
+    const { data } = await admin.from("fd_porter_bot").select("state,last_seen").eq("id", 1).single();
+    return data?.state === "ready" && data.last_seen && Date.now() - new Date(data.last_seen).getTime() < 120000 ? { bot: "1" } : null;
+  },
+  async quote(c) {
+    const r = await job("quote", c.o.id, porterTrip(c), 30000);
+    return r.fare != null ? { partner: "porter", name: "Porter", ok: true, fare: Number(r.fare), eta_min: r.eta_min != null ? Number(r.eta_min) : null } : { partner: "porter", name: "Porter", ok: false, error: r.message || "No fare shown" };
+  },
+  async book(c) {
+    const r = await job("book", c.o.id, porterTrip(c), 75000);
+    if (!r.trip_id) throw new Error("Porter: " + (r.message || "booking not confirmed"));
+    return { partner_order: String(r.trip_id), fare: r.fare != null ? Number(r.fare) : null, tracking_url: r.tracking_url || "", status: r.status || "booked" };
+  },
+  async track(c) {
+    const r = await job("track", c.o.id, { trip_id: c.o.porter_order }, 30000);
+    const st = String(r.status || "").toLowerCase();
+    return { status: r.status, rider_name: r.rider_name, rider_phone: r.rider_phone, tracking_url: r.tracking_url, fare: r.fare != null ? Number(r.fare) : undefined,
+      mapped: /deliver|complet|end/.test(st) ? "delivered" : /cancel/.test(st) ? "cancelled" : /picked|transit|ongoing|started/.test(st) ? "out_for_delivery" : "" };
+  },
+  async cancel(c) {
+    const r = await job("cancel", c.o.id, { trip_id: c.o.porter_order }, 45000);
+    if (!r.cancelled) throw new Error("Porter couldn't cancel this trip" + (r.message ? ": " + r.message : "") + ".");
+  },
+};
+
 // ---------------- Shiprocket Quick ----------------
 const shiprocket: Partner = {
   async creds() { return null; },   // connected once Shiprocket approves API access and shares the Quick API
@@ -151,7 +203,7 @@ const shiprocket: Partner = {
   async track() { return {}; },
   async cancel() { throw new Error("Shiprocket Quick isn't connected yet."); },
 };
-const PARTNERS: Record<string, Partner> = { borzo, shadowfax, shiprocket };
+const PARTNERS: Record<string, Partner> = { porter, borzo, shadowfax, shiprocket };
 
 // fastest at a reasonable rate
 function pickBest(qs: Quote[]): Quote | null {
@@ -197,6 +249,27 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true });
   }
 
+  // ---- Porter robot ----
+  if (body.bot) {
+    const key = await secret("porter_bot_key");
+    if (!key || req.headers.get("x-bot-key") !== key) return json({ error: "Bad key" }, 401);
+    if (body.bot === "claim") {
+      const st = ["offline", "signed_out", "awaiting_otp", "ready", "broken"].includes(body.state) ? body.state : "broken";
+      await admin.from("fd_porter_bot").update({ state: st, last_seen: new Date().toISOString(), updated_at: new Date().toISOString(),
+        ...(body.wallet != null ? { wallet: Number(body.wallet) } : {}), ...(typeof body.note === "string" ? { note: body.note.slice(0, 300) } : {}) }).eq("id", 1);
+      const { data: q } = await admin.from("fd_porter_jobs").select("id").eq("status", "queued").gt("created_at", new Date(Date.now() - 90000).toISOString()).order("created_at").limit(1);
+      if (!q?.length) return json({ job: null });
+      const { data: j } = await admin.from("fd_porter_jobs").update({ status: "working", claimed_at: new Date().toISOString() }).eq("id", q[0].id).eq("status", "queued").select("id,action,payload,order_id").maybeSingle();
+      if (j?.action === "signin_otp") await admin.from("fd_porter_jobs").update({ payload: {} }).eq("id", j.id);   // the code leaves the database as soon as it is handed over
+      return json({ job: j ?? null });
+    }
+    if (body.bot === "done") {
+      await admin.from("fd_porter_jobs").update({ status: body.error ? "failed" : "done", result: body.result ?? {}, error: String(body.error || "").slice(0, 300), done_at: new Date().toISOString() }).eq("id", body.job_id).eq("status", "working");
+      return json({ ok: true });
+    }
+    return json({ error: "Invalid request" }, 400);
+  }
+
   // ---- cron: refresh live partner deliveries ----
   if (body.action === "cron") {
     if (req.headers.get("x-cron-secret") !== await secret("cron_secret")) return json({ error: "Bad key" }, 401);
@@ -214,6 +287,25 @@ Deno.serve(async (req: Request) => {
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data: u } = await admin.auth.getUser(jwt);
   if (!u?.user) return json({ error: "Please sign in again." }, 401);
+  if (String(body.action || "").startsWith("porter_")) {
+    const { data: staff } = await admin.from("profiles").select("role").eq("id", u.user.id).maybeSingle();
+    if (staff?.role !== "super_admin") return json({ error: "Only Branditude admins can manage the Porter robot." }, 403);
+    try {
+      if (body.action === "porter_bot") { const { data } = await admin.from("fd_porter_bot").select("*").eq("id", 1).single(); return json(data); }
+      if (body.action === "porter_signin") {
+        const login = String(body.login || "").trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(login)) return json({ error: "Enter the email address of the Porter Enterprise account." }, 400);
+        await admin.from("fd_porter_bot").update({ phone: login }).eq("id", 1);
+        return json(await job("signin_start", null, { login }, 45000));
+      }
+      if (body.action === "porter_otp") {
+        const otp = String(body.otp || "").replace(/\D/g, ""); if (otp.length < 4 || otp.length > 8) return json({ error: "Enter the code Porter sent." }, 400);
+        return json(await job("signin_otp", null, { otp }, 45000));
+      }
+      if (body.action === "porter_signout") return json(await job("signout", null, {}, 30000));
+    } catch (e) { return json({ error: (e as Error).message }, 502); }
+    return json({ error: "Invalid request" }, 400);
+  }
   const { data: o } = await admin.from("orders").select("*").eq("id", body.order_id ?? "").eq("source", "online").maybeSingle();
   if (!o) return json({ error: "Order not found" }, 404);
   const { data: okMenu } = await admin.rpc("member_has_perm", { b: o.business_id, u: u.user.id, area: "menu" });

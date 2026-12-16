@@ -779,15 +779,38 @@ VIEWS.food = async () => {
     ${d.stores.map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.subdomain)} · ${x.live ? "live" : "not live"} · ${esc(x.status)}</span>${+x.refund_due ? `<br><span class="pill bad">Refund due ${inr(x.refund_due)}</span>` : ""}</td><td>${esc(x.package || "")}<br><span class="muted small">setup paid ${inr(x.setup_paid)}</span></td>
       <td>${esc(x.gateway.replace("_", " "))}</td><td class="num">${inr(x.collected)}</td><td class="num">${inr(x.fees)}</td><td class="num">${inr(x.paid_out)}</td><td class="num"><b>${inr(owed(x))}</b></td>
       <td>${isSuper() && owed(x) > 0 ? `<button class="btn sm primary" data-fda="pay" data-id="${x.business_id}">Record payout</button>` : ""}<br><span class="muted small">${esc(x.payout_upi || x.payout_bank || "no payout details yet")}</span></td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">No restaurants yet.</div>'}</div>
+  ${isSuper() ? `<div class="card" style="margin-top:16px" id="porter-bot"><div class="card-head"><h2>Porter robot</h2><span class="pill" id="pb-pill">…</span></div>
+    <p class="small muted" style="margin-top:0">Books Porter trips for restaurants' online orders from the Branditude Porter Enterprise account (Porter agreed). It runs on our server (bots/porter-bot in the repo) and competes with Borzo / Shadowfax / Shiprocket Quick on "fastest at a fair price". Trips are charged to our Porter wallet.</p>
+    <p class="small" id="pb-info"></p><div class="row" style="flex-wrap:wrap"><button class="btn sm primary" data-fda="pb-in">Sign in</button><button class="btn sm" data-fda="pb-otp">Enter code</button><button class="btn sm" data-fda="pb-out">Sign out</button><button class="btn sm" data-fda="pb-ref">Refresh</button></div></div>` : ""}
   <div class="card" style="margin-top:16px"><div class="card-head"><h2>Android &amp; iOS apps</h2></div>
     <p class="small muted" style="margin-top:0">Paying the "Online Ordering + Apps" setup queues both apps. GitHub picks up queued builds every 10 minutes by itself (no tokens). Android comes signed (.aab for Google Play + .apk to test; the restaurant's upload key is kept privately in Supabase). The iOS archive is signed and uploaded with the restaurant's own Apple account.</p>
     ${d.builds.length ? `<div class="list">${d.builds.map((b) => `<div class="item"><div class="grow"><b>${esc(b.name)} · ${b.platform === "android" ? "Android" : "iOS"} v${b.version}</b><span class="muted small">${esc(b.app_name || "")} · ${esc(b.subdomain || "")}${b.note ? " · " + esc(b.note) : ""}${b.run_url ? ` · <a href="${esc(b.run_url)}" target="_blank" rel="noopener">build log</a>` : ""}${b.artifact_url ? ` · <a href="${esc(b.artifact_url)}" target="_blank" rel="noopener">download</a>` : ""}${b.store_url ? ` · <a href="${esc(b.store_url)}" target="_blank" rel="noopener">store</a>` : ""}</span></div>
       <span class="pill ${bstat[b.status] || ""}">${b.status}</span><button class="btn sm" data-fda="build" data-id="${b.id}">${b.status === "queued" || b.status === "failed" ? "Build now" : "Rebuild"}</button><button class="btn sm" data-fda="bset" data-id="${b.id}">Update</button></div>`).join("")}</div>` : '<div class="empty">No app builds yet.</div>'}</div>`;
 };
+// Porter robot status: online = it asked for work in the last 2 minutes
+const PB = { offline: ["Offline", "bad"], signed_out: ["Signed out", "warn"], awaiting_otp: ["Waiting for code", "warn"], ready: ["Ready", "good"], broken: ["Problem", "bad"] };
+const pbFn = async (body) => { const { data, error } = await sb.functions.invoke("fd-delivery", { body }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } if (data?.error) throw new Error(data.error); return data; };
+async function drawPorterBot() {
+  const box = document.getElementById("pb-pill"); if (!box) return;
+  try {
+    const b = await pbFn({ action: "porter_bot" });
+    const fresh = b.last_seen && Date.now() - new Date(b.last_seen) < 120000;
+    const [t, c] = PB[fresh ? b.state : "offline"] || [b.state, ""];
+    box.textContent = t; box.className = "pill " + c;
+    document.getElementById("pb-info").textContent = [b.phone ? "Account: " + b.phone : "", b.wallet != null ? "Wallet ₹" + b.wallet : "", b.last_seen ? "Last seen " + new Date(b.last_seen).toLocaleString("en-IN") : "Never connected: start it on the server (see bots/porter-bot/README.md)", b.note].filter(Boolean).join(" · ");
+  } catch (err) { box.textContent = "Error"; document.getElementById("pb-info").textContent = err.message; }
+}
+new MutationObserver(() => { const c = document.getElementById("porter-bot"); if (c && !c.dataset.done) { c.dataset.done = 1; drawPorterBot(); } }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-fda]"); if (!el) return; const a = el.dataset.fda, id = el.dataset.id;
   const fn = async (body) => { const { data, error } = await sb.functions.invoke("fd-app-build", { body }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } if (data?.error) throw new Error(data.error); return data; };
   try {
+    if (a === "pb-ref") return drawPorterBot();
+    if (a === "pb-in") { const login = prompt("Porter Enterprise account email:"); if (!login) return; el.disabled = true; toast("Asking Porter for a code…");
+      const r = await pbFn({ action: "porter_signin", login }); el.disabled = false; toast(r.message || "Done"); drawPorterBot();
+      if (!r.signedIn) { const code = prompt("Type the code Porter just sent:"); if (code) { const x = await pbFn({ action: "porter_otp", otp: code }); toast(x.message || "Signed in"); drawPorterBot(); } } return; }
+    if (a === "pb-otp") { const code = prompt("Type the code Porter sent:"); if (!code) return; const x = await pbFn({ action: "porter_otp", otp: code }); toast(x.message || "Signed in"); return drawPorterBot(); }
+    if (a === "pb-out") { if (!confirm("Sign the robot out of Porter? Porter bookings stop until someone signs in again.")) return; await pbFn({ action: "porter_signout" }); toast("Signed out"); return drawPorterBot(); }
     if (a === "pay") { const x = D.fd.stores.find((s) => s.business_id === id);
       formModal({ title: `Payout to ${x.name}`, values: { amount: Math.max(0, +x.collected - +x.fees - +x.paid_out).toFixed(2), paid_on: new Date().toISOString().slice(0, 10) },
         fields: [{ key: "amount", label: "Amount ₹", type: "number", required: true, min: 1, step: "0.01" }, { key: "paid_on", label: "Paid on", type: "date" }, { key: "utr", label: "UTR / reference", required: true }, { key: "note", label: "Note", placeholder: "Week of 8–14 Dec" }],

@@ -71,7 +71,7 @@ export function mountBoard(el, { business, canOwner = false, onCount } = {}) {
   const later = (o) => o.scheduled_for && new Date(o.scheduled_for) - Date.now() > 60 * 6e4;
   const when = (o) => new Date(o.scheduled_for || o.created_at);
   const by = (st, lat = false) => S.list.filter((o) => st.includes(o.status) && (lat ? later(o) : !later(o) || !["new", "preparing"].includes(o.status))).sort((a, b) => when(a) - when(b));
-  const PN = { borzo: "Borzo", shadowfax: "Shadowfax", shiprocket: "Shiprocket Quick" };
+  const PN = { porter: "Porter", borzo: "Borzo", shadowfax: "Shadowfax", shiprocket: "Shiprocket Quick" };
   function card(o) {
     const st = FD_STATUS[o.status] || [o.status, ""], a = o.address || {}, deliv = o.kind === "delivery";
     const late = o.accepted_at && o.prep_minutes && ["preparing"].includes(o.status) && mins(o.accepted_at) > o.prep_minutes;
