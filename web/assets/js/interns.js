@@ -13,6 +13,7 @@ const main = $("#in-main");
 const S = { me: null, tab: "today", people: [], tasksView: "mine", files: [], month: todayIST().slice(0, 7) };
 const PRI = { high: ["High", "bad"], normal: ["Normal", "info"], low: ["Low", ""] };
 const STATUS = { todo: "To do", doing: "Doing", review: "Submitted", done: "Done" };
+const RSTAT = { pending: ["Waiting for approval", "warn"], approved: ["Approved ✓", "good"], returned: ["Sent back", "bad"] };
 const isMgr = () => !!S.me?.manager;
 const myId = () => S.me?.person?.id || null;
 const nameOf = (id) => S.people.find((p) => p.id === id)?.name || "—";
@@ -73,6 +74,7 @@ function draw() {
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
   $("#in-out").onclick = () => sb.auth.signOut().then(() => { S.me = null; signIn(); });
+  repBadge().catch(() => {});
   ({ today: vToday, tasks: vTasks, reports: vReports, board: vBoard, college: vCollege, team: vTeam, att: vAtt })[S.tab]().catch((e) => ($("#in-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
 }
 addEventListener("hashchange", () => { const t = location.hash.slice(1); if (S.me && t && t !== S.tab) { S.tab = t; draw(); } });
@@ -91,19 +93,19 @@ async function vToday() {
       ${state === "done" ? `<p class="muted">In ${tIST(a.check_in)} · Out ${tIST(a.check_out)}</p>` : `
       ${state === "in" ? `<div class="seg" role="group" aria-label="Where are you working"><button type="button" data-mode="office" aria-pressed="true">Office</button><button type="button" data-mode="remote" aria-pressed="false">Remote</button></div>` : `<p class="muted" style="margin:0 0 8px">${a.mode === "remote" ? "Working remotely" : "At the office"} · ${hrs({ check_in: a.check_in, check_out: new Date().toISOString() }).toFixed(1)} h so far</p>`}
       <button class="btn primary in-big" id="chk">${state === "in" ? "Check in" : "Check out"}</button>`}</div>
-    <div class="card"><h3 style="margin-top:0">Daily report ${r.id ? `<span class="pill good">Sent</span>` : ""}</h3>
+    <div class="card"><h3 style="margin-top:0">Daily report ${r.id ? `<span class="pill ${RSTAT[r.status || "pending"][1]}">${RSTAT[r.status || "pending"][0]}</span>` : ""}</h3>
       <form id="rep"><div class="field"><label for="rp-d">What did you do today?</label><textarea id="rp-d" rows="4" required placeholder="Made 3 posts for Dripin, edited the reel…">${esc(r.done || "")}</textarea></div>
         <div class="field"><label for="rp-n">Plan for tomorrow</label><textarea id="rp-n" rows="2">${esc(r.next || "")}</textarea></div>
         <div class="fields"><div class="field"><label for="rp-b">Anything stuck?</label><input id="rp-b" value="${esc(r.blockers || "")}"></div>
         <div class="field"><label for="rp-h">Hours worked</label><input id="rp-h" type="number" min="0" max="16" step="0.5" value="${r.hours ?? (a ? Math.round(hrs({ check_in: a.check_in, check_out: a.check_out || new Date().toISOString() }) * 2) / 2 : "")}"></div></div>
         <button class="btn">${r.id ? "Update report" : "Send report"}</button></form>
-      ${r.comment ? `<p class="small" style="margin-top:8px"><b>Mentor:</b> ${esc(r.comment)}</p>` : ""}</div></div>
+      ${r.comment ? `<p class="small" style="margin-top:8px;${r.status === "returned" ? "color:var(--bad)" : ""}"><b>Mentor:</b> ${esc(r.comment)}${r.status === "returned" ? `${/[.!?]$/.test(r.comment.trim()) ? "" : "."} Edit your report and send it again.` : ""}</p>` : ""}</div></div>
     <h3 style="margin:18px 0 8px">My open tasks</h3>${tasks.length ? taskCards(tasks, "mine") : `<div class="card empty">No open tasks. Nice!</div>`}`;
   let mode = "office";
   $$("[data-mode]", el).forEach((b) => (b.onclick = () => { mode = b.dataset.mode; $$("[data-mode]", el).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
   $("#chk") && ($("#chk").onclick = async (e) => { e.target.disabled = true; try { const r2 = await rpc("in_check", { p_mode: mode, p_note: "" }); toast(r2.check_out ? "Checked out. See you tomorrow!" : "Checked in. Have a great day!"); vToday(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
   $("#rep").onsubmit = async (e) => { e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true;
-    try { await rpc("in_report_save", { p: { done: $("#rp-d").value, next: $("#rp-n").value, blockers: $("#rp-b").value, hours: $("#rp-h").value } }); toast("Report sent"); vToday(); } catch (x) { toast(x.message, "error"); b.disabled = false; } };
+    try { await rpc("in_report_save", { p: { done: $("#rp-d").value, next: $("#rp-n").value, blockers: $("#rp-b").value, hours: $("#rp-h").value } }); toast("Report sent for approval"); vToday(); } catch (x) { toast(x.message, "error"); b.disabled = false; } };
 }
 
 /* ---------------------------------------------------------------- Tasks */
@@ -235,19 +237,38 @@ const redraw = () => (S.tab === "today" ? vToday() : S.tab === "tasks" ? vTasks(
 
 /* ---------------------------------------------------------------- Daily reports */
 async function vReports() {
-  const el = $("#in-view");
-  let qy = sb.from("in_reports").select("*").order("day", { ascending: false }).order("created_at", { ascending: false }).limit(200);
-  if (!isMgr()) qy = qy.eq("person_id", myId());
-  if (isMgr() && S.repDay) qy = qy.eq("day", S.repDay);
+  const el = $("#in-view"), mgr = isMgr(), st = S.repStatus ?? (mgr ? "pending" : "");
+  let qy = sb.from("in_reports").select("*").order("day", { ascending: false }).order("created_at", { ascending: false }).limit(300);
+  if (!mgr) qy = qy.eq("person_id", myId());
+  if (mgr && S.repDay) qy = qy.eq("day", S.repDay);
+  if (st) qy = qy.eq("status", st);
   const list = await q(qy);
-  el.innerHTML = `${isMgr() ? `<div class="row" style="gap:8px;margin-bottom:12px"><label for="rp-day" class="small muted">Day</label><input id="rp-day" type="date" value="${S.repDay || ""}" style="width:auto"><button class="btn sm ghost" id="rp-all">All days</button>
-      <span class="small muted">${S.repDay ? `${list.length} of ${S.people.filter((p) => p.role === "intern").length} interns sent a report` : ""}</span></div>` : ""}
-    ${list.length ? `<div class="list">${list.map((r) => `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><b>${isMgr() ? esc(nameOf(r.person_id)) + " · " : ""}${fmtDate(r.day)}</b><span class="small muted">${r.hours != null ? `${+r.hours} h` : ""}</span></div>
+  el.innerHTML = `<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+      ${mgr ? `<div class="seg" role="group" aria-label="Which reports">${[["pending", "To approve"], ["returned", "Sent back"], ["approved", "Approved"], ["", "All"]].map(([k, l]) => `<button type="button" data-rs="${k}" aria-pressed="${st === k}">${l}</button>`).join("")}</div>
+        <input id="rp-day" type="date" value="${S.repDay || ""}" style="width:auto" aria-label="Day">${S.repDay ? `<button class="btn sm ghost" id="rp-all">All days</button>` : ""}
+        ${st === "pending" && list.length > 1 ? `<button class="btn sm primary" id="rp-okall" style="margin-left:auto">Approve all ${list.length}</button>` : ""}` : `<span class="muted small">Each report is approved by your mentor. Only approved reports go into your college report.</span>`}</div>
+    ${list.length ? `<div class="list">${list.map((r) => `<div class="card in-rep st-${r.status}" style="margin-bottom:10px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${mgr ? esc(nameOf(r.person_id)) + " · " : ""}${fmtDate(r.day)}</b>
+        <span class="row" style="gap:6px"><span class="small muted">${r.hours != null ? `${+r.hours} h` : ""}</span><span class="pill ${RSTAT[r.status][1]}">${RSTAT[r.status][0]}</span></span></div>
       <p style="white-space:pre-wrap;margin:6px 0">${esc(r.done)}</p>${r.next ? `<p class="small" style="margin:4px 0"><b>Next:</b> ${esc(r.next)}</p>` : ""}${r.blockers ? `<p class="small" style="margin:4px 0;color:var(--bad)"><b>Stuck:</b> ${esc(r.blockers)}</p>` : ""}
-      ${isMgr() ? `<div class="row" style="gap:6px;margin-top:6px"><input data-cm="${r.id}" value="${esc(r.comment || "")}" placeholder="Reply to ${esc(nameOf(r.person_id).split(" ")[0])}…" style="flex:1"><button class="btn sm" data-cms="${r.id}">Save</button></div>` : r.comment ? `<p class="small" style="margin:6px 0 0"><b>Mentor:</b> ${esc(r.comment)}</p>` : ""}</div>`).join("")}</div>`
-      : `<div class="card empty">No reports yet.${isMgr() ? "" : " Send today's report from the Today tab."}</div>`}`;
-  if (isMgr()) { $("#rp-day").onchange = (e) => { S.repDay = e.target.value; vReports(); }; $("#rp-all").onclick = () => { S.repDay = ""; vReports(); };
-    $$("[data-cms]", el).forEach((b) => (b.onclick = async () => { try { await q(sb.from("in_reports").update({ comment: el.querySelector(`[data-cm="${b.dataset.cms}"]`).value.trim() }).eq("id", b.dataset.cms)); toast("Reply saved"); } catch (x) { toast(x.message, "error"); } })); }
+      ${mgr ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><input data-cm="${r.id}" value="${esc(r.comment || "")}" placeholder="Comment for ${esc(nameOf(r.person_id).split(" ")[0])} (needed to send back)" style="flex:1;min-width:200px">
+          ${r.status !== "approved" ? `<button class="btn sm primary" data-rv="ok" data-id="${r.id}">Approve</button>` : ""}${r.status !== "returned" ? `<button class="btn sm" data-rv="back" data-id="${r.id}">Send back</button>` : ""}</div>`
+        : r.comment ? `<p class="small" style="margin:6px 0 0;${r.status === "returned" ? "color:var(--bad)" : ""}"><b>Mentor:</b> ${esc(r.comment)}</p>` : ""}</div>`).join("")}</div>`
+      : `<div class="card empty">${mgr ? (st === "pending" ? "All reports are approved. 🎉" : "No reports here.") : "No reports yet. Send today's report from the Today tab."}</div>`}`;
+  if (!mgr) return;
+  $$("[data-rs]", el).forEach((b) => (b.onclick = () => { S.repStatus = b.dataset.rs; vReports(); }));
+  $("#rp-day").onchange = (e) => { S.repDay = e.target.value; vReports(); };
+  $("#rp-all") && ($("#rp-all").onclick = () => { S.repDay = ""; vReports(); });
+  $("#rp-okall") && ($("#rp-okall").onclick = async (e) => { if (!(await confirmBox(`Approve ${list.length} reports?`, "They'll count on the leaderboard and go into the college report.", "Approve all"))) return;
+    e.target.disabled = true; try { const n = await rpc("in_report_review", { p_ids: list.map((r) => r.id), p_ok: true, p_comment: null }); toast(`${n} reports approved`); vReports(); repBadge(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
+  $$("[data-rv]", el).forEach((b) => (b.onclick = async () => { const id = b.dataset.id, cm = el.querySelector(`[data-cm="${id}"]`).value.trim(), ok = b.dataset.rv === "ok";
+    if (!ok && !cm) { el.querySelector(`[data-cm="${id}"]`).focus(); return toast("Write what to change, then Send back", "error"); }
+    b.disabled = true; try { await rpc("in_report_review", { p_ids: [id], p_ok: ok, p_comment: cm || null }); toast(ok ? "Approved" : "Sent back"); vReports(); repBadge(); } catch (x) { toast(x.message, "error"); b.disabled = false; } }));
+}
+// count of reports waiting for approval on the tab
+async function repBadge() {
+  if (!isMgr()) return; const a = document.querySelector('.in-tabs a[href="#reports"]'); if (!a) return;
+  const { count } = await sb.from("in_reports").select("id", { count: "exact", head: true }).eq("status", "pending");
+  a.querySelector(".in-badge")?.remove(); if (count) a.insertAdjacentHTML("beforeend", `<b class="in-badge">${count > 99 ? "99+" : count}</b>`);
 }
 
 /* ---------------------------------------------------------------- Leaderboard */
@@ -264,7 +285,7 @@ async function vCollege() {
   let people = []; if (isMgr()) people = await q(sb.from("in_people").select("*").eq("role", "intern").order("name"));
   const sel = isMgr() ? people.find((x) => x.id === S.repFor) || people[0] : p;
   if (!sel) { el.innerHTML = `<div class="card empty">No interns yet.</div>`; return; }
-  el.innerHTML = `<div class="card"><h2 style="margin-top:0">Internship report for college</h2><p class="muted">A signed-ready report of attendance, hours, tasks completed and daily work. Download it as a PDF and submit it to your college.</p>
+  el.innerHTML = `<div class="card"><h2 style="margin-top:0">Internship report for college</h2><p class="muted">A signed-ready report of attendance, hours, tasks completed and daily work. Only reports approved by your mentor are included. Download it as a PDF and submit it to your college.</p>
     <div class="fields">${isMgr() ? `<div class="field"><label for="cr-p">Intern</label><select id="cr-p">${people.map((x) => `<option value="${x.id}" ${x.id === sel.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>` : ""}
       <div class="field"><label for="cr-f">From</label><input id="cr-f" type="date" value="${sel.start_date || ""}"></div><div class="field"><label for="cr-t">To</label><input id="cr-t" type="date" value="${sel.end_date && sel.end_date < todayIST() ? sel.end_date : todayIST()}"></div></div>
     <label class="check"><input type="checkbox" id="cr-log" checked> Include the daily work log</label>
@@ -278,7 +299,7 @@ async function collegeReport(p, from, to, withLog) {
   const [att, tasks, reps] = await Promise.all([
     q(sb.from("in_attendance").select("*").eq("person_id", p.id).gte("day", from).lte("day", to).order("day")),
     q(sb.from("in_tasks").select("title,details,status,awarded,reviewed_at,link,feedback").eq("person_id", p.id).eq("status", "done").gte("reviewed_at", from).lte("reviewed_at", to + "T23:59:59+05:30").order("reviewed_at")),
-    q(sb.from("in_reports").select("*").eq("person_id", p.id).gte("day", from).lte("day", to).order("day"))]);
+    q(sb.from("in_reports").select("*").eq("person_id", p.id).eq("status", "approved").gte("day", from).lte("day", to).order("day"))]);
   const days = att.filter((a) => a.check_in).length, h = att.reduce((s, a) => s + hrs(a), 0) || reps.reduce((s, r) => s + (+r.hours || 0), 0);
   const work = Math.max(1, Math.round((new Date(to) - new Date(from)) / 864e5) + 1), pts = tasks.reduce((s, t) => s + (t.awarded || 0), 0);
   const repBy = Object.fromEntries(reps.map((r) => [r.day, r]));
@@ -291,11 +312,11 @@ async function collegeReport(p, from, to, withLog) {
     <div class="head"><div><h1>Internship Report</h1><div>Branditude Global · Nagpur · branditudeglobal.com</div></div><img src="https://scale.branditudeglobal.com/assets/img/branditude-mark.svg" alt="" width="46" height="46"></div>
     <table class="meta"><tr><td>Intern: <b>${esc(p.name)}</b></td><td>College: <b>${esc(p.college || "—")}</b></td></tr><tr><td>Team / role: <b>${esc(p.team || "Intern")}</b></td><td>Mentor: <b>${esc(p.mentor_name || "—")}</b></td></tr>
       <tr><td>Internship period: <b>${fmtDate(p.start_date)}${p.end_date ? " – " + fmtDate(p.end_date) : " – ongoing"}</b></td><td>This report: <b>${fmtDate(from)} – ${fmtDate(to)}</b></td></tr></table>
-    <h2>Summary</h2><div class="kp"><div><b>${days}</b>${days === 1 ? "day" : "days"} present</div><div><b>${h.toFixed(1)}</b>hours worked</div><div><b>${tasks.length}</b>${tasks.length === 1 ? "task" : "tasks"} completed</div><div><b>${reps.length}</b>daily ${reps.length === 1 ? "report" : "reports"}</div></div>
-    <p>${esc(p.name)} worked with Branditude Global ${p.team ? "in the " + esc(p.team) + " team " : ""}from ${fmtDate(from)} to ${fmtDate(to)} (${work} ${work === 1 ? "day" : "days"}), was present on ${days} ${days === 1 ? "day" : "days"} for ${h.toFixed(1)} hours, completed ${tasks.length} assigned task${tasks.length === 1 ? "" : "s"} reviewed by a mentor${pts ? ` (${pts} points)` : ""}, and sent ${reps.length} daily work report${reps.length === 1 ? "" : "s"}.</p>
+    <h2>Summary</h2><div class="kp"><div><b>${days}</b>${days === 1 ? "day" : "days"} present</div><div><b>${h.toFixed(1)}</b>hours worked</div><div><b>${tasks.length}</b>${tasks.length === 1 ? "task" : "tasks"} completed</div><div><b>${reps.length}</b>approved daily ${reps.length === 1 ? "report" : "reports"}</div></div>
+    <p>${esc(p.name)} worked with Branditude Global ${p.team ? "in the " + esc(p.team) + " team " : ""}from ${fmtDate(from)} to ${fmtDate(to)} (${work} ${work === 1 ? "day" : "days"}), was present on ${days} ${days === 1 ? "day" : "days"} for ${h.toFixed(1)} hours, completed ${tasks.length} assigned task${tasks.length === 1 ? "" : "s"} reviewed by a mentor${pts ? ` (${pts} points)` : ""}, and submitted ${reps.length} daily work report${reps.length === 1 ? "" : "s"} approved by the mentor.</p>
     <h2>Tasks completed</h2>${tasks.length ? `<table><tr><th style="width:28px">#</th><th>Task</th><th style="width:90px">Approved</th><th>Mentor feedback</th></tr>${tasks.map((t, i) => `<tr><td>${i + 1}</td><td><b>${esc(t.title)}</b>${t.details ? `<br><span style="color:#555">${esc(t.details.slice(0, 220))}</span>` : ""}</td><td>${fmtShort(t.reviewed_at)}</td><td>${esc(t.feedback || "")}</td></tr>`).join("")}</table>` : "<p>No approved tasks in this period.</p>"}
     <h2>Attendance</h2>${att.length ? `<table><tr><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Mode</th></tr>${att.map((a) => `<tr><td>${new Date(a.day).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</td><td>${tIST(a.check_in)}</td><td>${tIST(a.check_out)}</td><td>${hrs(a) ? hrs(a).toFixed(1) : "—"}</td><td>${a.mode === "remote" ? "Remote" : "Office"}</td></tr>`).join("")}</table>` : "<p>No attendance in this period.</p>"}
-    ${withLog ? `<h2>Daily work log</h2>${reps.length ? `<table><tr><th style="width:95px">Date</th><th>Work done</th><th style="width:45px">Hours</th></tr>${reps.map((r) => `<tr><td>${fmtShort(r.day)}</td><td style="white-space:pre-wrap">${esc(r.done)}</td><td>${r.hours != null ? +r.hours : ""}</td></tr>`).join("")}</table>` : "<p>No daily reports in this period.</p>"}` : ""}
+    ${withLog ? `<h2>Daily work log (approved by mentor)</h2>${reps.length ? `<table><tr><th style="width:95px">Date</th><th>Work done</th><th style="width:45px">Hours</th></tr>${reps.map((r) => `<tr><td>${fmtShort(r.day)}</td><td style="white-space:pre-wrap">${esc(r.done)}</td><td>${r.hours != null ? +r.hours : ""}</td></tr>`).join("")}</table>` : "<p>No daily reports in this period.</p>"}` : ""}
     <div class="sig"><span>Intern</span><span>Mentor</span><span>For Branditude Global</span></div>
     <p style="font-size:11px;color:#777;margin-top:20px">Generated on ${fmtDate(todayIST())} from the Branditude intern portal (interns.branditudeglobal.com).</p>
     <script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);

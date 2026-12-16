@@ -558,3 +558,6 @@ body.w-mode main{overflow:auto}
 .in-reg{font-size:12.5px}.in-reg th,.in-reg td{padding:4px 5px;text-align:center}.in-reg td:first-child,.in-reg th:first-child{text-align:left;white-space:nowrap}
 .in-reg td.p{background:#e6f5ec;color:#1b6b40;font-weight:700}.in-reg td.r{background:#e8effd;color:#1d4ed8;font-weight:700}.in-reg td.a{color:#c0392b}
 @media (max-width:640px){.in-tabs a span{display:none}.in-tabs a{padding:9px 12px}.in-tabs a.on span{display:inline}}
+.in-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#d8432f;color:#fff;font-size:11px;font-weight:800;margin-left:2px}
+.in-rep{border-left:4px solid var(--line)}.in-rep.st-pending{border-left-color:#e2a01b}.in-rep.st-approved{border-left-color:#2e9a5f}.in-rep.st-returned{border-left-color:#d8432f}
+@media (max-width:640px){.in-tabs a .in-badge{display:inline-grid}}

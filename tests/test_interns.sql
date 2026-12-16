@@ -77,9 +77,16 @@ do $$ declare t uuid; r record; begin
   perform in_task_review(t, true, 'Great work', 40);
   assert (select status || awarded from in_tasks where id = t) = 'done40', 'approved with points';
   select * into r from in_leaderboard() where name = 'Riya Shah';
-  assert r.points = 40 + 2 + 1 and r.tasks_done = 1 and r.days = 1 and r.reports = 1, 'leaderboard ' || r::text;
+  assert r.points = 40 + 2 and r.reports = 0, 'pending report earns nothing ' || r::text;
+  begin perform in_report_review(array[(select id from in_reports limit 1)], false, ''); assert false, 'send back needs a reason'; exception when raise_exception then null; end;
+  assert in_report_review(array[(select id from in_reports limit 1)], false, 'Add the post links') = 1, 'returned';
+  assert (select status from in_reports limit 1) = 'returned', 'status returned';
+  begin update in_reports set status = 'approved'; assert false, 'direct status change'; exception when insufficient_privilege then null; end;
   update in_reports set comment = 'Nice' where person_id = (select id from in_people where name = 'Riya Shah');
   assert found, 'mentor comments on report';
+  assert in_report_review(array[(select id from in_reports limit 1)], true) = 1, 'approved';
+  select * into r from in_leaderboard() where name = 'Riya Shah';
+  assert r.points = 40 + 2 + 1 and r.tasks_done = 1 and r.days = 1 and r.reports = 1, 'leaderboard ' || r::text;
 end $$;
 -- Arjun approves the task Riya sent? No: only sender or mentor. Riya (sender) approves Arjun's work, 0 points
 select pg_temp.as_user('00000000-0000-0000-0000-00000000a002');
@@ -92,6 +99,9 @@ do $$ declare t uuid; begin
 end $$;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000a001');
 do $$ begin
+  begin perform in_report_review(array[(select id from in_reports limit 1)], true); assert false, 'intern approved report'; exception when raise_exception then null; end;
+  perform in_report_save('{"done": "Made 4 Instagram posts for Dripin, links added", "hours": 7}');
+  assert (select status from in_reports limit 1) = 'pending', 'edit goes back for approval';
   perform in_task_review((select id from in_tasks where title = 'Send me the reel cut'), true, 'Thanks', 100);
   assert (select awarded from in_tasks where title = 'Send me the reel cut') = 0, 'sender cannot give points';
 end $$;
