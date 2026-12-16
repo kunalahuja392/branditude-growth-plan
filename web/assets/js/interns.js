@@ -294,6 +294,7 @@ async function vMail() {
   el.innerHTML = `<div class="card in-mailhead"><div><div class="small muted">Your email address</div><b style="font-size:17px">${esc(p.mail_name)}@${MAILDOM}</b></div>
       <button class="btn primary" id="ml-new" ${st.ready ? "" : "disabled"}>${ico("send")} New email</button></div>
     ${st.ready ? "" : `<div class="card" style="margin-top:10px;border-color:#f1c27d;background:#fff8ec"><b>Email is being switched on.</b> <span class="small">You can't send or receive yet. We'll tell you when it's ready.</span></div>`}
+    ${st.ready && isMgr() ? `<p class="small muted" style="margin:8px 2px 0">Owner: if incoming mail isn't arriving, <button class="btn sm ghost" id="ml-setup">switch on incoming mail</button></p>` : ""}
     <div class="row" style="justify-content:space-between;margin:12px 0"><div class="seg" role="group" aria-label="Folder">${[["inbox", "Inbox"], ["sent", "Sent"]].map(([k, l]) => `<button type="button" data-mb="${k}" aria-pressed="${box === k}">${l}</button>`).join("")}</div>
       <button class="btn sm ghost" id="ml-ref">Refresh</button></div>
     ${list.length ? `<div class="card in-mlist">${list.map((m) => `<button class="in-mrow ${m.read ? "" : "unread"}" data-mail="${m.id}"><span class="in-mfrom">${esc(box === "sent" ? "To: " + addrs(m.to_addrs) : m.from_name || m.from_addr)}</span>
@@ -303,6 +304,7 @@ async function vMail() {
   $$("[data-mb]", el).forEach((b) => (b.onclick = () => { S.mailBox = b.dataset.mb; vMail(); }));
   $("#ml-ref").onclick = () => { S.mailStatus = null; vMail(); mailBadge(); };
   $("#ml-new").onclick = () => compose();
+  $("#ml-setup") && ($("#ml-setup").onclick = async (e) => { e.target.disabled = true; try { const r = await fnCall({ action: "setup" }); toast(r.already ? "Incoming mail was already on" : "Incoming mail switched on"); } catch (x) { toast(x.message, "error"); } e.target.disabled = false; });
   $$("[data-mail]", el).forEach((b) => (b.onclick = () => openMail(b.dataset.mail)));
 }
 async function openMail(id) {
