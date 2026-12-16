@@ -70,10 +70,14 @@ function draw() {
   if (!TABS().some((t) => t[0] === S.tab)) S.tab = "today";
   main.innerHTML = `<header class="in-top"><div class="row" style="gap:10px"><div class="brand-mark"><img src="https://scale.branditudeglobal.com/assets/img/branditude-mark.svg" alt="" width="24" height="24"></div>
       <div><b>Branditude Interns</b><div class="small muted">${esc(p ? `${p.name}${p.team ? " · " + p.team : ""}` : "Branditude team")}${isMgr() ? ` <span class="pill info">Mentor</span>` : ""}</div></div></div>
-      <button class="btn ghost sm" id="in-out">Sign out</button></header>
+      <div class="row" style="gap:4px"><button class="btn ghost sm" id="in-pw"><span class="long">Change </span>Password</button><button class="btn ghost sm" id="in-out">Sign out</button></div></header>
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
   $("#in-out").onclick = () => sb.auth.signOut().then(() => { S.me = null; signIn(); });
+  $("#in-pw").onclick = () => formModal({ title: "Change password", submitLabel: "Save password",
+    fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
+    onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
+      const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
   repBadge().catch(() => {});
   ({ today: vToday, tasks: vTasks, reports: vReports, board: vBoard, college: vCollege, team: vTeam, att: vAtt })[S.tab]().catch((e) => ($("#in-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
 }

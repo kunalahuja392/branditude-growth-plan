@@ -561,3 +561,4 @@ body.w-mode main{overflow:auto}
 .in-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#d8432f;color:#fff;font-size:11px;font-weight:800;margin-left:2px}
 .in-rep{border-left:4px solid var(--line)}.in-rep.st-pending{border-left-color:#e2a01b}.in-rep.st-approved{border-left-color:#2e9a5f}.in-rep.st-returned{border-left-color:#d8432f}
 @media (max-width:640px){.in-tabs a .in-badge{display:inline-grid}}
+@media (max-width:420px){#in-pw .long{display:none}}
