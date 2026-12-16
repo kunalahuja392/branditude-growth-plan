@@ -62,6 +62,7 @@ async function boot() {
   S.people = await rpc("in_people_public").catch(() => []);
   const want = (location.hash || "").slice(1); if (want) S.tab = want;
   draw();
+  if (S.me.person?.must_change_pw) forcePw();
 }
 const TABS = () => [["today", "Today", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["reports", "Daily reports", "book"], ["board", "Leaderboard", "star"], ["college", "College report", "receipt"],
   ...(isMgr() ? [["team", "Team", "users"], ["att", "Attendance", "grid"]] : [])];
@@ -81,6 +82,23 @@ function draw() {
   repBadge().catch(() => {}); mailBadge().catch(() => {});
   ({ today: vToday, mail: vMail, tasks: vTasks, reports: vReports, board: vBoard, college: vCollege, team: vTeam, att: vAtt })[S.tab]().catch((e) => ($("#in-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
 }
+// people added from Excel with a starting password must choose their own before using the portal
+function forcePw() {
+  const m = openModal(`<div class="modal-head"><h2>Set your own password</h2></div>
+    <p class="muted" style="margin-top:-4px">You signed in with a starting password. Choose your own to keep your account safe. You'll use it from now on.</p>
+    <form id="fp"><div class="field"><label for="fp1">New password (8+ characters)</label><input id="fp1" type="password" minlength="8" required autocomplete="new-password"></div>
+      <div class="field"><label for="fp2">Type it again</label><input id="fp2" type="password" minlength="8" required autocomplete="new-password"></div>
+      <p class="err" id="fp-err"></p><div class="modal-foot"><button class="btn primary">Save password</button></div></form>`);
+  m.querySelector("#fp").onsubmit = async (e) => { e.preventDefault(); const a = m.querySelector("#fp1").value, b = m.querySelector("#fp2").value, err = (x) => (m.querySelector("#fp-err").textContent = x);
+    if (a.length < 8) return err("Use at least 8 characters"); if (a !== b) return err("The two passwords don't match");
+    if (/^admin@123$/i.test(a)) return err("Choose a password different from the starting one");
+    const { error } = await sb.auth.updateUser({ password: a }); if (error) return err(friendly(error));
+    await rpc("in_pw_changed").catch(() => {}); S.me.person.must_change_pw = false; closeModal(); toast("Password saved. Welcome!"); };
+  // can't be closed until a password is set
+  m.closest("#modal-root")?.addEventListener("click", (e) => { if (S.me?.person?.must_change_pw && e.target.matches("[data-modal-back]")) { e.stopPropagation(); e.preventDefault(); } }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && S.me?.person?.must_change_pw) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+}
+
 addEventListener("hashchange", () => { const t = location.hash.slice(1); if (S.me && t && t !== S.tab) { S.tab = t; draw(); } });
 
 /* ---------------------------------------------------------------- Today: check in/out + my open tasks + daily report */
@@ -407,13 +425,14 @@ async function collegeReport(p, from, to, withLog) {
 async function vTeam() {
   const el = $("#in-view"), list = await q(sb.from("in_people").select("*").order("status").order("name"));
   S.team = list;
-  el.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted">${list.filter((p) => p.status === "active" && p.role === "intern").length} active interns · ${list.filter((p) => p.role === "mentor").length} mentors</span><button class="btn primary" id="tm-add">${ico("plus")} Add intern or mentor</button></div>
+  el.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted">${list.filter((p) => p.status === "active" && p.role === "intern").length} active interns · ${list.filter((p) => p.role === "mentor").length} mentors</span><div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn" href="https://scale.branditudeglobal.com/assets/files/branditude-interns-template.xlsx" download>Excel template</a><label class="btn" for="tm-xl">Upload Excel</label><input id="tm-xl" type="file" accept=".xlsx,.xls,.csv" hidden><button class="btn primary" id="tm-add">${ico("plus")} Add intern or mentor</button></div></div>
     ${list.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Team</th><th>College</th><th>Period</th><th>Stipend</th><th>Login</th><th></th></tr></thead><tbody>
       ${list.map((p) => `<tr style="${p.status === "active" ? "" : "opacity:.55"}"><td><b>${esc(p.name)}</b>${p.role === "mentor" ? ` <span class="pill info">Mentor</span>` : ""}<br><span class="small muted">${esc(p.email)}</span>${p.mail_name ? `<br><span class="small">✉ ${esc(p.mail_name)}@team.branditudeglobal.com</span>` : ""}</td><td>${esc(p.team)}</td><td class="small">${esc(p.college)}</td>
         <td class="small">${fmtShort(p.start_date)} – ${p.end_date ? fmtShort(p.end_date) : "…"}</td><td class="num">${+p.stipend ? "₹" + (+p.stipend).toLocaleString("en-IN") : "—"}</td><td class="small">${p.user_id ? "✓ Signed in" : "Not yet"}</td>
         <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-tm="task" data-id="${p.id}">Send task</button> <button class="btn sm ghost" data-tm="edit" data-id="${p.id}">Edit</button></td></tr>`).join("")}</tbody></table></div>`
       : `<div class="card empty">Add your interns with their email. They sign in at interns.branditudeglobal.com with that email.</div>`}`;
   $("#tm-add").onclick = () => personForm();
+  $("#tm-xl").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importSheet(f); };
   $$("[data-tm]", el).forEach((b) => (b.onclick = () => (b.dataset.tm === "edit" ? personForm(list.find((p) => p.id === b.dataset.id)) : newTask({ to: b.dataset.id }))));
 }
 function personForm(p) {
@@ -429,6 +448,40 @@ function personForm(p) {
       toast(p ? "Saved" : `Added. ${row.name} can now sign in at interns.branditudeglobal.com with ${row.email}`); S.people = await rpc("in_people_public"); vTeam();
       if (!p && row.phone) setTimeout(() => { const msg = `Hi ${row.name.split(" ")[0]}, welcome to Branditude! 🎉\n\nYour intern portal: https://interns.branditudeglobal.com\nSign in with: ${row.email}\nTap “Email me a sign-in link” the first time, then set a password.\n\nCheck in every day, send your daily report, and your tasks will be there. All the best!`;
         openModal(`<div class="modal-head"><h2>Tell ${esc(row.name.split(" ")[0])}</h2><button class="btn ghost" data-close>Close</button></div><p class="small" style="white-space:pre-wrap">${esc(msg)}</p><div class="modal-foot"><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${row.phone.length === 10 ? "91" + row.phone : row.phone}?text=${encodeURIComponent(msg)}">Send on WhatsApp</a></div>`); }, 80); } });
+}
+
+
+/* ---------------------------------------------------------------- Excel upload (mentors) */
+const COLS = [["name", /^name/i], ["email", /^e-?mail/i], ["phone", /whats|phone|mobile/i], ["role", /^role/i], ["team", /^team|department/i], ["college", /college|university|institute/i],
+  ["mentor_name", /mentor/i], ["start_date", /start|joining/i], ["end_date", /^end|till|last day/i], ["stipend", /stipend/i], ["mail_name", /portal e-?mail|mail name/i], ["password", /password/i]];
+async function loadXLSX() { if (window.XLSX) return window.XLSX; await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("Couldn't load the Excel reader. Check your internet.")); document.head.appendChild(sc); }); return window.XLSX; }
+const iso = (v) => { if (v == null || v === "") return ""; if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const t = String(v).trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t); if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; return t; };
+async function importSheet(file) {
+  let rows = [];
+  try { const X = await loadXLSX(); const wb = X.read(await file.arrayBuffer(), { cellDates: true }); const ws = wb.Sheets[wb.SheetNames.find((n) => /intern/i.test(n)) || wb.SheetNames[0]];
+    const raw = X.utils.sheet_to_json(ws, { defval: "", raw: true });
+    rows = raw.map((r) => { const o = {}; for (const [h, v] of Object.entries(r)) { const c = COLS.find(([, re]) => re.test(String(h).replace(/\*/g, "").trim())); if (c && !(c[0] in o)) o[c[0]] = v; }
+      o.start_date = iso(o.start_date); o.end_date = iso(o.end_date); for (const k of Object.keys(o)) if (typeof o[k] !== "string") o[k] = o[k] instanceof Date ? iso(o[k]) : String(o[k]); return o; })
+      .filter((o) => (o.name || o.email) && !/^example/i.test(o.name || ""));
+  } catch (x) { return toast(x.message || "Couldn't read that file", "error"); }
+  if (!rows.length) return toast("No people found. Use the Excel template: one person per row, with Name and Email.", "error");
+  const bad = (o) => (!o.name ? "Name missing" : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email || "") ? "Email not valid" : o.password && o.password.length < 8 ? "Password under 8 characters" : "");
+  const m = openModal(`<div class="modal-head"><h2>Add ${rows.length} ${rows.length === 1 ? "person" : "people"} from Excel</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="small muted" style="margin-top:-4px">People already on the list (same email) are updated. A login is created for each new email with a password; they must set their own password the first time they sign in.</p>
+    <div class="table-wrap" style="max-height:50vh;overflow:auto"><table style="min-width:0"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Team</th><th>College</th><th>Login</th><th></th></tr></thead><tbody>
+    ${rows.map((o) => `<tr><td>${esc(o.name)}</td><td class="small">${esc(o.email)}</td><td class="small">${/mentor/i.test(o.role) ? "Mentor" : "Intern"}</td><td class="small">${esc(o.team || "")}</td><td class="small">${esc(o.college || "")}</td>
+      <td class="small">${o.password ? "Password set" : "Email link"}</td><td class="small" style="color:var(--bad)">${esc(bad(o))}</td></tr>`).join("")}</tbody></table></div>
+    <p class="err" id="ix-err"></p><div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="ix-go" ${rows.some(bad) ? "disabled" : ""}>${rows.some(bad) ? "Fix the rows in red first" : `Add ${rows.length}`}</button></div>`, { wide: true });
+  m.querySelector("#ix-go").onclick = async (e) => { e.target.disabled = true; e.target.textContent = "Adding…";
+    try { const { data, error } = await sb.functions.invoke("in-admin", { body: { action: "import", rows } }); if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+      S.people = await rpc("in_people_public").catch(() => S.people); vTeam();
+      openModal(`<div class="modal-head"><h2>Done: ${data.added} added, ${data.updated} updated${data.failed ? `, ${data.failed} failed` : ""}</h2><button class="btn ghost" data-close>Close</button></div>
+        <div class="table-wrap" style="max-height:55vh;overflow:auto"><table style="min-width:0"><thead><tr><th>Row</th><th>Name</th><th>Result</th><th>Login</th></tr></thead><tbody>
+        ${data.results.map((r) => `<tr><td>${r.row}</td><td>${esc(r.name || r.email || "")}</td><td class="small" style="${r.ok ? "" : "color:var(--bad)"}">${r.ok ? (r.action === "added" ? "Added" : "Updated") : esc(r.error)}</td><td class="small">${esc(r.login || "")}</td></tr>`).join("")}</tbody></table></div>
+        <p class="small muted">Share the portal link with them: https://interns.branditudeglobal.com</p>`, { wide: true });
+    } catch (x) { m.querySelector("#ix-err").textContent = x.message; e.target.disabled = false; e.target.textContent = `Add ${rows.length}`; } };
 }
 
 /* ---------------------------------------------------------------- Attendance register (mentors) */
