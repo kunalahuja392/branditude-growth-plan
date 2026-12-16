@@ -26,7 +26,7 @@
     from: (t) => new Q(t),
     rpc: (fn, args) => post("/__q", { user: getSess()?.user?.id || null, op: { kind: "rpc", fn, args } }).then((r) => (r.error ? { data: null, error: r.error } : { data: r.data, error: null })),
     // "bills" keeps files in memory for the session (signed URL = blob URL); other buckets aren't available locally
-    storage: { from: (bucket) => bucket === "bills" ? {
+    storage: { from: (bucket) => ["bills", "interns"].includes(bucket) ? {
         upload: async (path, file) => { (window.__BILLS__ = window.__BILLS__ || {})[path] = file; return { data: { path }, error: null }; },
         createSignedUrl: async (path) => window.__BILLS__?.[path] ? { data: { signedUrl: URL.createObjectURL(window.__BILLS__[path]) }, error: null } : { data: null, error: { message: "Object not found" } },
         remove: async (paths) => { paths.forEach((p) => delete (window.__BILLS__ || {})[p]); return { data: [], error: null }; } }
