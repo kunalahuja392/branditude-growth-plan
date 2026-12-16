@@ -142,11 +142,12 @@ do $$ begin begin perform 1 from in_people; assert false; exception when insuffi
 reset role;
 \echo INTERN TESTS PASSED
 
+reset role;
 -- 083: starting-password flag clears only for the signed-in person; helper functions are service-only
 do $$ declare u uuid; begin
   select user_id into u from in_people where user_id is not null limit 1;
   update in_people set must_change_pw = true where user_id = u;
-  perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', u::text, false);
   perform in_pw_changed();
   if (select must_change_pw from in_people where user_id = u) then raise exception 'in_pw_changed did not clear the flag'; end if;
   if has_function_privilege('authenticated', 'public.in_auth_user(text)', 'execute') then raise exception 'in_auth_user exposed'; end if;
