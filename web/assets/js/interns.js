@@ -63,7 +63,7 @@ async function boot() {
   const want = (location.hash || "").slice(1); if (want) S.tab = want;
   draw();
 }
-const TABS = () => [["today", "Today", "clock"], ["tasks", "Tasks", "check"], ["reports", "Daily reports", "book"], ["board", "Leaderboard", "star"], ["college", "College report", "receipt"],
+const TABS = () => [["today", "Today", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["reports", "Daily reports", "book"], ["board", "Leaderboard", "star"], ["college", "College report", "receipt"],
   ...(isMgr() ? [["team", "Team", "users"], ["att", "Attendance", "grid"]] : [])];
 function draw() {
   const p = S.me.person;
@@ -78,8 +78,8 @@ function draw() {
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
       const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
-  repBadge().catch(() => {});
-  ({ today: vToday, tasks: vTasks, reports: vReports, board: vBoard, college: vCollege, team: vTeam, att: vAtt })[S.tab]().catch((e) => ($("#in-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
+  repBadge().catch(() => {}); mailBadge().catch(() => {});
+  ({ today: vToday, mail: vMail, tasks: vTasks, reports: vReports, board: vBoard, college: vCollege, team: vTeam, att: vAtt })[S.tab]().catch((e) => ($("#in-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
 }
 addEventListener("hashchange", () => { const t = location.hash.slice(1); if (S.me && t && t !== S.tab) { S.tab = t; draw(); } });
 
@@ -275,6 +275,80 @@ async function repBadge() {
   a.querySelector(".in-badge")?.remove(); if (count) a.insertAdjacentHTML("beforeend", `<b class="in-badge">${count > 99 ? "99+" : count}</b>`);
 }
 
+
+/* ---------------------------------------------------------------- Mail (name@team.branditudeglobal.com) */
+const MAILDOM = "team.branditudeglobal.com";
+const fnCall = async (body) => { const { data, error } = await sb.functions.invoke("in-mail", { body }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } return data; };
+async function mailBadge() {
+  if (!myId()) return; const n = await rpc("in_mail_unread"); const a = document.querySelector('.in-tabs a[href="#mail"]'); if (!a) return;
+  a.querySelector(".in-badge")?.remove(); if (n) a.insertAdjacentHTML("beforeend", `<b class="in-badge">${n > 99 ? "99+" : n}</b>`);
+}
+const addrs = (list) => (list || []).map((x) => x.Name ? `${x.Name} <${x.Address}>` : x.Address || x).join(", ");
+async function vMail() {
+  const el = $("#in-view"), p = S.me.person;
+  if (!p?.mail_name) { el.innerHTML = `<div class="card empty">${p ? "You don't have a portal email address yet. Ask your mentor." : "Team logins don't have a portal mailbox. Add yourself in Team as a mentor to get one."}</div>`; return; }
+  const box = S.mailBox || "inbox";
+  const [list, st] = await Promise.all([q(sb.from("in_mail").select("id,folder,from_addr,from_name,to_addrs,subject,text_body,read,created_at,attachments").eq("folder", box).order("created_at", { ascending: false }).limit(200)),
+    S.mailStatus ? Promise.resolve(S.mailStatus) : fnCall({ action: "status" }).catch(() => ({ ready: false }))]);
+  S.mailStatus = st;
+  el.innerHTML = `<div class="card in-mailhead"><div><div class="small muted">Your email address</div><b style="font-size:17px">${esc(p.mail_name)}@${MAILDOM}</b></div>
+      <button class="btn primary" id="ml-new" ${st.ready ? "" : "disabled"}>${ico("send")} New email</button></div>
+    ${st.ready ? "" : `<div class="card" style="margin-top:10px;border-color:#f1c27d;background:#fff8ec"><b>Email is being switched on.</b> <span class="small">You can't send or receive yet. We'll tell you when it's ready.</span></div>`}
+    <div class="row" style="justify-content:space-between;margin:12px 0"><div class="seg" role="group" aria-label="Folder">${[["inbox", "Inbox"], ["sent", "Sent"]].map(([k, l]) => `<button type="button" data-mb="${k}" aria-pressed="${box === k}">${l}</button>`).join("")}</div>
+      <button class="btn sm ghost" id="ml-ref">Refresh</button></div>
+    ${list.length ? `<div class="card in-mlist">${list.map((m) => `<button class="in-mrow ${m.read ? "" : "unread"}" data-mail="${m.id}"><span class="in-mfrom">${esc(box === "sent" ? "To: " + addrs(m.to_addrs) : m.from_name || m.from_addr)}</span>
+      <span class="in-msub"><b>${esc(m.subject || "(no subject)")}</b> <span class="muted">— ${esc((m.text_body || "").replace(/\s+/g, " ").slice(0, 90))}</span></span>
+      <span class="in-mdate">${(m.attachments || []).length ? "📎 " : ""}${new Date(m.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span></button>`).join("")}</div>`
+      : `<div class="card empty">${box === "inbox" ? `No emails yet. Share ${esc(p.mail_name)}@${MAILDOM} with clients and colleges.` : "You haven't sent any email yet."}</div>`}`;
+  $$("[data-mb]", el).forEach((b) => (b.onclick = () => { S.mailBox = b.dataset.mb; vMail(); }));
+  $("#ml-ref").onclick = () => { S.mailStatus = null; vMail(); mailBadge(); };
+  $("#ml-new").onclick = () => compose();
+  $$("[data-mail]", el).forEach((b) => (b.onclick = () => openMail(b.dataset.mail)));
+}
+async function openMail(id) {
+  const [m] = await q(sb.from("in_mail").select("*").eq("id", id));
+  if (!m) return;
+  if (!m.read) { await sb.from("in_mail").update({ read: true }).eq("id", id); mailBadge(); }
+  const files = await Promise.all((m.attachments || []).map(async (a) => { const { data } = await sb.storage.from("in-mail").createSignedUrl(a.path, 3600); return { ...a, url: data?.signedUrl }; }));
+  const md = openModal(`<div class="modal-head"><h2 style="font-size:19px">${esc(m.subject || "(no subject)")}</h2><button class="btn ghost" data-close>Close</button></div>
+    <div class="small" style="line-height:1.7"><b>From:</b> ${esc(m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr)}<br><b>To:</b> ${esc(addrs(m.to_addrs))}${(m.cc_addrs || []).length ? `<br><b>Cc:</b> ${esc(addrs(m.cc_addrs))}` : ""}<br><span class="muted">${new Date(m.created_at).toLocaleString("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" })}</span></div>
+    <div id="ml-body" style="margin:14px 0;white-space:pre-wrap;font-size:15px;line-height:1.6;max-height:50vh;overflow:auto">${esc(m.text_body || "")}</div>
+    ${m.html_body ? `<button class="btn sm ghost" id="ml-html">Show original formatting</button>` : ""}
+    ${files.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${files.map((f) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(f.url || "#")}">📎 ${esc(f.name)}</a>`).join("")}</div>` : ""}
+    <div class="modal-foot">${m.folder === "inbox" ? `<button class="btn primary" data-re="reply">Reply</button><button class="btn" data-re="all">Reply all</button>` : ""}<button class="btn" data-re="fwd">Forward</button><button class="btn ghost" data-re="del">Delete</button></div>`, { wide: true });
+  md.querySelector("#ml-html") && (md.querySelector("#ml-html").onclick = () => { const f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.style.cssText = "width:100%;height:50vh;border:1px solid var(--line);border-radius:10px;background:#fff"; f.srcdoc = m.html_body; md.querySelector("#ml-body").replaceWith(f); md.querySelector("#ml-html").remove(); });
+  const me = `${S.me.person.mail_name}@${MAILDOM}`, quote = `\n\n\nOn ${new Date(m.created_at).toLocaleString("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" })}, ${m.from_name || m.from_addr} wrote:\n` + (m.text_body || "").split("\n").map((l) => "> " + l).join("\n");
+  const re = (s) => (/^re:/i.test(s) ? s : "Re: " + s);
+  $$("[data-re]", md).forEach((b) => (b.onclick = async () => { const k = b.dataset.re;
+    if (k === "del") { if (!(await confirmBox("Delete this email?", "It's removed from your mailbox.", "Delete", { danger: true }))) return; await q(sb.from("in_mail").delete().eq("id", id)); closeModal(); toast("Deleted"); return vMail(); }
+    closeModal();
+    if (k === "reply") compose({ to: m.from_addr, subject: re(m.subject), text: quote, in_reply_to: m.message_id });
+    if (k === "all") compose({ to: [m.from_addr, ...(m.to_addrs || []).map((x) => x.Address)].filter((x) => x && x.toLowerCase() !== me).join(", "), cc: (m.cc_addrs || []).map((x) => x.Address).filter((x) => x.toLowerCase() !== me).join(", "), subject: re(m.subject), text: quote, in_reply_to: m.message_id });
+    if (k === "fwd") compose({ subject: /^fwd:/i.test(m.subject) ? m.subject : "Fwd: " + m.subject, text: `\n\n\n---------- Forwarded message ----------\nFrom: ${m.from_name || ""} <${m.from_addr}>\nSubject: ${m.subject}\n\n${m.text_body || ""}`, fwdFiles: m.attachments || [] }); }));
+}
+function compose(pre = {}) {
+  const files = []; const p = S.me.person;
+  const md = openModal(`<div class="modal-head"><h2>New email</h2><button class="btn ghost" data-close>Close</button></div><form id="cm"><p class="small muted" style="margin-top:-6px">From ${esc(p.mail_name)}@${MAILDOM}</p>
+    <div class="field"><label for="cm-to">To</label><input id="cm-to" value="${esc(pre.to || "")}" placeholder="name@company.com, another@gmail.com" required></div>
+    <div class="field"><label for="cm-cc">Cc</label><input id="cm-cc" value="${esc(pre.cc || "")}"></div>
+    <div class="field"><label for="cm-s">Subject</label><input id="cm-s" value="${esc(pre.subject || "")}" maxlength="250"></div>
+    <div class="field"><label for="cm-t">Message</label><textarea id="cm-t" rows="10" required>${esc(pre.text || "")}</textarea><span class="small muted">Your name and “Branditude Global” are added at the end.</span></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn sm" for="cm-f">📎 Attach files</label><input id="cm-f" type="file" multiple hidden><span id="cm-fl" class="small"></span></div>
+    ${(pre.fwdFiles || []).length ? `<p class="small muted">Attachments of the original email are not forwarded; download and attach them if needed.</p>` : ""}
+    <p class="err" id="cm-err"></p><div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="cm-go">Send</button></div></form>`, { wide: true });
+  const g = (x) => md.querySelector(x);
+  g("#cm-f").onchange = (e) => { for (const f of e.target.files) { if (files.length >= 10) break; files.push(f); } e.target.value = ""; g("#cm-fl").textContent = files.map((f) => f.name).join(", "); };
+  g("#cm").onsubmit = async (e) => { e.preventDefault(); const btn = g("#cm-go"); btn.disabled = true; btn.textContent = "Sending…"; g("#cm-err").textContent = "";
+    try { if (files.reduce((s, f) => s + f.size, 0) > 10e6) throw new Error("Attachments can be up to 10 MB in total");
+      const att = [];
+      for (const f of files) { const path = `${p.id}/out/${crypto.randomUUID()}-${f.name.replace(/[^\w.\- ]+/g, "_").slice(0, 80)}`;
+        const { error } = await sb.storage.from("in-mail").upload(path, f, { contentType: f.type || "application/octet-stream" }); if (error) throw new Error("Upload failed: " + error.message);
+        att.push({ path, name: f.name, type: f.type, size: f.size }); }
+      await fnCall({ action: "send", to: g("#cm-to").value, cc: g("#cm-cc").value, subject: g("#cm-s").value, text: g("#cm-t").value, in_reply_to: pre.in_reply_to || "", attachments: att });
+      closeModal(); toast("Email sent"); if (S.tab === "mail") { S.mailBox = "sent"; vMail(); }
+    } catch (x) { g("#cm-err").textContent = x.message; btn.disabled = false; btn.textContent = "Send"; } };
+}
+
 /* ---------------------------------------------------------------- Leaderboard */
 async function vBoard() {
   const el = $("#in-view"), rows = await rpc("in_leaderboard", { p_month: S.month + "-01" });
@@ -333,7 +407,7 @@ async function vTeam() {
   S.team = list;
   el.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted">${list.filter((p) => p.status === "active" && p.role === "intern").length} active interns · ${list.filter((p) => p.role === "mentor").length} mentors</span><button class="btn primary" id="tm-add">${ico("plus")} Add intern or mentor</button></div>
     ${list.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Team</th><th>College</th><th>Period</th><th>Stipend</th><th>Login</th><th></th></tr></thead><tbody>
-      ${list.map((p) => `<tr style="${p.status === "active" ? "" : "opacity:.55"}"><td><b>${esc(p.name)}</b>${p.role === "mentor" ? ` <span class="pill info">Mentor</span>` : ""}<br><span class="small muted">${esc(p.email)}</span></td><td>${esc(p.team)}</td><td class="small">${esc(p.college)}</td>
+      ${list.map((p) => `<tr style="${p.status === "active" ? "" : "opacity:.55"}"><td><b>${esc(p.name)}</b>${p.role === "mentor" ? ` <span class="pill info">Mentor</span>` : ""}<br><span class="small muted">${esc(p.email)}</span>${p.mail_name ? `<br><span class="small">✉ ${esc(p.mail_name)}@team.branditudeglobal.com</span>` : ""}</td><td>${esc(p.team)}</td><td class="small">${esc(p.college)}</td>
         <td class="small">${fmtShort(p.start_date)} – ${p.end_date ? fmtShort(p.end_date) : "…"}</td><td class="num">${+p.stipend ? "₹" + (+p.stipend).toLocaleString("en-IN") : "—"}</td><td class="small">${p.user_id ? "✓ Signed in" : "Not yet"}</td>
         <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-tm="task" data-id="${p.id}">Send task</button> <button class="btn sm ghost" data-tm="edit" data-id="${p.id}">Edit</button></td></tr>`).join("")}</tbody></table></div>`
       : `<div class="card empty">Add your interns with their email. They sign in at interns.branditudeglobal.com with that email.</div>`}`;
@@ -342,14 +416,14 @@ async function vTeam() {
 }
 function personForm(p) {
   formModal({ title: p ? p.name : "Add intern or mentor", submitLabel: "Save", values: p || { role: "intern", start_date: todayIST(), status: "active" },
-    fields: [{ key: "name", label: "Name", required: true }, { key: "email", label: "Email (their login)", type: "email", required: true }, { key: "phone", label: "WhatsApp number" },
+    fields: [{ key: "name", label: "Name", required: true }, { key: "email", label: "Email (their login)", type: "email", required: true }, { key: "phone", label: "WhatsApp number" }, { key: "mail_name", label: "Portal email (before @team.branditudeglobal.com)", placeholder: "Leave empty to use their first name" },
       { key: "role", label: "Role", type: "select", options: [["intern", "Intern"], ["mentor", "Mentor (can assign and review)"]] }, { key: "team", label: "Team", placeholder: "Design, Video, Marketing, Tech…" },
       { key: "college", label: "College" }, { key: "mentor_name", label: "Mentor (printed on the college report)" }, { key: "start_date", label: "Start date", type: "date" }, { key: "end_date", label: "End date", type: "date" },
       { key: "stipend", label: "Stipend per month (₹)", type: "number", min: 0 }, { key: "status", label: "Status", type: "select", options: [["active", "Active"], ["completed", "Completed"], ["left", "Left"]] }],
-    onSave: async (v) => { const row = { name: v.name.trim(), email: v.email.trim().toLowerCase(), phone: (v.phone || "").replace(/\D/g, ""), role: v.role, team: v.team || "", college: v.college || "", mentor_name: v.mentor_name || "",
+    onSave: async (v) => { const row = { name: v.name.trim(), email: v.email.trim().toLowerCase(), phone: (v.phone || "").replace(/\D/g, ""), role: v.role, team: v.team || "", college: v.college || "", mentor_name: v.mentor_name || "", mail_name: (v.mail_name || "").trim().toLowerCase() || null,
         start_date: v.start_date || todayIST(), end_date: v.end_date || null, stipend: +v.stipend || 0, status: v.status || "active" };
       try { p ? await q(sb.from("in_people").update(row).eq("id", p.id)) : await q(sb.from("in_people").insert(row)); }
-      catch (x) { throw new Error(/duplicate|unique|already/i.test(x.message) ? "This email is already on the list" : x.message); }
+      catch (x) { throw new Error(/in_people_mail/i.test(x.message) ? "That portal email name is taken or not allowed (use letters, numbers, dots)" : /duplicate|unique|already/i.test(x.message) ? "This email is already on the list" : x.message); }
       toast(p ? "Saved" : `Added. ${row.name} can now sign in at interns.branditudeglobal.com with ${row.email}`); S.people = await rpc("in_people_public"); vTeam();
       if (!p && row.phone) setTimeout(() => { const msg = `Hi ${row.name.split(" ")[0]}, welcome to Branditude! 🎉\n\nYour intern portal: https://interns.branditudeglobal.com\nSign in with: ${row.email}\nTap “Email me a sign-in link” the first time, then set a password.\n\nCheck in every day, send your daily report, and your tasks will be there. All the best!`;
         openModal(`<div class="modal-head"><h2>Tell ${esc(row.name.split(" ")[0])}</h2><button class="btn ghost" data-close>Close</button></div><p class="small" style="white-space:pre-wrap">${esc(msg)}</p><div class="modal-foot"><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${row.phone.length === 10 ? "91" + row.phone : row.phone}?text=${encodeURIComponent(msg)}">Send on WhatsApp</a></div>`); }, 80); } });

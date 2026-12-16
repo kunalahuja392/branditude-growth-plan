@@ -112,6 +112,30 @@ do $$ begin
   begin perform in_check(); assert false; exception when raise_exception then null; end;
   assert (select count(*) from in_people_public()) = 0 and (select count(*) from in_leaderboard()) = 0 and (select count(*) from in_tasks) = 0, 'stranger sees nothing';
 end $$;
+-- email: inbound routing by mail name, privacy, de-duplication, default names
+reset role;
+do $$ declare n int; p jsonb := '{"MessageId":"<m1@gmail.com>","From":{"Address":"client@gmail.com","Name":"Client"},"To":[{"Address":"Riya@team.branditudeglobal.com","Name":"Riya"},{"Address":"nobody@team.branditudeglobal.com"}],"Cc":[{"Address":"arjun@team.branditudeglobal.com"},{"Address":"riya@team.branditudeglobal.com"}],"Subject":"Logo files","RawTextBody":"Please see","RawHtmlBody":"<p>Please see</p>"}';
+begin
+  assert (select mail_name from in_people where name = 'Riya Shah') = 'riya', 'default mail name';
+  insert into in_people (email, name) values ('riya2@example.test', 'Riya Singh');
+  assert (select mail_name from in_people where email = 'riya2@example.test') = 'riya.singh', 'clash uses first.last';
+  begin update in_people set mail_name = 'Bad Name!' where email = 'riya2@example.test'; assert false, 'bad mail name'; exception when check_violation then null; end;
+  n := in_mail_ingest(p); assert n = 2, 'riya + arjun once each, nobody dropped: ' || n;
+  assert in_mail_ingest(p) = 0, 'same message not stored twice';
+  assert array_length(in_mail_owners(p), 1) = 2, 'owners';
+  perform in_mail_sent((select id from in_people where name = 'Riya Shah'), '{"message_id":"<s1@team.branditudeglobal.com>","from_addr":"riya@team.branditudeglobal.com","to":[{"Address":"client@gmail.com"}],"subject":"Re: Logo files","text":"Done"}');
+  assert in_mail_sent_today((select id from in_people where name = 'Riya Shah')) = 1, 'sent today';
+end $$;
+set role authenticated; select pg_temp.as_user('00000000-0000-0000-0000-00000000a001');
+do $$ begin
+  assert (select count(*) from in_mail) = 2 and in_mail_unread() = 1, 'Riya sees her inbox + sent only';
+  update in_mail set read = true where folder = 'inbox'; assert in_mail_unread() = 0, 'marked read';
+  begin update in_mail set subject = 'x'; assert false, 'edit mail'; exception when insufficient_privilege then null; end;
+  begin insert into in_mail (person_id, folder, message_id, from_addr) values ((select id from in_people where user_id = auth.uid()), 'inbox', 'x', 'x'); assert false, 'fake mail'; exception when insufficient_privilege then null; end;
+  begin perform in_mail_ingest('{}'); assert false; exception when insufficient_privilege then null; end;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000a003');
+do $$ begin assert (select count(*) from in_mail) = 0, 'mentor cannot read interns mail'; end $$;
 reset role; set role anon;
 do $$ begin begin perform 1 from in_people; assert false; exception when insufficient_privilege then null; end;
   begin perform in_me(); assert false; exception when insufficient_privilege then null; end; end $$;
