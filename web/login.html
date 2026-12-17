@@ -22,14 +22,15 @@
 <div class="auth-wrap">
   <div class="auth">
     <a href="index.html" class="row" style="text-decoration:none;gap:10px"><div class="brand-mark"><img src="/assets/img/branditude-mark.svg" alt="" width="26" height="26"></div><b style="font:800 16px var(--display)">Branditude Growth Plan</b></a>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tab-business" aria-selected="true" data-tab="business">Business</button>
-      <button role="tab" id="tab-customer" aria-selected="false" data-tab="customer">Customer</button>
-      <button role="tab" id="tab-team" aria-selected="false" data-tab="team">Branditude team</button>
+    <div class="tabs" role="tablist" aria-label="Who is signing in">
+      <button role="tab" id="tab-business" aria-selected="true" data-tab="business">I run a business</button>
+      <button role="tab" id="tab-customer" aria-selected="false" data-tab="customer">I'm a customer</button>
     </div>
+    <div><h1 id="ttl" style="font:800 22px/1.2 var(--display);margin:0"></h1><p class="muted small" id="sub" style="margin:4px 0 0"></p></div>
     <div id="panel"></div>
     <p class="err" id="err" role="alert"></p>
     <p class="ok-msg" id="ok" role="status"></p>
+    <p id="team-link" style="margin:-6px 0 0;text-align:center"><button type="button" data-tab="team" style="background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;text-decoration:underline">Branditude team sign-in</button></p>
   </div>
 </div>
 <script type="module">
@@ -48,41 +49,50 @@ let tab = QS.get("as") || "business", joining = QS.has("join"), otpMode = false;
 const emailForm = (who) => `
   <form id="f-email" class="fields" style="grid-template-columns:1fr">
     <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email" required></div>
-    <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required minlength="8"></div>
+    <div class="field"><div class="row" style="justify-content:space-between;align-items:baseline"><label for="password">Password</label><button type="button" class="btn ghost sm" id="forgot" style="padding:2px 4px">Forgot password?</button></div>
+      <input id="password" type="password" autocomplete="current-password" required minlength="8"></div>
     <button class="btn primary" type="submit" style="justify-content:center">Sign in</button>
-    <button type="button" class="btn sm" id="to-otp" style="justify-content:center">Sign in with a WhatsApp code instead</button>
-    <div class="row" style="justify-content:space-between"><button type="button" class="btn ghost sm" id="forgot">Forgot password?</button>
-    ${who === "business" ? "" : `<span class="muted small">Branditude team logins are added by the super admin.</span>`}</div>
-    ${who === "business" ? `<div class="signup-box"><b>New here?</b>
-      <a class="btn sm" href="/#products" style="justify-content:center">Register a new business</a>
-      <button type="button" class="btn ghost sm" id="to-join" style="justify-content:center">I work at a business that invited me</button>
-      <p class="small muted" style="margin:0">Customers: use the <b>Customer</b> tab; no sign-up needed, just your mobile number.</p></div>` : ""}
+    <div class="row" style="gap:10px;align-items:center;color:var(--muted)"><span style="flex:1;border-top:1px solid var(--line)"></span><span class="small">or</span><span style="flex:1;border-top:1px solid var(--line)"></span></div>
+    <button type="button" class="btn" id="to-otp" style="justify-content:center">Get a sign-in code on WhatsApp</button>
+    ${who === "business" ? `<div class="signup-box">
+      <p class="small" style="margin:0">New to Branditude? <a href="/#products"><b>Register your business</b></a></p>
+      <p class="small" style="margin:0">Your employer added you as staff? <a href="#" id="to-join"><b>Create your login</b></a></p></div>`
+      : `<p class="small muted" style="margin:0">Branditude team logins are added by the super admin.</p>`}
   </form>`;
 // Team members invited by a business create their own login with the invited email
 const joinForm = () => `
-  <p class="muted small">For staff only: the business owner must first add your email under <b>Team &amp; logins</b>. Then create a password for that same email here. To register your own business, use <a href="/#products">Register a new business</a> instead.</p>
+  <p class="muted small" style="margin:0">Your employer must first add your email under <b>Team &amp; logins</b>. Then choose a password for that same email here.</p>
   <form id="f-join" class="fields" style="grid-template-columns:1fr">
     <div class="field"><label for="j-email">Email you were invited with</label><input id="j-email" type="email" autocomplete="email" required value="${esc(QS.get("email") || "")}"></div>
     <div class="field"><label for="j-pw">Choose a password (8+ characters)</label><input id="j-pw" type="password" autocomplete="new-password" required minlength="8"></div>
     <button class="btn primary" type="submit" style="justify-content:center">Create login</button>
-    <button type="button" class="btn ghost sm" id="to-signin">I already have a login</button>
+    <button type="button" class="btn ghost sm" id="to-signin">Back to sign in</button>
   </form>`;
 const phoneForm = () => `
-  <p class="muted small">${tab === "customer" ? "See your loyalty cards and offers from every business you visit. New or returning, just enter your mobile: we'll send a one-time code to your WhatsApp." : "We'll send a one-time code to your WhatsApp. Works once your mobile number is added to your login (Business profile → Mobile login)."}</p>
+  ${tab === "customer" ? "" : `<p class="muted small" style="margin:0">This works if your mobile number is saved in your login. Not yet? Sign in with email once, then add it under <b>Business profile → Mobile login</b>.</p>`}
   <form id="f-phone" class="fields" style="grid-template-columns:1fr">
     <div class="field"><label for="phone">Mobile number</label>${phoneInput("phone", { required: true, placeholder: "98xxxxxxxx" })}</div>
     <div class="field" id="otp-wrap" hidden><label for="otp">6-digit code</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
     <button class="btn primary" type="submit" id="phone-btn" style="justify-content:center">Send code</button>
-    ${tab === "customer" ? "" : `<button type="button" class="btn ghost sm" id="to-email">Use email and password</button>`}
+    ${tab === "customer" ? "" : `<button type="button" class="btn ghost sm" id="to-email">Sign in with email and password instead</button>`}
   </form>`;
+const TITLES = {
+  business: ["Sign in to your business", "Owners and staff use the same sign-in."],
+  join: ["Create your staff login", "For people added by their employer."],
+  otp: ["Sign in with WhatsApp", "We'll send a 6-digit code to your WhatsApp."],
+  customer: ["See your loyalty cards", "Cards and offers from every shop you visit. Just enter your mobile number; we'll send a code to your WhatsApp. No sign-up needed."],
+  team: ["Branditude team sign-in", "For Branditude staff only."],
+};
 function draw() {
-  $$("[data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  $$("[role=tab][data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === (tab === "team" ? "business" : tab)));
+  const [t, sub] = TITLES[tab === "customer" ? "customer" : otpMode ? "otp" : tab === "business" && joining ? "join" : tab];
+  $("#ttl").textContent = t; $("#sub").textContent = sub; $("#team-link").hidden = tab === "team";
   const phone = tab === "customer" || otpMode;
   $("#panel").innerHTML = phone ? phoneForm() : tab === "business" && joining ? joinForm() : emailForm(tab);
   err("");
   if (phone) bindPhone(); else if (tab === "business" && joining) bindJoin(); else bindEmail();
 }
-$$("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; otpMode = false; draw(); }));
+$$("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; otpMode = false; joining = false; draw(); }));
 
 function bindEmail() {
   $("#f-email").onsubmit = async (e) => {
@@ -92,7 +102,7 @@ function bindEmail() {
     if (error) { err(/Invalid login/i.test(error.message) ? "Wrong email or password." : friendly(error)); btn.disabled = false; return; }
     location.href = NEXT;
   };
-  $("#to-join")?.addEventListener("click", () => { joining = true; draw(); });
+  $("#to-join")?.addEventListener("click", (e) => { e.preventDefault(); joining = true; draw(); });
   $("#to-otp").onclick = () => { otpMode = true; draw(); };
   $("#forgot").onclick = async () => {
     const email = $("#email").value.trim(); if (!email) { err("Enter your email first, then tap Forgot password."); return; }
