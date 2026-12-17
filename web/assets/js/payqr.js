@@ -45,11 +45,17 @@ const noPerm = (e) => (/row-level security|permission/i.test(e.message) ? "Only 
 // ---------- QR manager ----------
 export async function qrManager(business, settings, onChange) {
   const md = openModal(`<div class="modal-head"><h2>Payment QR codes</h2><button class="btn ghost" data-close>Close</button></div>
-    <p class="small muted" style="margin-top:0">The POS uses the first QR (top to bottom) whose rules allow the bill amount and that hasn't hit its limit. The QR on the bill and on screen already has the amount filled in.</p>
+    <p class="small muted" style="margin-top:0">Each QR can have a bill range and a daily / monthly limit (e.g. ₹40,000 a day on QR 1, ₹50,000 on QR 2). The QR on the bill and on screen already has the amount filled in.</p>
+    <div class="field"><label>How the POS chooses a QR</label><div class="pq-modes">${[["order", "Fill in order", "QR 1 until its limit, then QR 2, …"], ["rotate", "Take turns", "Each UPI bill goes to the next QR"], ["spread", "Spread evenly", "The QR that has used the least of today's limit"]].map(([k, t, d]) => `<label class="pq-mode"><input type="radio" name="pq-mode" value="${k}" ${(settings.qr_mode || "order") === k ? "checked" : ""}><span><b>${t}</b><small>${d}</small></span></label>`).join("")}</div></div>
+    <div id="pq-pin" class="small"></div>
     <label class="check" style="margin-bottom:12px"><input type="checkbox" id="pq-print" ${settings.bill_qr ? "checked" : ""}> Print the QR on bills (Print bill, and unpaid bills)</label>
     <div class="list" id="pq-list"><p class="muted small">Loading…</p></div>
     <div class="modal-foot"><button class="btn primary" id="pq-add">+ Add QR</button></div>`, { wide: true });
   let rows = [], used = {};
+  const pinned = () => (settings.qr_pin && settings.qr_pin_until && Date.parse(settings.qr_pin_until) > Date.now() ? settings.qr_pin : null);
+  const endOfDay = () => { const d = new Date(Date.now() + 5.5 * 36e5); d.setUTCHours(23, 59, 59, 0); return new Date(d.getTime() - 5.5 * 36e5).toISOString(); };
+  const saveSet = async (patch, msg) => { await q(sb.from("menu_settings").upsert({ business_id: business, ...patch, updated_at: new Date().toISOString() })); Object.assign(settings, patch); toast(msg); onChange?.(); };
+  const drawPin = () => { const p = pinned(), r = rows.find((x) => x.id === p); md.querySelector("#pq-pin").innerHTML = r ? `<div class="note" style="margin-bottom:10px">📌 <b>${esc(r.label)}</b> is in use for every UPI bill until midnight (its limits still apply). <button class="btn sm ghost" data-unpin="1">Go back to automatic</button></div>` : ""; };
   const today = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10);
   const load = async () => {
     [rows, used] = await Promise.all([q(sb.from("pay_qrs").select("*").eq("business_id", business).order("sort").order("created_at")),
@@ -58,12 +64,15 @@ export async function qrManager(business, settings, onChange) {
     list.innerHTML = rows.length ? rows.map((r, n) => { const u = used[r.id] || {}; return `<div class="item pq-row" style="${r.active ? "" : "opacity:.55"}"><span class="pq-n">${n + 1}</span>
       <div class="grow"><b>${esc(r.label)}</b>${r.active ? "" : ' <span class="pill">off</span>'}<span class="muted small">${esc(r.vpa)}${r.payee ? " · " + esc(r.payee) : ""}</span><span class="small">${esc(rules(r))}</span>
       <span class="small muted">Collected today ${inr(u.day || 0)}${r.daily_cap ? ` of ${inr(r.daily_cap)}` : ""} · this month ${inr(u.month || 0)}${r.monthly_cap ? ` of ${inr(r.monthly_cap)}` : ""}</span></div>
-      <span class="row" style="gap:4px;flex-wrap:nowrap">${n ? `<button class="btn sm ghost" data-up="${r.id}" aria-label="Move up">↑</button>` : ""}<button class="btn sm" data-ed="${r.id}">Edit</button></span></div>`; }).join("")
+      <span class="row" style="gap:4px;flex-wrap:nowrap">${r.active ? (pinned() === r.id ? `<button class="btn sm primary" data-unpin="1" title="Stop using only this QR">✓ In use now</button>` : `<button class="btn sm" data-pin="${r.id}" title="Use this QR for every bill until the end of today (its limits still apply)">Use now</button>`) : ""}${n ? `<button class="btn sm ghost" data-up="${r.id}" aria-label="Move up">↑</button>` : ""}<button class="btn sm" data-ed="${r.id}">Edit</button></span></div>`; }).join("")
       : `<div class="empty small">No QR yet. Add your shop's UPI QR (PhonePe, Paytm, GPay, BharatPe or bank QR).</div>`;
+    drawPin();
   };
   md.addEventListener("click", async (e) => {
-    const up = e.target.closest("[data-up]"), ed = e.target.closest("[data-ed]");
+    const up = e.target.closest("[data-up]"), ed = e.target.closest("[data-ed]"), pin = e.target.closest("[data-pin]"), unpin = e.target.closest("[data-unpin]");
     try {
+      if (pin) { const r = rows.find((x) => x.id === pin.dataset.pin); await saveSet({ qr_pin: r.id, qr_pin_until: endOfDay() }, `${r.label} will be used until midnight`); return load(); }
+      if (unpin) { await saveSet({ qr_pin: null, qr_pin_until: null }, "Back to automatic QR choice"); return load(); }
       const back = () => { onChange?.(); qrManager(business, settings, onChange); };
       if (e.target.id === "pq-add") return qrForm(business, null, rows.length, back);
       if (ed) return qrForm(business, rows.find((r) => r.id === ed.dataset.ed), rows.length, back);
@@ -71,6 +80,10 @@ export async function qrManager(business, settings, onChange) {
         await Promise.all(rows.map((r, n) => q(sb.from("pay_qrs").update({ sort: r === b ? i - 1 : r === a ? i : n }).eq("id", r.id)))); await load(); }
     } catch (err) { toast(noPerm(err), "error"); }
   });
+  md.querySelectorAll('input[name="pq-mode"]').forEach((r) => (r.onchange = async (e) => {
+    try { await saveSet({ qr_mode: e.target.value }, { order: "QRs fill in order", rotate: "QRs take turns", spread: "Bills spread evenly across QRs" }[e.target.value]); }
+    catch (err) { toast(/qr_mode|column/i.test(err.message) ? "This needs today's update on the server. Try again in a few minutes." : noPerm(err), "error"); }
+  }));
   md.querySelector("#pq-print").onchange = async (e) => {
     try { await q(sb.from("menu_settings").upsert({ business_id: business, bill_qr: e.target.checked, updated_at: new Date().toISOString() })); settings.bill_qr = e.target.checked; toast(e.target.checked ? "QR will print on bills" : "QR won't print on bills"); onChange?.(); }
     catch (err) { e.target.checked = !e.target.checked; toast(noPerm(err), "error"); }

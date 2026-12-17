@@ -15,13 +15,14 @@ export const foodMark = (t) => (t === "veg" || t === "nonveg" || t === "egg" ? `
 
 async function load() {
   const BID = ctx().BID;
-  const [settings, cats, items, tables] = await Promise.all([
+  const [settings, cats, items, tables, brands] = await Promise.all([
     q(sb.from("menu_settings").select("*").eq("business_id", BID).maybeSingle()),
     q(sb.from("menu_categories").select("*").eq("business_id", BID).order("sort").order("name")),
     q(sb.from("menu_items").select("*").eq("business_id", BID).order("sort").order("name")),
     q(sb.from("dining_tables").select("*").eq("business_id", BID).order("sort").order("label")),
+    q(sb.from("menu_brands").select("*").eq("business_id", BID).order("sort").order("name")).catch(() => []),
   ]);
-  M.d = { settings: settings || { ordering_on: true, show_prices: true, note: "" }, cats, items, tables };
+  M.d = { settings: settings || { ordering_on: true, show_prices: true, note: "" }, cats, items, tables, brands: brands || [] };
 }
 
 /* =================== Menu =================== */
@@ -41,9 +42,9 @@ function tabItems() {
   const match = (i) => !s || i.name.toLowerCase().includes(s) || (i.description || "").toLowerCase().includes(s);
   const groups = [...cats.map((c) => [c, items.filter((i) => i.category_id === c.id && match(i))]), [null, items.filter((i) => !i.category_id && match(i))]].filter(([c, l]) => c || l.length);
   if (!items.length && !cats.length) return `<div class="card empty"><p>Your menu is empty.</p><div class="row" style="justify-content:center"><button class="btn primary" data-mn="item-new" ${can() ? "" : "disabled"}>Add the first item</button><button class="btn" data-mn-tab="import">Upload from Excel</button></div></div>`;
-  return `<div class="row" style="margin-bottom:12px"><input id="mn-search" placeholder="Search items" value="${esc(M.search)}" style="max-width:280px"><button class="btn sm" data-mn="cat-new" ${can() ? "" : "disabled"}>${ico("plus")} Category</button>
+  return `<div class="row" style="margin-bottom:12px"><input id="mn-search" placeholder="Search items" value="${esc(M.search)}" style="max-width:280px"><button class="btn sm" data-mn="cat-new" ${can() ? "" : "disabled"}>${ico("plus")} Category</button><button class="btn sm" data-mn="brands">🏷️ Brands${M.d.brands.length ? ` (${M.d.brands.length})` : ""}</button>
       <span class="small muted" style="margin-left:auto">${items.length} items · ${items.filter((i) => !i.available).length} sold out</span></div>
-    ${groups.map(([c, list]) => `<div class="card" style="margin-bottom:14px;${c && !c.active ? "opacity:.6" : ""}"><div class="card-head"><h2>${c ? esc(c.name) : "No category"} <span class="muted small">${list.length}</span></h2>
+    ${groups.map(([c, list]) => `<div class="card" style="margin-bottom:14px;${c && !c.active ? "opacity:.6" : ""}"><div class="card-head"><h2>${c ? esc(c.name) : "No category"} <span class="muted small">${list.length}</span>${c ? brandChip(c.brand_id) : ""}</h2>
       ${c ? `<div class="row">${c.active ? "" : '<span class="pill">Hidden</span>'}<button class="btn sm ghost" data-mn="cat-edit" data-id="${c.id}">Edit</button></div>` : ""}</div>
       ${list.length ? `<div class="list">${list.map((i) => `<div class="item mn-item">
         <div class="mn-thumb">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy">` : `<span>${esc(i.name.slice(0, 1))}</span>`}</div>
@@ -255,12 +256,56 @@ function itemForm(it = {}) {
 }
 function catForm(c = {}) {
   formModal({ title: c.id ? "Edit category" : "New category", values: { active: true, sort: (Math.max(0, ...M.d.cats.map((x) => x.sort || 0)) + 10), ...c },
-    fields: [{ key: "name", label: "Name", required: true }, { key: "sort", label: "Order (smaller shows first)", type: "number" }, { key: "active", label: "Show on the menu", type: "checkbox" }],
+    fields: [{ key: "name", label: "Name", required: true }, ...(M.d.brands.length ? [{ key: "brand_id", label: "Brand", type: "select", options: [["", "Main (" + ctx().D.biz.name + ")"], ...M.d.brands.map((b) => [b.id, b.name])] }] : []), { key: "sort", label: "Order (smaller shows first)", type: "number" }, { key: "active", label: "Show on the menu", type: "checkbox" }],
     extraFoot: c.id ? `<button type="button" class="btn ghost" data-mn="cat-del" data-id="${c.id}" style="margin-right:auto;color:var(--bad)">Delete</button>` : "",
-    onSave: async (v) => { const row = { name: v.name, sort: v.sort ?? 100, active: v.active };
+    onSave: async (v) => { const row = { name: v.name, sort: v.sort ?? 100, active: v.active, ...(M.d.brands.length ? { brand_id: v.brand_id || null } : {}) };
       try { if (c.id) await q(sb.from("menu_categories").update(row).eq("id", c.id)); else await q(sb.from("menu_categories").insert({ ...row, business_id: ctx().BID })); }
       catch (e) { throw new Error(/menu_cat_uq|duplicate/i.test(e.message) ? "You already have a category with this name" : e.message); }
       toast("Saved"); await load(); drawMenu(); } });
+}
+/* ---------- brands: two (or more) brands inside one restaurant, each with its own logo ---------- */
+const brandChip = (id) => { const b = id && M.d.brands.find((x) => x.id === id); return b ? ` <span class="brand-chip">${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="">` : ""}${esc(b.name)}</span>` : ""; };
+async function logoUpload(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 512 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, "image/png")), path = `${ctx().BID}/brand-${crypto.randomUUID()}.png`;
+  const { error } = await sb.storage.from("menu").upload(path, blob, { contentType: "image/png", upsert: false }); if (error) throw new Error("Couldn't upload the logo: " + error.message);
+  return sb.storage.from("menu").getPublicUrl(path).data.publicUrl;
+}
+function brandsModal() {
+  const B = M.d.brands, used = (id) => M.d.cats.filter((c) => c.brand_id === id).length;
+  const md = openModal(`<div class="modal-head"><h2>Brands in this restaurant</h2><button class="btn ghost" data-close>Close</button></div>
+    <p class="small muted" style="margin-top:0">Run two brands from one kitchen (e.g. a momo brand and a rolls brand). Pick a brand on each category: the POS can filter by brand, and the bill prints the logo of the brand(s) ordered. Categories without a brand belong to <b>${esc(ctx().D.biz.name)}</b>.</p>
+    <div class="list">${B.length ? B.map((b) => `<div class="item"><div class="brand-logo">${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="">` : esc(b.name.slice(0, 1))}</div><div class="grow"><b>${esc(b.name)}</b>${b.active ? "" : ' <span class="pill">off</span>'}<span class="muted small">${b.tagline ? esc(b.tagline) + " · " : ""}${used(b.id)} categor${used(b.id) === 1 ? "y" : "ies"}</span></div><button class="btn sm" data-bed="${b.id}" ${can() ? "" : "disabled"}>Edit</button></div>`).join("") : '<div class="empty small">No brands yet.</div>'}</div>
+    <div class="modal-foot"><button class="btn primary" data-bed="" ${can() ? "" : "disabled"}>+ Add brand</button></div>`, { wide: true });
+  md.addEventListener("click", (e) => { const b = e.target.closest("[data-bed]"); if (b) brandForm(B.find((x) => x.id === b.dataset.bed) || null); });
+}
+function brandForm(b) {
+  let logo = b?.logo_url || "";
+  const md = openModal(`<div class="modal-head"><h2>${b ? "Edit brand" : "New brand"}</h2><button class="btn ghost" id="bf-back">← Brands</button></div>
+    <div class="row" style="align-items:center;gap:14px;margin-bottom:12px"><div class="brand-logo lg" id="bf-prev">${logo ? `<img src="${esc(logo)}" alt="">` : "Logo"}</div>
+      <div class="field" style="flex:1"><label for="bf-file">Logo <span class="muted small">PNG/JPG, square looks best</span></label><input type="file" id="bf-file" accept="image/*"></div></div>
+    <div class="field"><label for="bf-name">Brand name</label><input id="bf-name" maxlength="60" value="${esc(b?.name || "")}" placeholder="e.g. Kathmandu Momos"></div>
+    <div class="field"><label for="bf-tag">Line under the name on bills <span class="muted small">optional</span></label><input id="bf-tag" maxlength="80" value="${esc(b?.tagline || "")}" placeholder="e.g. Steamed · Fried · Tandoori"></div>
+    <div class="grid g2" style="gap:10px"><div class="field"><label for="bf-sort">Order</label><input id="bf-sort" type="number" value="${b?.sort ?? (M.d.brands.length + 1) * 10}"></div>
+      <label class="check" style="align-self:end;margin-bottom:12px"><input type="checkbox" id="bf-on" ${b?.active === false ? "" : "checked"}> In use</label></div>
+    <p class="err" id="bf-err"></p>
+    <div class="modal-foot" style="justify-content:space-between">${b ? '<button class="btn ghost danger" id="bf-del">Delete</button>' : "<span></span>"}<button class="btn primary" id="bf-save">${b ? "Save" : "Add brand"}</button></div>`);
+  const err = (m) => (md.querySelector("#bf-err").textContent = m || "");
+  md.querySelector("#bf-back").onclick = () => brandsModal();
+  md.querySelector("#bf-file").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; err(""); md.querySelector("#bf-prev").textContent = "…";
+    try { logo = await logoUpload(f); md.querySelector("#bf-prev").innerHTML = `<img src="${esc(logo)}" alt="">`; } catch (x) { err(x.message); md.querySelector("#bf-prev").textContent = "Logo"; } };
+  md.querySelector("#bf-save").onclick = async (e) => {
+    const name = md.querySelector("#bf-name").value.trim(); if (!name) return err("Give the brand a name.");
+    const row = { name, tagline: md.querySelector("#bf-tag").value.trim(), logo_url: logo, sort: +md.querySelector("#bf-sort").value || 100, active: md.querySelector("#bf-on").checked };
+    e.target.disabled = true;
+    try { if (b) await q(sb.from("menu_brands").update(row).eq("id", b.id)); else await q(sb.from("menu_brands").insert({ ...row, business_id: ctx().BID }));
+      toast(b ? "Brand saved" : "Brand added. Now pick it on its categories (Edit category → Brand)."); await load(); drawMenu(); brandsModal(); }
+    catch (x) { err(/menu_brands_uq|duplicate/i.test(x.message) ? "You already have a brand with this name." : x.message); e.target.disabled = false; }
+  };
+  const del = md.querySelector("#bf-del");
+  if (del) del.onclick = async () => { if (!(await confirmBox("Delete this brand?", "Its categories stay, under the main brand.", "Delete", { danger: true }))) return brandForm(b);
+    try { await q(sb.from("menu_brands").delete().eq("id", b.id)); toast("Brand deleted"); await load(); drawMenu(); brandsModal(); } catch (x) { toast(x.message, "error"); } };
 }
 function tableForm(t) {
   formModal({ title: `Edit ${t.label}`, values: t, fields: [{ key: "label", label: "Name", required: true }, { key: "section", label: "Section (POS groups tables by it)", placeholder: "e.g. AC, Outdoor, Rooftop" }, { key: "sort", label: "Order", type: "number" }, { key: "active", label: "QR works (untick to stop orders from this table)", type: "checkbox" }],
@@ -320,6 +365,7 @@ document.addEventListener("click", async (e) => {
   try {
     if (a === "item-new") return itemForm({ category_id: M.d?.cats[0]?.id });
     if (a === "item-edit") return itemForm(M.d.items.find((i) => i.id === id));
+    if (a === "brands") return brandsModal();
     if (a === "cat-new") return catForm();
     if (a === "cat-edit") return catForm(M.d.cats.find((c) => c.id === id));
     if (a === "cat-del") { const n = M.d.items.filter((i) => i.category_id === id).length; if (!(await confirmBox("Delete this category?", n ? `Its ${n} item(s) move to "No category".` : "", "Delete", { danger: true }))) return; await q(sb.from("menu_categories").delete().eq("id", id)); closeModal(); await load(); return drawMenu(); }

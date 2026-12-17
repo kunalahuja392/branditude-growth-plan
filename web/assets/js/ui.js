@@ -88,6 +88,7 @@ export function openModal(html, { wide = false } = {}) {
 }
 export function closeModal() { if (modalRoot) modalRoot.innerHTML = ""; }
 export const modalOpen = () => !!(modalRoot && modalRoot.innerHTML);
+window.addEventListener("hashchange", () => closeModal());   // a pop-up never outlives the page it was opened on
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-modal-back]"); if (b && e.target === b) closeModal();
   if (e.target.closest("[data-close]")) closeModal();
