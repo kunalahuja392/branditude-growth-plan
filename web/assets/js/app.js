@@ -1,14 +1,23 @@
 // Entry point for signed-in users: picks the portal by role.
-import { sb, q, configured, friendly } from "./sb.js";
+import { sb, q, configured, friendly, logout } from "./sb.js";
 import { $, esc, openModal, closeModal, toast } from "./ui.js";
 
 const main = $("#main");
 const fail = (m) => (main.innerHTML = `<div class="auth-wrap"><div class="auth"><h2>Something went wrong</h2><p>${esc(m)}</p><a class="btn primary" href="login.html">Back to sign in</a></div></div>`);
 
-export async function signOut() { await sb.auth.signOut(); location.href = "login.html"; }
+let leaving = false;
+export async function signOut() { leaving = true; await logout(); location.replace("login.html"); }
+// If the sign-in runs out while the page is open (e.g. left open overnight), go to the sign-in page
+// instead of leaving a page that looks signed in but can't load or save anything.
+const expired = () => { if (!leaving) { leaving = true; logout().then(() => location.replace("login.html?expired=1")); } };
+async function recheck() { try { const { data } = await Promise.race([sb.auth.getSession(), new Promise((r) => setTimeout(() => r({ data: { session: undefined } }), 8000))]);
+  if (data.session === null) expired(); } catch {} }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recheck(); });
+window.addEventListener("focus", recheck);
 
 let inviteShown = false;
 sb.auth.onAuthStateChange((event) => {
+  if (event === "SIGNED_OUT") return expired();
   // First visit from an invite email: the new owner picks their own password
   if (window.__BGP_INVITE && !inviteShown && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
     inviteShown = true;

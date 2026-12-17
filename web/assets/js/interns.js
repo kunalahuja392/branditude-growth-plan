@@ -1,7 +1,7 @@
 // Branditude intern work portal: interns.branditudeglobal.com (also scale.branditudeglobal.com/interns).
 // Interns: sign in, check in/out, tasks (voice + photos), daily report, leaderboard, internship report for college.
 // Mentors / Branditude team: team list, send & review tasks, attendance register, reports feed.
-import { sb, q, friendly } from "./sb.js";
+import { sb, q, friendly, logout } from "./sb.js";
 import { $, $$, esc, toast, openModal, closeModal, confirmBox, formModal, fmtDate, fmtShort, ico } from "./ui.js";
 
 const IST = "Asia/Kolkata";
@@ -57,7 +57,7 @@ async function boot() {
     main.innerHTML = `<div class="auth-wrap"><div class="auth"><h1 style="font-size:22px">You're not on the intern list yet</h1>
       <p>You're signed in as <b>${esc(S.me.email || "")}</b>. Ask your mentor to add this email in the intern portal, then open this page again.</p>
       <button class="btn" id="so">Sign out</button></div></div>`;
-    return ($("#so").onclick = () => sb.auth.signOut().then(() => signIn()));
+    return ($("#so").onclick = () => logout().then(() => signIn()));
   }
   S.people = await rpc("in_people_public").catch(() => []);
   const want = (location.hash || "").slice(1); if (want) S.tab = want;
@@ -74,7 +74,7 @@ function draw() {
       <div class="row" style="gap:4px"><button class="btn ghost sm" id="in-pw"><span class="long">Change </span>Password</button><button class="btn ghost sm" id="in-out">Sign out</button></div></header>
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
-  $("#in-out").onclick = () => sb.auth.signOut().then(() => { S.me = null; signIn(); });
+  $("#in-out").onclick = () => logout().then(() => { S.me = null; signIn(); });
   $("#in-pw").onclick = () => formModal({ title: "Change password", submitLabel: "Save password",
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");

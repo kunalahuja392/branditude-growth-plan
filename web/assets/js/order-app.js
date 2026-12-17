@@ -3,7 +3,7 @@
 //   restaurant owner / staff (signed in, member of this business): "Restaurant" tab with the live online-orders board
 // Which restaurant: <sub>.fooddeliveryapp.branditudeglobal.com, /r/<sub> (404.html sends it here), ?r=<sub>, or a custom domain.
 // Prices, fees, coupons and distance are always worked out again on the server (fd_quote / fd_place_order).
-import { sb } from "./sb.js";
+import { sb, logout } from "./sb.js";
 import { mountBoard } from "./fd-board.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -422,7 +422,7 @@ document.addEventListener("click", async (e) => {
         addToCart(it.id, oo, i.qty); n++; } if (!n) return toast("Those dishes aren't available right now"); location.hash = ""; return checkout();
     }
     if (a === "deladdr") { await sb.from("fd_addresses").delete().eq("id", id); return drawAddrs(); }
-    if (a === "logout") { await sb.auth.signOut(); S.user = null; return render(); }
+    if (a === "logout") { await logout(); S.user = null; return render(); }
   } catch (err) { toast(err.message || String(err)); }
 });
 async function drawAddrs() {
@@ -499,7 +499,7 @@ document.addEventListener("click", async (e) => {
   const a = b.dataset.m;
   if (a === "veg") { M.veg = !M.veg; return drawMarket(); }
   if (a === "open") { M.open = !M.open; return drawMarket(); }
-  if (a === "logout") { await sb.auth.signOut(); M.user = null; return drawMarket(); }
+  if (a === "logout") { await logout(); M.user = null; return drawMarket(); }
   if (a === "loc") {
     if (!navigator.geolocation) return toast("Location isn't available on this phone");
     b.textContent = "Finding you…";

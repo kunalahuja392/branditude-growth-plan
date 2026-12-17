@@ -5,6 +5,14 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 export const sb = window.__BGP_FAKE_SB__ || createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 });
+// Sign out that always works. After a tab sits open for hours the saved sign-in can expire or the
+// auth lock can hang, and sb.auth.signOut() then errors or never finishes, so the button seemed dead.
+// We try the server sign-out for up to 3 seconds, then clear the saved session ourselves either way.
+export async function logout() {
+  try { await Promise.race([sb.auth.signOut(), new Promise((r) => setTimeout(r, 3000))]); } catch {}
+  try { await Promise.race([sb.auth.signOut({ scope: "local" }), new Promise((r) => setTimeout(r, 1000))]); } catch {}
+  try { for (const k of Object.keys(localStorage)) if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k); } catch {}
+}
 export const configured = !!window.__BGP_FAKE_SB__ || !SUPABASE_URL.includes("YOUR-PROJECT");
 
 // Unwrap { data, error } and throw a readable error

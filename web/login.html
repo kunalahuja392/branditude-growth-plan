@@ -37,6 +37,7 @@ import { sb, configured, friendly } from "./assets/js/sb.js";
 // ?next=/r/<restaurant>#restaurant sends restaurant staff back to their ordering app after signing in (same site only)
 const NEXT = (() => { const n = new URLSearchParams(location.search).get("next") || ""; return /^\/(?!\/)[\w\-./?=&#%]*$/.test(n) ? n : "app.html"; })();
 import { $, $$, esc, phoneInput, readPhone, phoneOk, phoneHint } from "./assets/js/ui.js";
+if (new URLSearchParams(location.search).has("expired")) setTimeout(() => { const o = document.getElementById("ok"); if (o && !o.textContent) o.textContent = "You were signed out because the page was open for a long time. Please sign in again."; }, 0);
 
 const err = (m) => { $("#err").textContent = m || ""; $("#ok").textContent = ""; };
 const ok = (m) => { $("#ok").textContent = m || ""; $("#err").textContent = ""; };
