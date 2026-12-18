@@ -72,7 +72,9 @@ export const prettyPhone = (p) => { const d = String(p || ""); return d.length >
 
 export function toast(msg, kind) {
   const t = document.createElement("div"); t.className = "toast"; if (kind === "error") t.style.background = "var(--bad)";
-  t.textContent = msg; t.setAttribute("role", "status"); document.body.appendChild(t); setTimeout(() => t.remove(), kind === "error" ? 4500 : 2600);
+  t.textContent = msg; t.setAttribute("role", "status");
+  const up = [...document.querySelectorAll(".toast")].reduce((h, x) => h + x.offsetHeight + 8, 0); if (up) t.style.transform = `translate(-50%, -${up}px)`;
+  document.body.appendChild(t); setTimeout(() => t.remove(), kind === "error" ? 4500 : msg.length > 60 ? 4000 : 2600);
 }
 export async function copy(text, label) {
   try { await navigator.clipboard.writeText(text); toast((label || "Copied") + " ✓"); } catch { toast("Couldn't copy. Select and copy it manually.", "error"); }

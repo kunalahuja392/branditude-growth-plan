@@ -167,7 +167,7 @@ const live = () => P.d.bills.filter((b) => b.status !== "void");
 function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
-  const pc = printerCfg(), pr = pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
+  const pc = printerCfg(), pr = pc.mode === "none" ? "🖨️ No printer" : pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
   const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report", "reports"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && (P.x?.channel ? P.x.channel === v : P.x?.kind === v))}">${l}</button>`;
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
     <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}${tab("reports", "Reports")}</nav>
@@ -196,7 +196,7 @@ function tablesView() {
 }
 const billRow = (b) => `<div class="item"><div class="grow"><b>Bill ${b.bill_no} · ${esc(b.table_label)}</b><span class="muted small">${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${b.customer_name ? " · " + esc(b.customer_name) : ""}${(b.payments || []).length ? " · " + b.payments.map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ") : ""}</span></div>
   <span class="pill ${b.nc ? "" : b.status === "paid" ? "good" : b.status === "void" ? "" : "warn"}">${b.status === "void" ? "cancelled" : b.nc ? "complimentary" : b.status === "paid" ? "paid" : "due " + inr(b.due)}</span><b class="num">${inr(b.total)}</b>
-  ${+b.due > 0 && b.status !== "void" && can() ? `<button class="btn sm primary" data-p="collect" data-id="${b.id}">Collect</button>` : ""}<button class="btn sm" data-p="reprint" data-id="${b.id}">Print</button>${b.status !== "void" && ctx().D.me?.role !== "staff" ? `<button class="btn sm ghost" data-p="void" data-id="${b.id}">Cancel</button>` : ""}</div>`;
+  ${+b.due > 0 && b.status !== "void" && can() ? `<button class="btn sm primary" data-p="collect" data-id="${b.id}">Collect</button>` : ""}${b.customer_phone && b.status !== "void" ? `<button class="btn sm" data-p="ebill" data-id="${b.id}" title="Send the bill to the customer on WhatsApp">WhatsApp bill</button>` : ""}<button class="btn sm" data-p="reprint" data-id="${b.id}">Print</button>${b.status !== "void" && ctx().D.me?.role !== "staff" ? `<button class="btn sm ghost" data-p="void" data-id="${b.id}">Cancel</button>` : ""}</div>`;
 const billsView = () => `<div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
 
 // money maths for the screen (the database does the same when it saves the bill)
@@ -260,9 +260,9 @@ function drawCart() {
     ${x.channel ? "" : `<div class="pos-pm" role="radiogroup" aria-label="Payment">${PMS.map(([k, l]) => `<label><input type="radio" name="pos-pm" value="${k}" ${P.pm === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>`}
     <div class="pos-act">
       <button class="btn pos-k" id="pos-kot0" ${can() && P.cart.length ? "" : "disabled"} title="Send to kitchen without printing">KOT${nNew ? ` (${nNew})` : ""}</button>
-      <button class="btn pos-k" id="pos-kot" ${can() && P.cart.length ? "" : "disabled"}>KOT &amp; Print</button>
-      ${x.channel ? `<button class="btn primary pos-cash" id="pos-bill" ${can() && items ? "" : "disabled"}>✓ Close ${APPS[x.channel]} order…</button>` : `<button class="btn pos-k" id="pos-check" ${can() && items ? "" : "disabled"} title="Print the bill to check (table turns blue)">Print bill</button>
-      <button class="btn primary pos-cash" id="pos-save" ${can() && items ? "" : "disabled"}>Save &amp; Print · ${inr(c.total)}</button>`}
+      ${hasPrinter() ? `<button class="btn pos-k" id="pos-kot" ${can() && P.cart.length ? "" : "disabled"}>KOT &amp; Print</button>` : ""}
+      ${x.channel ? `<button class="btn primary pos-cash" id="pos-bill" ${can() && items ? "" : "disabled"}>✓ Close ${APPS[x.channel]} order…</button>` : `${hasPrinter() ? `<button class="btn pos-k" id="pos-check" ${can() && items ? "" : "disabled"} title="Print the bill to check (table turns blue)">Print bill</button>` : ""}
+      <button class="btn primary pos-cash" id="pos-save" ${can() && items ? "" : "disabled"}>Save${PR(" &amp; Print")} · ${inr(c.total)}</button>`}
       <div class="pos-more">${x.channel ? "" : `<button class="btn ghost sm" id="pos-bill" ${can() && items ? "" : "disabled"}>Discount / customer / split…</button>`}
       ${x.table_id && sent.reduce((t, l) => t + l.qty, 0) > 1 ? `<button class="btn ghost sm" id="pos-split" ${can() ? "" : "disabled"}>Split bill</button>` : ""}
       ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move / merge</button>` : ""}</div></div>`;
@@ -325,7 +325,7 @@ function drawAppSettle(el) {
       <div class="g"><span>Order value</span><span class="num">${inr(c.total)}</span></div>
       <div><span>${APPS[x.channel]} commission ${rate}% + GST</span><span class="num">−${inr2(comm)}</span></div><div><span><b>You get</b></span><span class="num"><b>${inr2(c.total - comm)}</b></span></div></div>
     <p class="small muted" style="margin:6px 0">No GST or service charge on this bill: ${APPS[x.channel]} collects GST from the customer. Change the commission in ⚙ Bill settings.</p>
-    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">✓ Close ${APPS[x.channel]} order · print</button></div>`;
+    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">✓ Close ${APPS[x.channel]} order${PR(" · print")}</button></div>`;
   $("#ps-d", el).oninput = (e) => { S.disc = Math.max(0, +e.target.value || 0); const f = document.activeElement?.id; drawCart(); if (f) { const i = $("#" + f); i?.focus(); } };
   el.onclick = (e) => { if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); } };
   $("#ps-go", el).onclick = (e) => guardBtn(e.currentTarget, async () => {
@@ -349,7 +349,7 @@ function drawSettle(el) {
     <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"], ["nc", "NC"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}" ${k === "nc" ? 'title="Complimentary (no charge)"' : ""}>${l}</button>`).join("")}</div>
     ${S.mode === "split" ? `<div class="pos-split">${MODES.map(([k, l]) => `<label>${l}<input data-sp="${k}" type="number" min="0" step="1" value="${S.split[k] || ""}" placeholder="0"></label>`).join("")}<p class="small">${paidSplit === c.total ? `<span style="color:var(--good)">✓ Adds up</span>` : paidSplit < c.total ? `${inr(c.total - paidSplit)} left (stays due)` : `<span style="color:var(--bad)">${inr(paidSplit - c.total)} too much</span>`}</p></div>` : ""}
     ${S.mode === "upi" || (S.mode === "split" && S.split.upi > 0) ? `<div id="ps-qr" class="pos-qr"></div>` : ""}
-    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${nc ? "Save complimentary & print" : S.mode === "unpaid" ? "Save unpaid & print" : S.mode === "split" ? "Settle & print" : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)} · print`}</button></div>`;
+    <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${nc ? "Save complimentary" + PR(" & print") : S.mode === "unpaid" ? "Save unpaid" + PR(" & print") : S.mode === "split" ? "Settle" + PR(" & print") : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)}${PR(" · print")}`}</button></div>`;
   const re = () => { const pos = document.activeElement?.id; drawCart(); if (pos) { const f = $("#" + pos); if (f) { f.focus(); const v = f.value; if (f.setSelectionRange && f.type !== "number") f.setSelectionRange(v.length, v.length); } } };
   const d = $("#ps-d", el); if (d) d.oninput = (e) => { S.disc = +e.target.value || 0; S.pts = Math.min(S.pts, maxPts(S, calc(sentLines(P.x), S.disc, S.pct))); re(); };
   const dt = $("#ps-dt", el); if (dt) dt.onchange = (e) => { S.pct = e.target.value === "percent"; re(); };
@@ -418,7 +418,12 @@ async function settleOnline(S, base) {
 async function refreshOpen() { const x = P.x; await load(); const g = groups().get(x.table_id ? "t:" + x.table_id : "r:" + x.ref); x.orders = g ? g.orders : []; x.total = g ? g.total : 0; if (g) x.label = g.label; drawCart(); drawItems(); }
 const reload = async () => { await load(); draw(); };
 
-const tryPrint = (lines, html) => printReceipt(lines, html).catch((err) => { toast(`Printer: ${err.message}. Opening the normal print window.`, "error"); html(); });
+// Never blocks saving: with no printer (or a Bluetooth printer that isn't connected) the bill / KOT is saved and we just say it wasn't printed.
+const hasPrinter = () => printerCfg().mode !== "none", PR = (t) => (hasPrinter() ? t : "");
+let lastNoPrint = 0;   // say "not printed" at most once every 10 minutes
+const tryPrint = (lines, html) => printReceipt(lines, html)
+  .then((r) => { if (r?.skipped && Date.now() - lastNoPrint > 600000) { lastNoPrint = Date.now(); toast(`Not printed: ${r.skipped.toLowerCase()}. Tap 🖨️ at the top to add one.`); } })
+  .catch((err) => toast(`Saved ✓ · not printed: ${err.message}. Tap 🖨️ Printer to reconnect.`, "error"));
 function printKot(r, cart, x) {
   const when = new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
   return tryPrint([{ text: `KOT ${r.order_no}`, big: true, bold: true }, { text: `${r.label}${x.kind !== "dine_in" ? " - " + x.kind : ""}`, bold: true, big: true }, { text: when }, { rule: true },
@@ -471,6 +476,13 @@ function cancelForm(line) {
 }
 
 // ---------- bill ----------
+// e-bill: the bill as a WhatsApp message to the customer (opens WhatsApp with it typed in; staff press send)
+function ebill(b) {
+  const biz = ctx().D.biz, ph = String(b.customer_phone || "").replace(/\D/g, "");
+  const lines = (b.items || []).map((i) => `${i.qty} x ${i.name}  ${inr(i.amount ?? i.qty * i.price)}`).join("\n");
+  const txt = `*${biz.name}*\nBill ${b.bill_no} · ${new Date(b.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}\n\n${lines}\n\n${+b.discount ? `Discount −${inr(b.discount)}\n` : ""}${+b.tax ? `GST ${inr(b.tax)}\n` : ""}*Total ${inr(b.total)}*${+b.due > 0 ? `\nDue ${inr(b.due)}` : "\nPaid ✓"}\n\n${P.d.settings.bill_footer || "Thank you! Visit again."}`;
+  window.open(`https://wa.me/${ph.length === 10 ? "91" + ph : ph}?text=${encodeURIComponent(txt)}`, "_blank");
+}
 async function printBill(b) {
   const qr = !b.channel && !b.nc && +b.due > 0 ? await billQr(b.due, "Bill " + b.bill_no) : null;
   const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
@@ -689,7 +701,7 @@ function printerForm() {
   const c = printerCfg();
   const m = openModal(`<div class="modal-head"><h2>🖨️ Printer for KOTs and bills</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="small muted" style="margin-top:0">Saved on this phone / computer only. Each device can use its own printer.</p>
-    <div class="list">${[["browser", "Normal print window", "Any printer this device can already print to (Wi-Fi, USB, or Android's print service)."],
+    <div class="list">${[["none", "No printer", "Bills and KOTs are saved without printing. Choose this on phones and tablets that have no printer."], ["browser", "Normal print window", "Any printer this device can already print to (Wi-Fi, USB, or Android's print service)."],
       ["bluetooth", "Bluetooth printer (direct)", bleSupported() ? "For Bluetooth Low Energy thermal printers. Chrome on Android, Windows or Mac. Connect once each time you open the POS." : "This browser can't use Bluetooth. Use Chrome on Android or a computer."],
       ["rawbt", "Bluetooth printer via RawBT app (Android)", "Works with almost every Bluetooth thermal printer, including older ones. Install the free RawBT app, pair the printer in RawBT once, then print from here."]]
       .map(([k, t, d]) => `<label class="item" style="cursor:pointer;align-items:flex-start"><input type="radio" name="pr-mode" value="${k}" ${c.mode === k ? "checked" : ""} ${k === "bluetooth" && !bleSupported() ? "disabled" : ""} style="margin-top:4px;width:auto;flex:none;min-height:0"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
@@ -697,7 +709,7 @@ function printerForm() {
     <label class="check" style="margin-top:12px"><input type="checkbox" id="pr-station" ${station() ? "checked" : ""}> <span><b>Print station:</b> this device prints the KOT of every new QR-menu and online order by itself (keep the POS open on it)</span></label>
     <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
     <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
-  const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "browser";
+  const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "none";
   const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; };
   const save = () => savePrinterCfg({ ...printerCfg(), mode: mode(), width: +$("#pr-w", m).value });
   sync(); m.querySelectorAll('[name="pr-mode"]').forEach((r) => (r.onchange = () => { save(); sync(); }));
@@ -767,6 +779,7 @@ document.addEventListener("click", async (e) => {
     if (a === "printer") return printerForm();
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
     if (a === "reprint") return printBill(b);
+    if (a === "ebill") return ebill(b);
     if (a === "collect") return formModal({ title: `Collect · Bill ${b.bill_no}`, submitLabel: "Save payment", values: { amount: +b.due, mode: "cash" },
       fields: [{ key: "amount", label: `Amount (due ${inr2(b.due)})`, type: "number", required: true, step: "0.01" }, { key: "mode", label: "Paid by", type: "select", options: MODES }],
       onSave: async (v) => { await q(sb.rpc("pos_bill_pay", { p_bill: b.id, p_mode: v.mode, p_amount: +v.amount })); toast("Payment saved"); await reload(); } });

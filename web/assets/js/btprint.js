@@ -1,5 +1,6 @@
-// Receipt printers for KOTs and bills. Three ways, chosen per device (saved in this browser):
-//   "browser"   – normal print window (any printer the phone/PC can print to)          [default]
+// Receipt printers for KOTs and bills. Chosen per device (saved in this browser):
+//   "none"      – no printer: bills and KOTs are saved, nothing is printed                [default until a printer is chosen]
+//   "browser"   – normal print window (any printer the phone/PC can print to)
 //   "bluetooth" – Bluetooth Low Energy thermal printer, straight from Chrome (Android / Windows / Mac Chrome; not iPhone)
 //   "rawbt"     – any Bluetooth thermal printer through the free RawBT app on Android (works with older "classic" Bluetooth printers)
 // KOTs and bills are sent as plain ESC/POS text, 32 characters wide (58 mm) or 48 (80 mm).
@@ -8,7 +9,7 @@ const KEY = "bgp_printer";
 const SERVICES = [0x18f0, 0xff00, 0xffe0, 0xae30, "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "49535343-fe7d-4ae5-8fa9-9fafd205e455", "000018f0-0000-1000-8000-00805f9b34fb"];
 let dev = null, ch = null;
 
-export const printerCfg = () => { try { return { mode: "browser", width: 32, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { mode: "browser", width: 32 }; } };
+export const printerCfg = () => { try { return { mode: "none", width: 32, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { mode: "none", width: 32 }; } };
 export const savePrinterCfg = (c) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch {} };
 export const bleSupported = () => !!navigator.bluetooth;
 export const printerName = () => dev?.name || printerCfg().name || "";
@@ -60,7 +61,8 @@ function sendRawBT(data) { let s = ""; data.forEach((b) => (s += String.fromChar
 // Print lines on the chosen printer. fallbackHtml() is used for the normal print window.
 export async function printReceipt(lines, fallbackHtml) {
   const c = printerCfg();
-  if (c.mode === "bluetooth") return sendBle(escpos(lines, c.width));
+  if (c.mode === "none") return { skipped: "No printer set up on this device" };
+  if (c.mode === "bluetooth") { if (!bleConnected() && !dev) return { skipped: "Bluetooth printer not connected" }; return sendBle(escpos(lines, c.width)); }
   if (c.mode === "rawbt") return sendRawBT(escpos(lines, c.width));
   return fallbackHtml();
 }

@@ -144,9 +144,10 @@ async function printBill() {
   const R = (n) => "Rs." + (+n).toFixed(2);
   await printReceipt([{ text: biz.name, big: true, bold: true, center: true }, ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true }, { left: "BILL (not paid)", right: x.label, bold: true }, { rule: true },
     ...lines.map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.qty * l.price) })), { rule: true }, { left: "TOTAL", right: "Rs." + total, bold: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }], html)
-    .catch((err) => { toast(`Printer: ${err.message}`, "error"); html(); });
+    .then((r) => { if (r?.skipped) toast(`Not printed: ${r.skipped.toLowerCase()}. The counter can print it from the POS.`); else toast("Bill sent to print"); })
+    .catch((err) => toast(`Not printed: ${err.message}`, "error"));
   if (x.table_id || x.ref) await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: x.table_id || null, p_ref: x.table_id ? null : x.ref })).catch(() => {});
-  toast("Bill sent to print"); await load(); draw();
+  await load(); draw();
 }
 function pay() {
   const x = W.x, total = calc(sent(x), x.channel);

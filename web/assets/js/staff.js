@@ -296,8 +296,15 @@ function qrModal() {
     printHTML(`<div style="text-align:center;font-family:system-ui,sans-serif;padding:40px"><h1 style="font-size:34px;margin:0">${esc(ctx().D.biz.name)}</h1><p style="font-size:22px;margin:8px 0 24px">Staff check-in &amp; check-out</p>
       <img src="${img}" style="width:320px;height:320px"><p style="font-size:18px;margin-top:20px">Scan → enter your mobile number and PIN → tap the button</p></div>`); };
 }
+// Used when the browser blocks the print pop-up (common right after saving a bill): print from a hidden frame instead.
+function printInFrame(body, title) {
+  const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; f.title = title;
+  document.body.appendChild(f); const d = f.contentWindow.document;
+  d.open(); d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:0;color:#16203a}@page{margin:6mm}</style></head><body>${body}</body></html>`); d.close();
+  setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { toast("Couldn't open printing. Allow pop-ups for this site.", "error"); } setTimeout(() => f.remove(), 60000); }, 300);
+}
 export function printHTML(body, title = "Print") {
-  const w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to print", "error");
+  const w = window.open("", "_blank"); if (!w) return printInFrame(body, title);
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:0;color:#16203a}@page{margin:12mm}table{border-collapse:collapse;width:100%}td,th{padding:6px 8px;border-bottom:1px solid #ddd;text-align:left;font-size:13px}</style></head><body>${body}<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
   w.document.close();
 }
