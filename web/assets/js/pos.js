@@ -103,15 +103,17 @@ async function loadLive() {
     q(sb.from("menu_items").select("id,name,price,food_type,available,category_id,sort,short_code,options").eq("business_id", b).order("sort").order("name")),
     q(sb.from("menu_categories").select("id,name,sort,active,brand_id").eq("business_id", b).eq("active", true).order("sort")).catch(() => q(sb.from("menu_categories").select("id,name,sort,active").eq("business_id", b).eq("active", true).order("sort"))),
     q(sb.from("menu_settings").select("*").eq("business_id", b).maybeSingle()).catch(() => null),
-    q(sb.from("orders").select("id,order_no,table_id,table_label,kind,pos_ref,channel,channel_ref,source,status,total,created_at,printed_at,customer_name,customer_phone,order_items(id,name,qty,price,note,food_type)").eq("business_id", b).is("bill_id", null).neq("status", "cancelled").gte("created_at", from24).order("created_at")),
+    q(sb.from("orders").select("id,order_no,table_id,table_label,kind,pos_ref,channel,channel_ref,source,status,total,pay_due,created_at,printed_at,customer_name,customer_phone,order_items(id,name,qty,price,note,food_type)").eq("business_id", b).is("bill_id", null).neq("status", "cancelled").gte("created_at", from24).order("created_at")),
     q(sb.from("pos_bills").select("*").eq("business_id", b).gte("created_at", todayStart()).order("created_at", { ascending: false })),
-    q(sb.from("loyalty_programs").select("enabled,points_enabled,point_value,points_min_redeem,points_max_pct,points_per_100").eq("business_id", b).maybeSingle()).catch(() => null),
+    q(sb.from("loyalty_programs").select("*").eq("business_id", b).maybeSingle()).catch(() => null),
     q(sb.from("menu_brands").select("id,name,logo_url,tagline,sort,active").eq("business_id", b).eq("active", true).order("sort")).catch(() => []),
   ]);
   const fd = await q(sb.from("fd_settings").select("accepting,live").eq("business_id", b).maybeSingle()).catch(() => null);
   const [unpaid, links] = await Promise.all([q(sb.from("pos_bills").select("*").eq("business_id", b).in("status", ["unpaid", "partial"]).lt("created_at", todayStart()).order("created_at")).catch(() => []),
     q(sb.from("channel_links").select("channel,outlet_id").eq("business_id", b)).catch(() => [])]);
-  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid, loy: loy || {}, links, brands: brands || [], fd, inbox: P.d?.inbox || [] };
+  // table-QR orders waiting for the customer's UPI payment stay out of the tables until staff confirm the money
+  const awaiting = (open || []).filter((o) => o.status === "pending_payment");
+  P.d = { tables, items, cats, settings: settings || {}, open: (open || []).filter((o) => o.status !== "pending_payment"), awaiting, bills, unpaid, loy: loy || {}, links, brands: brands || [], fd, inbox: P.d?.inbox || [] };
   liveAlerts();
   await loadInbox();
 }
@@ -179,9 +181,25 @@ function draw() { drawMain(); drawSync(); }
 function drawMain() {
   const el = $("#pos-view"); if (!el || !P.d) return;
   if (P.view === "order" && P.x) return drawOrder();
-  el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : P.view === "report" ? `<div id="pos-rep"><div class="loading"><span class="spinner"></span></div></div>` : P.view === "reports" ? `<div id="pos-reps"><div class="loading"><span class="spinner"></span></div></div>` : tablesView()}</div>`;
+  el.innerHTML = topBar() + `<div class="pos-body">${payStrip()}${P.view === "bills" ? billsView() : P.view === "report" ? `<div id="pos-rep"><div class="loading"><span class="spinner"></span></div></div>` : P.view === "reports" ? `<div id="pos-reps"><div class="loading"><span class="spinner"></span></div></div>` : tablesView()}</div>`;
   if (P.view === "report") drawReport();
   if (P.view === "reports") drawReports();
+}
+// QR orders waiting for payment: staff tap "Paid ✓" when the UPI money shows on the soundbox / UPI app
+function payStrip() {
+  const a = P.d.awaiting || []; if (!a.length) return "";
+  const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 1 ? "just now" : m + " min ago"; };
+  return `<div class="pos-await" role="region" aria-label="Waiting for payment"><b>💰 Waiting for payment</b>${a.map((o) => `<div class="pos-await-i">
+    <span><b>${esc(o.table_label || "Counter")}</b> · #${o.order_no} · ${o.order_items.reduce((t, i) => t + +i.qty, 0)} items${o.customer_name ? " · " + esc(o.customer_name) : ""} <span class="muted small">${ago(o.created_at)}</span></span>
+    <b class="num">${inr(o.pay_due || o.total)}</b><button class="btn sm primary" data-p="qrpaid" data-id="${o.id}" ${can() ? "" : "disabled"}>Paid ✓</button><button class="btn sm ghost" data-p="qrcancel" data-id="${o.id}" ${can() ? "" : "disabled"} title="Customer didn't pay">✕</button></div>`).join("")}</div>`;
+}
+async function qrPaid(id) {
+  const o = (P.d.awaiting || []).find((x) => x.id === id); if (!o) return;
+  const b = await q(sb.rpc("pos_qr_paid", { p_order: id, p_mode: "upi" }));
+  printKot({ order_no: b.order_no, label: o.table_label || "Counter" }, (b.items || []).map((i) => ({ name: i.name, qty: +i.qty, note: i.note || "" })), { kind: o.kind || "dine_in" });
+  toast(`✓ Paid ${inr(b.total)} by UPI · order #${b.order_no} sent to the kitchen · bill ${b.bill_no}`);
+  if (b.customer_id && ctx().D.biz?.wa_enabled) sb.functions.invoke("wa-notify", { body: { business_id: BID(), customer_id: b.customer_id } }).catch(() => {});
+  await reload();
 }
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
@@ -200,14 +218,14 @@ const billRow = (b) => `<div class="item"><div class="grow"><b>Bill ${b.bill_no}
 const billsView = () => `<div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
 
 // money maths for the screen (the database does the same when it saves the bill)
-function calc(lines, disc = 0, pct = false, pts = 0, nc = false) {
+function calc(lines, disc = 0, pct = false, pts = 0, nc = false, rw = 0) {
   const st = P.d.settings, sub = lines.reduce((t, l) => t + l.qty * l.price, 0);
-  if (nc) return { sub, disc: sub, serv: 0, tax: 0, round: 0, total: 0, pval: 0 };
-  const d0 = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc)), pval = Math.round(pts * (+P.d.loy.point_value || 1) * 100) / 100, d = d0 + pval;
+  if (nc) return { sub, disc: sub, serv: 0, tax: 0, round: 0, total: 0, pval: 0, rw: 0 };
+  const d0 = pct ? Math.round(sub * Math.min(100, Math.max(0, disc))) / 100 : Math.min(sub, Math.max(0, disc)), rwv = Math.min(+rw || 0, sub - d0), pval = Math.round(pts * (+P.d.loy.point_value || 1) * 100) / 100, d = d0 + rwv + pval;
   if (P.x?.channel) { const t = Math.round(sub - d); return { sub, disc: d0, pval: 0, serv: 0, tax: 0, round: +(t - (sub - d)).toFixed(2), total: t }; }
   const serv = Math.round((sub - d) * (+st.service_charge || 0)) / 100, base = sub - d + serv; let tax = 0, tot = base;
   if (+st.gst_rate) { if (st.gst_inclusive) tax = Math.round((base - base / (1 + st.gst_rate / 100)) * 100) / 100; else { tax = Math.round(base * st.gst_rate) / 100; tot = base + tax; } }
-  const r = Math.round(tot); return { sub, disc: d0, pval, serv, tax, round: +(r - tot).toFixed(2), total: r };
+  const r = Math.round(tot); return { sub, disc: d0, pval, rw: rwv, serv, tax, round: +(r - tot).toFixed(2), total: r };
 }
 const sentLines = (x) => x.orders.flatMap((o) => o.order_items.map((i) => ({ ...i, qty: +i.qty, price: +i.price, src: o.source })));
 const allLines = (x) => [...sentLines(x), ...P.cart];
@@ -334,35 +352,37 @@ function drawAppSettle(el) {
 }
 function drawSettle(el) {
   if (P.x?.channel) return drawAppSettle(el);
-  const S = P.settle, nc = S.mode === "nc", c = calc(sentLines(P.x), S.disc, S.pct, S.pts, nc), L = P.d.loy;
-  const paidSplit = Object.values(S.split).reduce((t, v) => t + v, 0), mp = S.cust && !nc ? maxPts(S, calc(sentLines(P.x), S.disc, S.pct)) : 0;
+  const S = P.settle, nc = S.mode === "nc", rw = nc ? 0 : +(S.loy?.value || 0), c = calc(sentLines(P.x), S.disc, S.pct, S.pts, nc, rw), L = P.d.loy;
+  const paidSplit = Object.values(S.split).reduce((t, v) => t + v, 0), mp = S.cust && !nc ? maxPts(S, calc(sentLines(P.x), S.disc, S.pct, 0, false, rw)) : 0;
   const cust = S.cust ? (S.cust.new ? `<span class="small muted">New customer: saved with this bill${L.points_enabled ? `, earns ${Math.floor((c.total * (+L.points_per_100 || 0)) / 100)} points` : ""}</span>`
       : `<span class="small"><b>${esc(S.cust.name)}</b> · ${S.cust.visits || 0} visit${S.cust.visits === 1 ? "" : "s"}${L.points_enabled ? ` · ⭐ ${S.cust.points || 0} pts` : ""}</span>`) : "";
   el.innerHTML = `<div class="pos-ch"><b>Bill · ${esc(P.x.label)}</b><button class="btn sm ghost" data-set="back">← Order</button></div>
     <div class="pos-cust">${phoneInput("ps-p", { value: S.phone, placeholder: "Customer mobile (for visits & points)" })}<input id="ps-n" value="${esc(S.name)}" placeholder="Name"></div>
     ${cust ? `<div class="pos-custinfo">${cust}${mp > 0 ? `<span class="row" style="gap:6px;flex-wrap:nowrap;margin-left:auto"><input id="ps-pts" type="number" min="0" max="${mp}" value="${S.pts || ""}" placeholder="Use pts" style="width:84px"><button type="button" class="btn sm" data-set="maxpts">Max ${mp}</button></span>` : ""}</div>` : ""}
+    ${loyBox(S, nc)}
     <div class="pos-lines">${sentLines(P.x).map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}</span><span class="num">${inr2(i.qty * i.price)}</span></div>`).join("")}</div>
     ${nc ? `<div class="pos-set"><label>Why complimentary <input id="ps-nc" value="${esc(S.ncWhy)}" placeholder="Staff meal, owner's guest, complaint…" list="ps-ncl"></label><datalist id="ps-ncl"><option>Staff meal</option><option>Owner's guest</option><option>Customer complaint</option><option>Tasting / trial</option></datalist></div>`
       : `<div class="pos-set"><label>Discount <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"><select id="ps-dt" style="width:auto"><option value="amount">₹</option><option value="percent" ${S.pct ? "selected" : ""}>%</option></select></span></label></div>`}
-    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${nc ? `<div><span>Complimentary</span><span class="num">−${inr2(c.sub)}</span></div>` : ""}${!nc && c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.pval ? `<div><span>⭐ ${S.pts} points</span><span class="num">−${inr2(c.pval)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>CGST ${+P.d.settings.gst_rate / 2}% + SGST ${+P.d.settings.gst_rate / 2}%${P.d.settings.gst_inclusive ? " (included)" : ""}</span><span class="num">${P.d.settings.gst_inclusive ? "" : ""}${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
+    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${nc ? `<div><span>Complimentary</span><span class="num">−${inr2(c.sub)}</span></div>` : ""}${!nc && c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.rw ? `<div class="pos-rw"><span>🎟 ${esc(S.loy.label)}</span><span class="num">−${inr2(c.rw)}</span></div>` : ""}${c.pval ? `<div><span>⭐ ${S.pts} points</span><span class="num">−${inr2(c.pval)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>CGST ${+P.d.settings.gst_rate / 2}% + SGST ${+P.d.settings.gst_rate / 2}%${P.d.settings.gst_inclusive ? " (included)" : ""}</span><span class="num">${P.d.settings.gst_inclusive ? "" : ""}${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
       <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
     <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"], ["nc", "NC"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}" ${k === "nc" ? 'title="Complimentary (no charge)"' : ""}>${l}</button>`).join("")}</div>
     ${S.mode === "split" ? `<div class="pos-split">${MODES.map(([k, l]) => `<label>${l}<input data-sp="${k}" type="number" min="0" step="1" value="${S.split[k] || ""}" placeholder="0"></label>`).join("")}<p class="small">${paidSplit === c.total ? `<span style="color:var(--good)">✓ Adds up</span>` : paidSplit < c.total ? `${inr(c.total - paidSplit)} left (stays due)` : `<span style="color:var(--bad)">${inr(paidSplit - c.total)} too much</span>`}</p></div>` : ""}
     ${S.mode === "upi" || (S.mode === "split" && S.split.upi > 0) ? `<div id="ps-qr" class="pos-qr"></div>` : ""}
     <div class="pos-act"><button class="btn primary pos-cash" id="ps-go">${nc ? "Save complimentary" + PR(" & print") : S.mode === "unpaid" ? "Save unpaid" + PR(" & print") : S.mode === "split" ? "Settle" + PR(" & print") : `✓ ${MODES.find((m) => m[0] === S.mode)[1]} ${inr(c.total)}${PR(" · print")}`}</button></div>`;
-  const re = () => { const pos = document.activeElement?.id; drawCart(); if (pos) { const f = $("#" + pos); if (f) { f.focus(); const v = f.value; if (f.setSelectionRange && f.type !== "number") f.setSelectionRange(v.length, v.length); } } };
+  const re = () => { const pos = document.activeElement?.id; drawCart(); if (pos) { const f = $("#" + pos); if (f) { f.focus(); const v = f.value; if (f.setSelectionRange && /^(text|search|tel)$/.test(f.type)) f.setSelectionRange(v.length, v.length); } } };
   const d = $("#ps-d", el); if (d) d.oninput = (e) => { S.disc = +e.target.value || 0; S.pts = Math.min(S.pts, maxPts(S, calc(sentLines(P.x), S.disc, S.pct))); re(); };
   const dt = $("#ps-dt", el); if (dt) dt.onchange = (e) => { S.pct = e.target.value === "percent"; re(); };
   const ncI = $("#ps-nc", el); if (ncI) ncI.oninput = (e) => (S.ncWhy = e.target.value);
   const pi = $("#ps-pts", el); if (pi) pi.oninput = (e) => { S.pts = Math.max(0, Math.min(mp, Math.floor(+e.target.value || 0))); re(); };
   $("#ps-n", el).oninput = (e) => (S.name = e.target.value);
-  const ph = $("#ps-p", el); ph.oninput = async () => { S.phone = ph.value; const had = S.cust?.phone; await findCustomer(S); if ((S.cust?.phone || null) !== (had || null)) re(); };
+  const ph = $("#ps-p", el); ph.oninput = async () => { S.phone = ph.value; const had = S.cust?.phone; await findCustomer(S); if ((S.cust?.phone || null) !== (had || null)) { await loyPreview(S); re(); } };
+  const gc = $("#ps-give", el); if (gc) gc.onchange = async () => { S.give = gc.checked; await loyPreview(S); re(); };
   el.onclick = (e) => { const b = e.target.closest("[data-pm]"); if (b) { S.mode = b.dataset.pm; if (S.mode === "split" && !paidSplit) S.split.cash = calc(sentLines(P.x), S.disc, S.pct, S.pts).total; drawCart(); }
     if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); }
     if (e.target.closest('[data-set="maxpts"]')) { S.pts = mp; re(); } };
   el.oninput = (e) => { if (e.target.dataset.sp) { S.split[e.target.dataset.sp] = +e.target.value || 0; re(); } };
   $("#ps-go", el).onclick = (e) => guardBtn(e.currentTarget, () => { S.phone = readPhone("ps-p", el) || ""; return settle(S); });
-  if (S.phone && !S.cust) findCustomer(S).then(() => { if (S.cust && P.settle === S) re(); });
+  if (S.phone && !S.cust) findCustomer(S).then(() => loyPreview(S)).then(() => { if (S.cust && P.settle === S) re(); });
   const qb = $("#ps-qr", el); if (qb) showQr(qb, S, S.mode === "split" ? S.split.upi : c.total, "Bill " + P.x.label);
 }
 const newSettle = () => { const o = (P.x?.orders || []).find((y) => y.customer_phone); return { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: o?.customer_name || "", phone: o?.customer_phone || "", pts: 0, cust: null, ncWhy: "" }; };
@@ -373,6 +393,19 @@ async function findCustomer(S) {
   if (S.cust?.phone === ph) return;
   const c = await q(sb.from("customers").select("id,name,phone,visits,points,last_visit").eq("business_id", BID()).eq("phone", ph).maybeSingle()).catch(() => null);
   S.cust = c || { phone: ph, new: true }; if (c && !S.name) S.name = c.name; S.pts = 0;
+}
+// Loyalty card on this bill: "Give loyalty card" tick (cards on request), this visit's reward (e.g. 20% off coffee) worked out by the server
+async function loyPreview(S) {
+  if (!P.d.loy?.enabled || !S.cust || P.x?.channel) { S.loy = null; return; }
+  S.loy = await q(sb.rpc("pos_loyalty_preview", { p_business: BID(), p_phone: S.cust.phone, p_table: P.x.table_id || null, p_ref: P.x.table_id ? "" : P.x.ref, p_give: !!S.give })).catch(() => null);
+}
+function loyBox(S, nc) {
+  const l = S.loy; if (!l?.on || nc) return "";
+  const exp = l.expires ? ` · card valid till ${new Date(l.expires + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : "";
+  const next = l.next ? ` Next: ${l.next.type === "percent" ? +l.next.value + "% off" : l.next.type === "flat" ? "₹" + +l.next.value + " off" : (l.next.note || "a free treat")}${l.scope ? (l.next.type === "free" ? "" : " " + l.scope) : ""} on visit ${l.next.visit_no}.` : "";
+  const tick = l.optin && !l.has_card ? `<label class="check pos-give"><input type="checkbox" id="ps-give" ${S.give ? "checked" : ""}> <span><b>🎟 Give loyalty card to this customer</b>${l.expired ? " (their last card expired)" : ""}${l.days ? ` · valid ${l.days} days` : ""}</span></label>` : "";
+  const status = l.has_card || l.give ? `<div class="pos-loy">🎟 <b>Visit ${l.visit_no} of ${l.of}</b>${+l.value > 0 ? ` · ${esc(l.label)} <b>−${inr2(l.value)}</b>` : l.need_items ? ` · ${esc(l.label)} (add a ${esc(l.scope || "qualifying item")} to use it)` : ""}${exp}.${next}</div>` : "";
+  return tick || status ? `<div class="pos-loyw">${tick}${status}</div>` : "";
 }
 const maxPts = (S, c) => { const L = P.d.loy; if (!L.points_enabled || !S.cust?.points || S.cust.points < (+L.points_min_redeem || 0)) return 0;
   return Math.max(0, Math.min(S.cust.points, Math.floor(((c.sub - c.disc) * (+L.points_max_pct || 50)) / 100 / (+L.point_value || 1)))); };
@@ -398,7 +431,7 @@ async function settleOffline(S, base) {
 }
 async function settle(S) {
   const x = P.x;
-  const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "", points_use: S.pts || 0 };
+  const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "", points_use: S.pts || 0, give_card: !!S.give };
   if (P.offline || oq().length || String(x.ref || "").startsWith("off-")) return settleOffline(S, base);
   try { return await settleOnline(S, base); } catch (e) { if (!isNet(e)) throw e; P.offline = true; return settleOffline(S, base); }
 }
@@ -412,6 +445,7 @@ async function settleOnline(S, base) {
   const upiPaid = (b.payments || []).some((p) => p.mode === "upi"), qid = S.qr?.id || x.qr;
   if (upiPaid && qid) await q(sb.rpc("pos_bill_qr", { p_bill: b.id, p_qr: qid })).catch(() => {});
   else if (upiPaid) { const pk = await pickQr(BID(), (b.payments || []).filter((p) => p.mode === "upi").reduce((t, p) => t + +p.amount, 0)); if (pk) await q(sb.rpc("pos_bill_qr", { p_bill: b.id, p_qr: pk.id })).catch(() => {}); }
+  if (b.customer_id && !b.nc && ctx().D.biz?.wa_enabled) sb.functions.invoke("wa-notify", { body: { business_id: BID(), customer_id: b.customer_id } }).catch(() => {});
   printBill(b); toast(b.nc ? `Bill ${b.bill_no} saved as complimentary` : (b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`) + (+b.points_earned ? ` · ⭐ +${b.points_earned} points` : ""));
   P.view = "tables"; P.x = null; P.settle = null; await reload();
 }
@@ -492,14 +526,14 @@ async function printBill(b) {
   const lines = [{ text: head, big: true, bold: true, center: true }, ...(BB.length === 1 && BB[0].tagline ? [{ text: BB[0].tagline, center: true }] : []), ...(sub ? [{ text: "by " + biz.name, center: true }] : []), ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true },
     { left: `Bill ${b.bill_no}`, right: b.table_label }, { text: when }, ...(b.customer_name ? [{ text: b.customer_name + (b.customer_phone ? " " + b.customer_phone.slice(-10) : "") }] : []), ...(b.nc ? [{ text: "COMPLIMENTARY: " + (b.nc_reason || ""), bold: true }] : []), { rule: true },
     ...(b.items || []).map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.amount) })), { rule: true }, { left: "Subtotal", right: R(b.subtotal) },
-    ...(+b.discount - +(b.points_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0)) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
+    ...(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0)) }] : []), ...(+b.reward_value ? [{ left: "Loyalty: " + String(b.reward_label || "").replace(/^Loyalty /, ""), right: "-" + R(b.reward_value) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
     ...(+b.tax ? [...(incl ? [{ left: "Taxable value", right: R(+b.total - +b.round_off - +b.tax) }] : []), { left: `CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
     { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
     ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
   return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center">${BB.some((x) => x.logo_url) ? `<div style="display:flex;justify-content:center;gap:10px;margin-bottom:4px">${BB.filter((x) => x.logo_url).map((x) => `<img src="${esc(x.logo_url)}" alt="" style="height:48px;max-width:${BB.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1)">`).join("")}</div>` : ""}<b style="font-size:17px">${esc(head)}</b>${BB.length === 1 && BB[0].tagline ? `<br>${esc(BB[0].tagline)}` : ""}${sub ? `<br><small>by ${esc(biz.name)}</small>` : ""}${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
-    ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0))) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${incl ? row("Taxable value", inr2(+b.total - +b.round_off - +b.tax)) : ""}${row(`CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
+    ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) - +(b.reward_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0))) : ""}${+b.reward_value ? row("Loyalty: " + esc(String(b.reward_label || "").replace(/^Loyalty /, "")), "−" + inr2(b.reward_value)) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${incl ? row("Taxable value", inr2(+b.total - +b.round_off - +b.tax)) : ""}${row(`CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
     ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}${qr ? qr.html : ""}<hr>
     <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`));
 }
@@ -564,7 +598,9 @@ const station = () => { try { return localStorage.getItem("bgp_pos_station") ===
 function chime() { try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.22, 0.44].forEach((t, i) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = [880, 1175, 1397][i]; g.gain.setValueAtTime(0.25, c.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + t + 0.2); o.connect(g).connect(c.destination); o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.22); }); } catch {} }
 function liveAlerts() {
   const ext = P.d.open.filter((o) => o.source && o.source !== "pos" && o.status === "new");
-  if (!P.seen) { P.seen = new Set(P.d.open.map((o) => o.id)); return; }
+  if (!P.seen) { P.seen = new Set([...P.d.open, ...P.d.awaiting].map((o) => o.id)); return; }
+  const freshPay = P.d.awaiting.filter((o) => !P.seen.has(o.id)); P.d.awaiting.forEach((o) => P.seen.add(o.id));
+  if (freshPay.length) { chime(); freshPay.forEach((o) => toast(`💰 QR order #${o.order_no} · ${o.table_label || "Counter"} · waiting for UPI ${inr(o.pay_due || o.total)}. Tap Paid ✓ when the money comes in.`)); }
   const fresh = ext.filter((o) => !P.seen.has(o.id)); P.d.open.forEach((o) => P.seen.add(o.id));
   if (!fresh.length) return;
   chime();
@@ -722,16 +758,21 @@ function printerForm() {
 }
 function settingsForm() {
   const s = P.d.settings;
-  formModal({ title: "Bill settings", submitLabel: "Save", values: { z_out: P.d.links.find((l) => l.channel === "zomato")?.outlet_id || "", s_out: P.d.links.find((l) => l.channel === "swiggy")?.outlet_id || "", z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
+  formModal({ title: "Bill settings", submitLabel: "Save", values: { qpf: !!s.qr_pay_first, qupi: s.qr_upi || "", qupin: s.qr_upi_name || "", z_out: P.d.links.find((l) => l.channel === "zomato")?.outlet_id || "", s_out: P.d.links.find((l) => l.channel === "swiggy")?.outlet_id || "", z_on: !!s.channels?.zomato?.on, z_c: s.channels?.zomato?.commission ?? 25, s_on: !!s.channels?.swiggy?.on, s_c: s.channels?.swiggy?.commission ?? 25, gst_rate: String(+s.gst_rate || 0), gst_inclusive: !!s.gst_inclusive, service_charge: +s.service_charge || 0, gstin: s.gstin || "", bill_footer: s.bill_footer || "" },
     fields: [{ key: "gst_rate", label: "GST on food", type: "select", options: [["0", "No GST"], ["5", "5% (most restaurants)"], ["12", "12%"], ["18", "18%"], ["28", "28%"]] },
       { key: "gst_inclusive", label: "Menu prices already include GST", type: "checkbox" },
       { key: "service_charge", label: "Service charge %", type: "number", min: 0, max: 20, step: "0.5", help: "Optional. Customers can ask to remove it, so keep 0 unless you show it on the menu." },
       { key: "gstin", label: "GSTIN (printed on the bill)", placeholder: "Optional" }, { key: "bill_footer", label: "Line at the bottom of the bill", full: true, placeholder: "Thank you! Visit again." },
+      { key: "qpf", label: "Table QR orders: customer pays first by UPI", type: "checkbox", full: true, help: "The customer pays your UPI from their phone; the order waits at the top of the POS until staff tap Paid ✓ (when your soundbox or UPI app shows the money). Then the KOT prints and the bill is saved as paid." },
+      { key: "qupi", label: "Your UPI ID for table orders", placeholder: "e.g. dripincafe@okicici", help: "From your UPI / soundbox app. Money goes straight to you, no gateway fees." }, { key: "qupin", label: "Name shown in the UPI app", placeholder: "Your café's name" },
       { key: "z_on", label: "Take Zomato orders in the POS", type: "checkbox" }, { key: "z_c", label: "Zomato commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Zomato contract. 18% GST is added on top." },
       { key: "s_on", label: "Take Swiggy orders in the POS", type: "checkbox" }, { key: "s_c", label: "Swiggy commission %", type: "number", min: 0, max: 60, step: "0.5", help: "From your Swiggy contract. 18% GST is added on top." },
       { key: "z_out", label: "Zomato restaurant ID (for automatic orders)", placeholder: "e.g. 19876543", help: "Leave blank until Branditude's Zomato link is live. Find it in the Zomato partner app." },
       { key: "s_out", label: "Swiggy restaurant ID (for automatic orders)", placeholder: "e.g. 445566", help: "Leave blank until Branditude's Swiggy link is live." }],
-    onSave: async (v) => { await q(sb.from("menu_settings").upsert({ business_id: BID(), gst_rate: +v.gst_rate, gst_inclusive: !!v.gst_inclusive, service_charge: +v.service_charge || 0, gstin: (v.gstin || "").trim().toUpperCase(), bill_footer: (v.bill_footer || "").trim(), updated_at: new Date().toISOString(),
+    onSave: async (v) => {
+      const upi = String(v.qupi || "").trim().toLowerCase();
+      if (v.qpf && !/^[a-z0-9._-]{2,}@[a-z][a-z0-9.]{1,}$/.test(upi)) throw new Error("Enter your UPI ID (like name@okicici) to take payments on table orders");
+      await q(sb.from("menu_settings").upsert({ business_id: BID(), qr_pay_first: !!v.qpf, qr_upi: upi, qr_upi_name: String(v.qupin || "").trim().slice(0, 40), gst_rate: +v.gst_rate, gst_inclusive: !!v.gst_inclusive, service_charge: +v.service_charge || 0, gstin: (v.gstin || "").trim().toUpperCase(), bill_footer: (v.bill_footer || "").trim(), updated_at: new Date().toISOString(),
         channels: { zomato: { on: !!v.z_on, commission: Math.min(60, Math.max(0, +v.z_c || 0)) }, swiggy: { on: !!v.s_on, commission: Math.min(60, Math.max(0, +v.s_c || 0)) } } }));
       for (const [ch, val] of [["zomato", v.z_out], ["swiggy", v.s_out]]) {
         const id = String(val || "").trim().replace(/\s+/g, "").slice(0, 64), had = P.d.links.find((l) => l.channel === ch)?.outlet_id || "";
@@ -777,6 +818,9 @@ document.addEventListener("click", async (e) => {
     if (a === "openclose") return toggleOpen();
     if (a === "stock") { P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
+    if (a === "qrpaid") return guardBtn(el, () => qrPaid(id));
+    if (a === "qrcancel") { if (!(await confirmBox("Cancel this order?", "Do this only if the customer didn't pay and left. The order is removed.", "Cancel order", { danger: true }))) return;
+      await q(sb.rpc("pos_qr_cancel", { p_order: id })); toast("Order cancelled"); return reload(); }
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
     if (a === "reprint") return printBill(b);
     if (a === "ebill") return ebill(b);

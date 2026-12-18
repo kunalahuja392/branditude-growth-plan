@@ -218,7 +218,7 @@ export const statusPill = (s) => { const m = { trial: "info", active: "good", wo
   return `<span class="pill ${m[s] ?? ""}">${esc(String(s).replace(/_/g, " "))}</span>`; };
 
 /* ---------- loyalty card (shared by business + customer portals) ---------- */
-export const THEMES = { saffron: ["#e2701b", "#9a3d0a"], ink: ["#16203a", "#3d4f86"], emerald: ["#0f766e", "#073b35"], plum: ["#7c2d6b", "#3b1240"], rose: ["#d1495b", "#7a1f2e"] };
+export const THEMES = { saffron: ["#e2701b", "#9a3d0a"], ink: ["#16203a", "#3d4f86"], emerald: ["#0f766e", "#073b35"], plum: ["#7c2d6b", "#3b1240"], rose: ["#d1495b", "#7a1f2e"], espresso: ["#7a4a24", "#2b170a"] };
 export const rwLabel = (r) => (!r ? "" : r.note && r.note.trim() ? r.note.trim() : r.type === "percent" ? `${+r.value}% off${+r.max_discount ? ` (up to ${inr(r.max_discount)})` : ""}` : r.type === "flat" ? `${inr(r.value)} off` : "Free gift");
 export const rwShort = (r) => (r.type === "percent" ? `${+r.value}%` : r.type === "flat" ? `₹${+r.value}` : "Free");
 export const rewardAt = (rewards, n) => (rewards || []).find((r) => +r.visit_no === n) || null;

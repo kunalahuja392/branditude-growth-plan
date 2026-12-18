@@ -1,4 +1,5 @@
 // Business portal: everything a shop owner manages (customers, loyalty, reviews, offers, WhatsApp, billing)
+import { logoField } from "./logo.js";
 import { sb, q, friendly } from "./sb.js";
 import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtShort, fmtDT, ago, daysSince, daysToBirthday, todayISO, normPhone, prettyPhone, phoneInput, readPhone, phoneOk, phoneHint, ccOptions, toast, copy,
   openModal, closeModal, modalOpen, confirmBox, formModal, ico, shell, barChart, statusPill, THEMES, rwLabel, rwShort, rewardAt, nextReward, loyaltyCard } from "./ui.js";
@@ -184,7 +185,7 @@ async function reload(...keys) {
     reminders: async () => (D.reminders = await q(sb.from("reminders").select("*").eq("business_id", BID).order("due"))),
     rhythm: loadRhythm,
     visits: async () => (D.visits = await q(sb.from("visits").select("*").eq("business_id", BID).gte("created_at", new Date(Date.now() - 60 * 864e5).toISOString()).order("created_at", { ascending: false }))),
-    loyalty: async () => { D.prog = (await q(sb.from("loyalty_programs").select("*").eq("business_id", BID).maybeSingle())) || { enabled: false, name: "Loyalty card", stamps: 10, theme: "saffron" }; D.rewards = await q(sb.from("loyalty_rewards").select("*").eq("business_id", BID).order("visit_no")); },
+    loyalty: async () => { D.menuCats = await q(sb.from("menu_categories").select("id,name,sort").eq("business_id", BID).order("sort")).catch(() => []); D.prog = (await q(sb.from("loyalty_programs").select("*").eq("business_id", BID).maybeSingle())) || { enabled: false, name: "Loyalty card", stamps: 10, theme: "saffron" }; D.rewards = await q(sb.from("loyalty_rewards").select("*").eq("business_id", BID).order("visit_no")); },
     wallet: async () => { const w = await q(sb.from("wa_wallets").select("balance,utility_balance").eq("business_id", BID).maybeSingle()); D.wallet = w?.balance ?? 0; D.walletU = w?.utility_balance ?? 0; },
   };
   await Promise.all(keys.map((k) => map[k]()));
@@ -507,10 +508,24 @@ VIEWS.loyalty = () => {
     </form>
     <div class="card"><div class="card-head"><h2>What customers see</h2><span class="muted small">example: 3 visits</span></div><div id="ly-preview" style="display:flex;justify-content:center">${loyaltyCard({ bizName: D.biz.name, prog: L, rewards: L.rewards, customer: sample(N) })}</div></div>
   </div>
+  ${rulesCard()}
   ${pointsCard()}
 `;
 };
 // Loyalty points: earn on every bill, use as money off. Optional, works with or without the stamp card.
+// Card rules: cards on request (POS tick), validity, which menu categories the rewards apply to, reward worked out on the POS bill
+function rulesCard() {
+  if (D.menuCats === undefined) { D.menuCats = []; sb.from("menu_categories").select("id,name,sort").eq("business_id", BID).order("sort").then(({ data }) => { if (data?.length) { D.menuCats = data; if (location.hash.includes("loyalty")) render(); } }); }
+  const p = D.prog || {}, picked = new Set(p.reward_categories || []), cats = D.menuCats || [];
+  return `<form class="card" id="lr-form" onsubmit="return false" style="margin-top:16px"><div class="card-head"><h2>Card rules</h2></div>
+    <label class="check"><input type="checkbox" id="lr-optin" ${p.card_optin ? "checked" : ""}> <span><b>Give cards on request</b>: only customers you give a card to (tick "Give loyalty card" on the POS bill) collect visits</span></label>
+    <div class="fields" style="margin-top:12px"><div class="field"><label for="lr-days">Card valid for (days)</label><input id="lr-days" type="number" min="0" max="3650" value="${+p.card_days || 0}"><span class="help">0 = never expires. An expired card starts again from visit 1.</span></div>
+      <div class="field"><label for="lr-scope">Rewards are on</label><input id="lr-scope" value="${esc(p.reward_scope || "")}" placeholder="e.g. coffee" maxlength="40"><span class="help">Shown as "20% off coffee". Leave empty for the whole bill.</span></div></div>
+    ${cats.length ? `<fieldset style="border:0;padding:0;margin:12px 0 0"><legend class="small" style="font-weight:700;margin-bottom:6px">Only these menu sections get the reward (none ticked = whole bill)</legend>
+      <div class="row" style="flex-wrap:wrap;gap:6px 16px">${cats.map((c) => `<label class="check"><input type="checkbox" data-lrcat="${c.id}" ${picked.has(c.id) ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</div></fieldset>` : ""}
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="lr-pos" ${p.pos_rewards ? "checked" : ""}> <span><b>POS takes the reward off the bill by itself</b> (visit 1 → 10% off, and so on)</span></label>
+    <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="lr-save" ${canWrite() ? "" : "disabled"}>Save card rules</button></div></form>`;
+}
 function pointsCard() {
   const P = D.prog || {}, on = !!P.points_enabled, val = (k, d) => esc(P[k] ?? d);
   return `<div class="card" style="margin-top:16px" id="pt-card"><div class="card-head"><h2>⭐ Loyalty points</h2><label class="check" style="margin:0"><input type="checkbox" id="pt-on" ${on ? "checked" : ""}> Points on</label></div>
@@ -959,6 +974,7 @@ VIEWS.profile = () => { const b = D.biz;
   <div class="card" style="max-width:820px;margin-top:16px"><div class="card-head"><h2>Your keywords</h2><div class="row" style="gap:8px"><button class="btn sm" data-a="kw-auto" ${canWrite() ? "" : "disabled"}>${ico("spark")} Create again</button><a class="btn sm ghost" href="#seo">Edit</a></div></div>
     <p class="small muted" style="margin-top:-6px">Made from your profile. Short ones appear as "what did you like?" options when happy customers write a Google review; local search phrases are used in your Google posts and descriptions.</p>
     <div class="chips" id="kw-list" style="margin-top:8px"><span class="muted small">Loading…</span></div></div>
+  ${["owner", "admin"].includes(D.me?.role) ? `<div class="card" style="max-width:820px;margin-top:16px"><div class="card-head"><h2>Logo</h2></div><div id="bz-logo"></div></div>` : ""}
   ${["owner", "admin"].includes(D.me?.role) ? `<div class="card" style="max-width:820px;margin-top:16px" id="orep"><div class="card-head"><h2>Daily report on WhatsApp</h2></div><span class="muted small">Loading…</span></div>` : ""}
   ${phoneLinkHTML(C.user)}
   <div class="card" style="max-width:820px;margin-top:16px"><div class="card-head"><h2>Account</h2></div><dl class="kv"><dt>Signed in as</dt><dd>${esc(C.user.email || C.user.phone || "")}</dd><dt>Feedback page</dt><dd><a href="${esc(feedbackLink())}" target="_blank" rel="noopener">${esc(feedbackLink())}</a></dd></dl></div>`; };
@@ -978,7 +994,7 @@ async function autoKeywords(quiet) {
     try { await q(sb.from("business_keywords").insert({ business_id: BID, keyword: k, source: svc.includes(k) ? "own" : "suggested" })); n++; } catch {} }
   if (!quiet || n) toast(n ? `${n} keywords added from your services${j?.fallback ? " (AI keywords switch on once the Groq key is added)" : ""}` : (j?.error || "No new keywords")); drawKwList();
 }
-after.profile = () => { drawKwList(); drawOwnerReport(); bindPhoneLink(async () => { const { data } = await sb.auth.getUser(); if (data?.user) C.user = data.user; render(); });
+after.profile = () => { drawKwList(); drawOwnerReport(); const lg = $("#bz-logo"); if (lg) logoField(lg, BID, D.biz.logo_url || "", (u) => { D.biz.logo_url = u; }); bindPhoneLink(async () => { const { data } = await sb.auth.getUser(); if (data?.user) C.user = data.user; render(); });
   $("#prof").onsubmit = async (e) => { e.preventDefault();
   const before = [D.biz.description, D.biz.services, D.biz.city, D.biz.locality].join("|");
   const extra = {}; if ("description" in D.biz) { extra.description = $("#p-desc").value.trim(); extra.services = $("#p-svc").value.trim(); }
@@ -1401,6 +1417,9 @@ document.addEventListener("click", async (e) => {
       case "ly-add": { lyRead(); const used = new Set(LD.mids.map((r) => r.visit_no)); let v = 1; while (used.has(v) && v < LD.stamps - 1) v++; if (!used.has(v) && v < LD.stamps) LD.mids.push({ visit_no: v, type: "percent", value: 10, max_discount: 0, note: "" }); LD.mids.sort((x, y) => x.visit_no - y.visit_no); render(); break; }
       case "ly-del": lyRead(); LD.mids.splice(+id, 1); render(); break;
       case "ly-reset": LD = null; render(); break;
+      case "lr-save": { const v = { card_optin: $("#lr-optin").checked, card_days: +$("#lr-days").value || 0, reward_scope: $("#lr-scope").value.trim(), pos_rewards: $("#lr-pos").checked,
+          ...(document.querySelector("[data-lrcat]") ? { reward_categories: [...document.querySelectorAll("[data-lrcat]:checked")].map((x) => x.dataset.lrcat) } : {}) };
+        await q(sb.rpc("save_loyalty_rules", { p_business: BID, p: v })); await reload("loyalty"); toast("Card rules saved"); render(); break; }
       case "ly-save": lyRead(); await q(sb.rpc("save_loyalty", { p_business: BID, p: compiled() })); await reload("loyalty"); LD = null; toast("Loyalty card saved"); render(); break;
       case "wa-one": await waOne(cust(), el.dataset.tpl); break;
       case "pts-adjust": ptsAdjust(cust()); break;

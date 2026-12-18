@@ -721,3 +721,15 @@ body.pos-mode{background:#eef0f3}
 .seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
 .rep-tbl{max-height:62vh;overflow:auto}.rep-tbl table{min-width:0}.rep-tbl thead th{position:sticky;top:0;background:var(--card);z-index:1}.rep-tbl tfoot th{background:var(--soft)}
 @media (max-width:900px){.pos-open{order:-1}}
+
+/* POS: loyalty card on the bill, and table-QR orders waiting for UPI payment (19 Dec) */
+.pos-loyw{margin-bottom:6px;display:grid;gap:6px}
+.pos-give{padding:8px 10px;border:1.5px dashed var(--accent);border-radius:10px;background:var(--paper);align-items:flex-start}
+.pos-give input{margin-top:2px}
+.pos-loy{padding:8px 10px;border-radius:10px;background:#fff6e5;color:#6b4a00;font-size:13px;line-height:1.4}
+.pos-rw span:first-child{color:#8a5a00}
+.pos-await{display:grid;gap:8px;padding:12px 14px;margin:0 0 14px;border-radius:14px;background:#fff6e5;border:1.5px solid #f0c36a}
+.pos-await>b{font-size:14px}
+.pos-await-i{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--paper)}
+.pos-await-i .num{font-size:16px}
+@media (max-width:560px){.pos-await-i{grid-template-columns:1fr auto auto}.pos-await-i>span{grid-column:1/-1}}

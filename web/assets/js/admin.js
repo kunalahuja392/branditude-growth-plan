@@ -1,4 +1,5 @@
 // Agency portal: super admin + team
+import { logoField } from "./logo.js";
 import { sb, q } from "./sb.js";
 import { phoneLinkHTML, bindPhoneLink } from "./phone-link.js";
 import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtDT, ago, daysSince, toast, openModal, closeModal, confirmBox, formModal, ico, shell, barChart, hbars, statusPill, prettyPhone, copy, todayISO } from "./ui.js";
@@ -184,6 +185,7 @@ async function openBiz(id) {
     <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px">
       ${[["Customers", nfmt(rep.customers)], ["New customers", nfmt(rep.new_customers_30d)], ["Visits", nfmt(rep.visits_30d)], ["Revenue logged", inr(rep.revenue_30d)], ["Reviews earned", `${rep.reviews_reviewed} of ${rep.reviews_asked} asked`], ["Avg rating", rep.avg_rating_30d ?? "–"], ["Open complaints", rep.complaints_open], ["Loyalty rewards", rep.loyalty_rewards_30d], ["WhatsApp", `${nfmt(rep.wa_balance ?? 0)} credits · ${rep.wa_sent_30d} sent`]].map(([k, v]) => `<div class="card" style="padding:12px"><div class="muted small">${k}</div><b class="num">${v}</b></div>`).join("")}
     </div>
+    <h3 style="margin:18px 0 8px">Logo</h3><div id="bz-logo"></div>
     <h3 style="margin:18px 0 8px">Account</h3>
     <div class="fields">
       <div class="field"><label for="bz-status">Status</label><select id="bz-status">${["trial", "pending_payment", "active", "paused", "cancelled"].map((s) => `<option value="${s}" ${b.status === s ? "selected" : ""}>${s.replace("_", " ")}</option>`).join("")}</select></div>
@@ -205,6 +207,7 @@ async function openBiz(id) {
     <h3 style="margin:18px 0 8px">Payments</h3>
     ${pays.length ? `<div class="list">${pays.map((p) => `<div class="item small"><div class="grow"><b>${esc(p.description)}</b><span class="muted">${fmtDT(p.created_at)}${p.utr ? " · UTR " + esc(p.utr) : ""}</span></div><span class="num">${inr2(p.total)}</span>${statusPill(p.status)}</div>`).join("")}</div>` : `<div class="empty">No payments.</div>`}`, { wide: true });
   drawBizBackups(m, id, b.name);
+  logoField(m.querySelector("#bz-logo"), id, b.logo_url || "", (u) => { b.logo_url = u; });
   m.querySelector("#bz-save").onclick = async () => {
     try { await q(sb.rpc("admin_update_business", { p_business: id, p: { status: $("#bz-status").value, package_id: $("#bz-pkg").value, billing: $("#bz-bill").value, subscription_ends: $("#bz-ends").value, category_id: $("#bz-cat").value, wa_enabled: $("#bz-wa").checked, lifetime: $("#bz-life").checked, wa_phone_number_id: $("#bz-waid").value.trim(),
       addon_modules: [...m.querySelectorAll("[data-addon]:checked")].map((x) => x.dataset.addon) } }));

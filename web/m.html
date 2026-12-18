@@ -58,6 +58,12 @@
   .callgrid button{border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:18px 8px;font:700 15px var(--body);cursor:pointer}
   .callgrid button span{display:block;font-size:26px;margin-bottom:4px}
   .foot{max-width:760px;margin:24px auto 0;padding:0 14px;color:var(--ink-3);font-size:13px}
+.mh-logo{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#fff;flex:none;margin-right:8px}
+.pay1{max-width:440px;margin:0 auto}.pay1-k{font-weight:700;color:var(--muted);margin:0 0 4px}
+.pay1-go{display:flex;justify-content:center;width:100%;margin:6px 0 4px;font-size:18px;padding:16px}
+.pay1-qr{display:grid;justify-items:center;gap:6px;margin:14px 0;padding:14px;border-radius:16px;background:#fff;border:1px solid var(--line)}
+.pay1-qr #pay-qr img,.pay1-qr #pay-qr canvas{display:block}
+.pay1-wait{display:flex;gap:10px;align-items:center;justify-content:center;font-weight:600;margin:6px 0 14px;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -104,7 +110,7 @@ function draw() {
   const groups = [...MENU.categories.map((c) => [c, items.filter((i) => i.category_id === c.id)]), [{ id: "other", name: "More" }, items.filter((i) => !MENU.categories.some((c) => c.id === i.category_id))]].filter(([, l]) => l.length);
   const best = !q && !filter.veg ? MENU.items.filter((i) => i.bestseller && i.available) : [];
   const specials = !q && !filter.veg ? MENU.items.filter((i) => i.special && i.available) : [];
-  app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1><p>${esc(MENU.city || "")}</p>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header>
+  app.innerHTML = `<header class="mh">${MENU.logo_url ? `<img class="mh-logo" src="${esc(MENU.logo_url)}" alt="">` : ""}<h1>${esc(MENU.name)}</h1><p>${esc(MENU.city || "")}</p>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header>
     <div class="mbar"><div class="tools"><input id="q" type="search" placeholder="Search dishes" value="${esc(filter.q)}" aria-label="Search dishes"><label class="check small"><input type="checkbox" id="veg" ${filter.veg ? "checked" : ""}> ${mark("veg")} Veg only</label></div>
       <div class="cats">${specials.length ? `<button class="chip" data-go="spec">🔥 Specials</button>` : ""}${best.length ? `<button class="chip" data-go="best">★ Bestsellers</button>` : ""}${groups.map(([c]) => `<button class="chip" data-go="${c.id}">${esc(c.name)}</button>`).join("")}</div></div>
     ${specials.length ? `<section class="sec"><div class="spec"><h2 id="sec-spec">🔥 Today's specials</h2>${specials.map(dish).join("")}</div></section>` : ""}
@@ -131,8 +137,8 @@ function sheet() {
     <div class="fields" style="margin-top:12px"><div class="field" style="grid-column:1/-1"><label for="note">Cooking instructions (optional)</label><input id="note" placeholder="Less spicy, no onion…"></div>
       <div class="field"><label for="nm">Your name (optional)</label><input id="nm" autocomplete="name"></div><div class="field"><label for="phn">Phone (optional)</label>${phoneInput("phn", { cc: MENU.country_code || "91", placeholder: "Mobile number", label: "Phone (optional)" })}</div></div>
     <p class="err" id="err" role="alert"></p>
-    <button class="btn primary k-btn" id="place" style="width:100%;margin-top:8px">Place order · ${inr2(T.total)}</button>
-    <p class="small muted" style="text-align:center;margin-top:8px">${MENU.table ? `Order goes to the kitchen for ${esc(MENU.table.label)}.` : "Order goes to the counter."} Pay at the counter as usual.</p></div>`;
+    <button class="btn primary k-btn" id="place" style="width:100%;margin-top:8px">${MENU.pay_first ? "Place order & pay" : "Place order"} · ${inr2(T.total)}</button>
+    <p class="small muted" style="text-align:center;margin-top:8px">${MENU.pay_first ? "Next, pay by UPI from your phone. The kitchen starts as soon as the café receives it." : `${MENU.table ? `Order goes to the kitchen for ${esc(MENU.table.label)}.` : "Order goes to the counter."} Pay at the counter as usual.`}</p></div>`;
   document.body.appendChild(el);
   const closeS = () => { el.remove(); draw(); };
   el.onclick = (e) => { if (e.target === el) closeS(); };
@@ -152,8 +158,9 @@ async function status(id, token) {
   const show = async () => {
     const { data } = await sb.rpc("order_status", { p_id: id, p_token: token });
     if (!data) { try { localStorage.removeItem(KEY); } catch {} return draw(); }
+    if (data.status === "pending_payment") return payScreen(id, token, data);
     const idx = data.status === "ready" ? 3 : STEPS.findIndex(([s]) => s === data.status);   // ready = being served to the table
-    app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header><div class="status">
+    app.innerHTML = `<header class="mh">${MENU.logo_url ? `<img class="mh-logo" src="${esc(MENU.logo_url)}" alt="">` : ""}<h1>${esc(MENU.name)}</h1>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header><div class="status">
       ${data.status === "cancelled" ? `<div class="k-big">⚠️</div><h1 class="k-q">Order #${data.order_no} was cancelled</h1><p class="k-sub">Please ask the staff.</p>`
         : `<div class="k-big">${data.status === "ready" ? "🔔" : data.status === "served" ? "😋" : "👨‍🍳"}</div><h1 class="k-q">Order #${data.order_no} ${data.status === "new" ? "is waiting for the kitchen" : data.status === "preparing" ? "is cooking" : data.status === "ready" ? "is ready and on its way" : "is served. Enjoy!"}</h1>
         <div class="steps-o">${STEPS.map(([s, l], i) => `<div class="${i <= idx ? "on" : ""}"><b>${i < idx ? "✓" : i + 1}</b>${l}</div>`).join("")}</div>`}
@@ -163,6 +170,24 @@ async function status(id, token) {
     if (data.status === "served" || data.status === "cancelled") clearInterval(poll);
   };
   await show(); poll = setInterval(show, 5000);
+}
+// Pay first: the customer pays the café's own UPI (no gateway). The café confirms when the money arrives; this page then moves on by itself.
+let qrLib;
+function payScreen(id, token, d) {
+  const amt = (+d.pay_due || +d.total).toFixed(2), note = `Order ${d.order_no}${d.table ? " " + d.table : ""}`;
+  const upi = `upi://pay?pa=${encodeURIComponent(d.upi)}&pn=${encodeURIComponent(d.upi_name || MENU.name)}&am=${amt}&cu=INR&tn=${encodeURIComponent(note)}`;
+  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  app.innerHTML = `<header class="mh">${MENU.logo_url ? `<img class="mh-logo" src="${esc(MENU.logo_url)}" alt="">` : ""}<h1>${esc(MENU.name)}</h1>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span>` : ""}</header>
+    <div class="status pay1"><p class="pay1-k">Order #${d.order_no} · ${esc(d.table || "Counter")}</p><h1 class="k-q">Pay ${inr2(amt)} to place your order</h1>
+      <p class="k-sub">Your order goes to the kitchen as soon as ${esc(d.upi_name || MENU.name)} receives the payment. No screenshot needed.</p>
+      ${mobile ? `<a class="btn primary k-btn pay1-go" href="${esc(upi)}">Pay ${inr2(amt)} with UPI</a><p class="small muted">Opens Google Pay, PhonePe, Paytm or your bank's UPI app with the amount filled in.</p>` : ""}
+      <div class="pay1-qr"><div id="pay-qr"></div><p class="small muted">${mobile ? "Or scan from another phone" : "Scan with any UPI app"} · UPI ID <b>${esc(d.upi)}</b></p></div>
+      <div class="pay1-wait"><span class="spinner"></span> Waiting for the café to confirm your payment…</div>
+      <div class="card" style="text-align:left">${d.items.map((i) => `<div class="line"><div class="grow">${i.qty} × ${esc(i.name)}</div><b class="num">${inr2(i.qty * i.price)}</b></div>`).join("")}<div class="line"><div class="grow"><b>To pay</b>${+amt !== +d.total ? ' <span class="small muted">incl. taxes</span>' : ""}</div><b class="num">${inr2(amt)}</b></div></div>
+      <p class="small muted" style="margin-top:10px">Paid but nothing happens after a few minutes? Show your UPI app's payment screen to the staff.</p></div>`;
+  const box = $("#pay-qr");
+  const paint = () => { try { box.innerHTML = ""; new window.QRCode(box, { text: upi, width: 196, height: 196, correctLevel: window.QRCode.CorrectLevel.M }); } catch {} };
+  if (window.QRCode) paint(); else if (!qrLib) { qrLib = document.createElement("script"); qrLib.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"; qrLib.onload = paint; document.head.appendChild(qrLib); } else qrLib.addEventListener("load", paint);
 }
 function pickSheet(i) {
   const sel = i.options.map((g) => (g.min >= 1 && g.c?.length ? [0] : []));
@@ -207,6 +232,7 @@ document.addEventListener("click", (e) => {
   const { data, error } = await sb.rpc("public_menu", { p_slug: slug, p_table: tableId });
   if (error || !data) { app.innerHTML = `<div class="status"><div class="k-big">🍽️</div><h1 class="k-q">This menu isn't available right now.</h1><p class="k-sub">Please ask the staff.</p></div>`; return; }
   MENU = data; document.title = `${MENU.name} · Menu`;
+  try { const { data: pi } = await sb.rpc("qr_pay_info", { p_slug: slug }); MENU.pay_first = !!pi?.pay_first; MENU.logo_url = MENU.logo_url || pi?.logo_url || ""; } catch {}
   if (tableId && !MENU.table) MENU.ordering_on = false;
   let saved; try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch {}
   if (saved && Date.now() - saved.at < 4 * 3600e3) return status(saved.id, saved.token);

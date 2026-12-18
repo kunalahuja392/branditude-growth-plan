@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#10183a">
+<meta name="theme-color" content="#f6f1e9">
 <link rel="icon" type="image/png" href="/assets/icons/favicon-64.png">
 <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
 <title>Your loyalty card</title>
@@ -12,30 +12,51 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/app.css">
 <style>
-body{min-height:100vh;background:var(--paper)}
+/* Loyalty card page (redesigned 19 Dec 2026): logo, a real-looking card with one stamp per visit and the reward under it, expiry, what it applies to. */
+body{min-height:100vh;background:#f6f1e9;margin:0}
 .cw{max-width:460px;margin:0 auto;padding:22px 16px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
 .c-head{display:flex;align-items:center;gap:12px}
-.c-ic{width:46px;height:46px;border-radius:14px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:24px;flex:none}
-.c-head h1{font-size:20px;line-height:1.2;margin:0}
-.c-head p{margin:2px 0 0;color:var(--ink-3);font-size:14px}
-.c-qr{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;display:flex;gap:16px;align-items:center}
-.c-qr .q{background:#fff;padding:8px;border-radius:12px;flex:none;line-height:0}
-.c-qr .q img,.c-qr .q canvas{width:128px!important;height:128px!important}
-.c-qr b{display:block;font-size:17px;margin-bottom:4px}
-.c-qr p{margin:0;color:var(--ink-2);font-size:14.5px;line-height:1.45}
-.c-sec{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 18px}
-.c-sec h2{font-size:16px;margin:0 0 10px}
-.c-rw{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.c-logo{width:54px;height:54px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #fff,0 6px 16px -8px rgba(60,35,10,.5);display:grid;place-items:center;overflow:hidden;flex:none;font-size:26px}
+.c-logo img{width:100%;height:100%;object-fit:cover}
+.c-head h1{font:800 20px/1.15 "Bricolage Grotesque",sans-serif;margin:0}
+.c-head p{margin:2px 0 0;color:#7b7464;font-size:14px}
+.lc{position:relative;border-radius:24px;padding:20px 18px 18px;color:#fff;overflow:hidden;box-shadow:0 22px 40px -22px rgba(40,20,5,.65)}
+.lc::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 100% 0%,rgba(255,255,255,.18),transparent 55%),radial-gradient(90% 70% at 0% 100%,rgba(0,0,0,.25),transparent 60%);pointer-events:none}
+.lc>*{position:relative}
+.lc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.lc-name{font:800 19px/1.15 "Bricolage Grotesque",sans-serif;margin:0}
+.lc-who{margin:3px 0 0;font-size:13px;opacity:.85}
+.lc-pill{font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.16);white-space:nowrap}
+.lc-pill.warn{background:#ffd9a8;color:#5a3200}
+.lc-row{display:grid;gap:8px;margin:20px 0 10px}
+.lc-slot{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.lc-dot{width:100%;max-width:52px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;border:2px dashed rgba(255,255,255,.45);font-size:20px}
+.lc-dot.on{border:0;background:#fff;color:#2b170a;box-shadow:0 4px 10px -4px rgba(0,0,0,.4)}
+.lc-dot.next{border:2px solid #ffd27a;box-shadow:0 0 0 4px rgba(255,210,122,.25)}
+.lc-rw{font-size:11.5px;font-weight:700;line-height:1.15;text-align:center;opacity:.95;min-height:2.3em}
+.lc-rw.big{color:#ffd27a}
+.lc-msg{margin:6px 0 0;font-size:14.5px;line-height:1.4}
+.lc-msg b{color:#ffd27a}
+.lc-scope{margin:10px 0 0;font-size:12.5px;opacity:.85}
+.c-qr{background:#fff;border-radius:20px;padding:16px;display:flex;gap:16px;align-items:center;box-shadow:0 1px 0 rgba(0,0,0,.03)}
+.c-qr .q{background:#fff;padding:4px;border-radius:12px;flex:none;line-height:0}
+.c-qr .q img,.c-qr .q canvas{width:120px!important;height:120px!important}
+.c-qr b{display:block;font-size:16px;margin-bottom:4px}
+.c-qr p{margin:0;color:#5f5a4f;font-size:14px;line-height:1.45}
+.c-sec{background:#fff;border-radius:20px;padding:16px 18px}
+.c-sec h2{font:800 16px "Bricolage Grotesque",sans-serif;margin:0 0 10px}
+.c-rw{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #f0e9dd;font-size:15px}
 .c-rw:first-of-type{border-top:0}
-.c-rw .v{width:66px;flex:none;color:var(--ink-3);font-size:13px}
-.c-rw.done{color:var(--ink-3);text-decoration:line-through}
+.c-rw .v{width:58px;flex:none;color:#8a8373;font-size:13px}
+.c-rw.done{color:#a39b8a}.c-rw.done .t{text-decoration:line-through}
+.c-rw.now{font-weight:700}
 .c-off{border:1.5px dashed var(--accent);border-radius:14px;padding:12px 14px;margin-top:8px}
 .c-off b{font-size:16px}.c-off code{font-weight:800;letter-spacing:.06em;background:var(--accent-soft);padding:2px 8px;border-radius:8px}
 .c-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.c-acts .btn{justify-content:center}
-.c-foot{text-align:center;color:var(--ink-3);font-size:13px}
+.c-acts .btn{justify-content:center;background:#fff}
+.c-foot{text-align:center;color:#a39b8a;font-size:12.5px}
 .c-foot a{color:inherit}
-.c-hint{font-size:14px;color:var(--ink-2);line-height:1.5}
+.c-hint{font-size:14px;color:#5f5a4f;line-height:1.5}
 </style>
 </head>
 <body>
@@ -44,7 +65,7 @@ body{min-height:100vh;background:var(--paper)}
 <script type="module">
 // Public digital loyalty card: c.html?t=<card token>. No sign-in. The counter scans the QR to add a visit.
 import { sb } from "./assets/js/sb.js";
-import { $, esc, inr, loyaltyCard, pointsBox, rwLabel, prettyPhone, fmtDate } from "./assets/js/ui.js";
+import { $, esc, inr, pointsBox, prettyPhone, fmtDate, THEMES } from "./assets/js/ui.js";
 const t = new URLSearchParams(location.search).get("t") || "";
 const el = $("#c");
 const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>Card not found</h2><p class="muted">${esc(m)}</p></div>`);
@@ -55,13 +76,30 @@ const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center
   if (!d) return fail("This card link isn't valid any more. Ask the shop to send it again.");
   const B = d.business, P = d.program || { enabled: false, stamps: 10, name: "Loyalty card", theme: "saffron" }, R = d.rewards || [], C = d.customer;
   document.title = `${P.name || "Loyalty card"} · ${B.name}`;
-  const st = Math.min(C.stamps || 0, +P.stamps);
+  const N = Math.max(1, +P.stamps || 10), st = Math.min(C.stamps || 0, N), th = THEMES[P.theme] || THEMES.saffron, today = new Date().toISOString().slice(0, 10);
+  const expired = C.card_expires && C.card_expires < today, noCard = P.card_optin && (!C.card_started || expired);
+  const scope = (P.reward_scope || "").trim(), fmtD = (x) => new Date(x + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const short = (r) => !r ? "" : r.type === "percent" ? `${+r.value}% off` : r.type === "flat" ? `${inr(r.value)} off` : "FREE";
+  const full = (r) => !r ? "" : r.type === "free" ? (r.note || `One ${scope || "item"} free`) : `${short(r)}${scope ? " " + scope : ""}`;
   const deal = (k) => (k.type === "percent" ? `${+k.value}% off${+k.max_discount ? ` (up to ${inr(k.max_discount)})` : ""}` : `${inr(k.value)} off`);
+  const rAt = (v) => R.find((r) => +r.visit_no === v), nextV = st + 1, nx = R.find((r) => +r.visit_no >= nextV);
+  const icon = /coffee|brew|café|cafe/i.test(scope + " " + (B.name || "")) ? "☕" : "★";
+  const dots = Array.from({ length: N }, (_, i) => { const v = i + 1, r = rAt(v);
+    return `<div class="lc-slot"><div class="lc-dot ${v <= st && !noCard ? "on" : v === nextV && !noCard ? "next" : ""}" aria-label="Visit ${v}${v <= st ? " done" : ""}">${v <= st && !noCard ? icon : v}</div><div class="lc-rw ${r && v === N ? "big" : ""}">${r ? esc(short(r)) : ""}</div></div>`; }).join("");
+  const msg = noCard ? (expired ? `Your card expired on ${fmtD(C.card_expires)}. Ask at the counter for a fresh card.` : `Ask at the counter to start your card.`)
+    : nx ? (+nx.visit_no === nextV ? `Your next visit gets you <b>${esc(full(nx))}</b>.` : `${+nx.visit_no - st} more visit${+nx.visit_no - st === 1 ? "" : "s"} to <b>${esc(full(nx))}</b>.`) : `Your card is full. Enjoy your reward!`;
+  const card = P.enabled ? `<div class="lc" style="background:linear-gradient(135deg,${th[0]},${th[1]})">
+      <div class="lc-top"><div><p class="lc-name">${esc(P.name || "Loyalty card")}</p><p class="lc-who">${esc(C.name)}${+C.cards_completed ? ` · ${C.cards_completed} card${+C.cards_completed === 1 ? "" : "s"} completed 🏆` : ""}</p></div>
+        ${C.card_expires ? `<span class="lc-pill ${expired ? "warn" : ""}">${expired ? "Expired" : "Valid till " + esc(fmtD(C.card_expires))}</span>` : ""}</div>
+      <div class="lc-row" style="grid-template-columns:repeat(${Math.min(N, 6)},1fr)">${dots}</div>
+      <p class="lc-msg">${msg}</p>${scope ? `<p class="lc-scope">Rewards apply to ${esc(scope)}${P.reward_scope_note ? "" : ""}. One reward per visit.</p>` : ""}</div>`
+    : P.points_enabled ? pointsBox({ bizName: B.name, prog: P, customer: C }) : `<div class="c-sec"><h2>The loyalty card is paused</h2><p class="muted small">Your ${st} stamp${st === 1 ? "" : "s"} are saved.</p></div>`;
   el.innerHTML = `
-    <div class="c-head"><div class="c-ic">${esc(B.icon || "🎁")}</div><div><h1>${esc(B.name)}</h1><p>Hi ${esc(C.name)}, here's your card${B.city ? " · " + esc(B.city) : ""}</p></div></div>
-    ${P.enabled ? loyaltyCard({ bizName: B.name, prog: P, rewards: R, customer: { ...C, name: C.name } }) : P.points_enabled ? pointsBox({ bizName: B.name, prog: P, customer: C }) : `<div class="c-sec"><h2>The loyalty card is paused</h2><p class="muted small">Your ${st} stamp${st === 1 ? "" : "s"} are saved.</p></div>`}
+    <div class="c-head"><div class="c-logo">${B.logo_url ? `<img src="${esc(B.logo_url)}" alt="">` : esc(B.icon || "🎁")}</div><div><h1>${esc(B.name)}</h1><p>Hi ${esc(C.name)}, here's your card${B.locality || B.city ? " · " + esc(B.locality || B.city) : ""}</p></div></div>
+    ${card}
     <div class="c-qr"><div class="q" id="qr" aria-label="Your card QR code"></div><div><b>Show this at the counter</b><p>Staff scan it to add your visit. No need to share your number.</p></div></div>
-    ${R.length ? `<div class="c-sec"><h2>Rewards on this card</h2>${R.map((r) => `<div class="c-rw ${+r.visit_no <= st ? "done" : ""}"><span class="v">Visit ${+r.visit_no}</span><span>${+r.visit_no === +P.stamps ? "🏆" : "🎁"} ${esc(rwLabel(r))}</span></div>`).join("")}</div>` : ""}
+    ${R.length ? `<div class="c-sec"><h2>Rewards on this card</h2>${R.map((r) => `<div class="c-rw ${+r.visit_no <= st && !noCard ? "done" : +r.visit_no === nextV && !noCard ? "now" : ""}"><span class="v">Visit ${+r.visit_no}</span><span class="t">${+r.visit_no === N ? "🏆" : "🎁"} ${esc(full(r))}</span></div>`).join("")}
+      ${P.card_days ? `<p class="small muted" style="margin:10px 0 0">Each card is valid for ${+P.card_days} days from the day you get it. After the last reward, a new card starts.</p>` : ""}</div>` : ""}
     ${(d.offers || []).length ? `<div class="c-sec"><h2>Offers for you</h2>${d.offers.map((k) => `<div class="c-off"><b>${esc(k.title || deal(k))}</b><div class="small" style="margin-top:6px">Use code <code>${esc(k.code)}</code>${k.title ? " · " + esc(deal(k)) : ""}${+k.min_bill ? ` · on bills above ${inr(k.min_bill)}` : ""}${k.expiry ? ` · till ${fmtDate(k.expiry)}` : ""}</div></div>`).join("")}</div>` : ""}
     <div class="c-acts">
       <button class="btn" id="save">📲 Save to phone</button>
