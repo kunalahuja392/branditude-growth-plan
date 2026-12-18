@@ -959,6 +959,7 @@ VIEWS.profile = () => { const b = D.biz;
   <div class="card" style="max-width:820px;margin-top:16px"><div class="card-head"><h2>Your keywords</h2><div class="row" style="gap:8px"><button class="btn sm" data-a="kw-auto" ${canWrite() ? "" : "disabled"}>${ico("spark")} Create again</button><a class="btn sm ghost" href="#seo">Edit</a></div></div>
     <p class="small muted" style="margin-top:-6px">Made from your profile. Short ones appear as "what did you like?" options when happy customers write a Google review; local search phrases are used in your Google posts and descriptions.</p>
     <div class="chips" id="kw-list" style="margin-top:8px"><span class="muted small">Loading…</span></div></div>
+  ${["owner", "admin"].includes(D.me?.role) ? `<div class="card" style="max-width:820px;margin-top:16px" id="orep"><div class="card-head"><h2>Daily report on WhatsApp</h2></div><span class="muted small">Loading…</span></div>` : ""}
   ${phoneLinkHTML(C.user)}
   <div class="card" style="max-width:820px;margin-top:16px"><div class="card-head"><h2>Account</h2></div><dl class="kv"><dt>Signed in as</dt><dd>${esc(C.user.email || C.user.phone || "")}</dd><dt>Feedback page</dt><dd><a href="${esc(feedbackLink())}" target="_blank" rel="noopener">${esc(feedbackLink())}</a></dd></dl></div>`; };
 async function drawKwList() { const el = $("#kw-list"); if (!el) return;
@@ -977,7 +978,7 @@ async function autoKeywords(quiet) {
     try { await q(sb.from("business_keywords").insert({ business_id: BID, keyword: k, source: svc.includes(k) ? "own" : "suggested" })); n++; } catch {} }
   if (!quiet || n) toast(n ? `${n} keywords added from your services${j?.fallback ? " (AI keywords switch on once the Groq key is added)" : ""}` : (j?.error || "No new keywords")); drawKwList();
 }
-after.profile = () => { drawKwList(); bindPhoneLink(async () => { const { data } = await sb.auth.getUser(); if (data?.user) C.user = data.user; render(); });
+after.profile = () => { drawKwList(); drawOwnerReport(); bindPhoneLink(async () => { const { data } = await sb.auth.getUser(); if (data?.user) C.user = data.user; render(); });
   $("#prof").onsubmit = async (e) => { e.preventDefault();
   const before = [D.biz.description, D.biz.services, D.biz.city, D.biz.locality].join("|");
   const extra = {}; if ("description" in D.biz) { extra.description = $("#p-desc").value.trim(); extra.services = $("#p-svc").value.trim(); }
@@ -985,6 +986,28 @@ after.profile = () => { drawKwList(); bindPhoneLink(async () => { const { data }
     await reload("biz"); toast("Profile saved"); render();
     if ([D.biz.description, D.biz.services, D.biz.city, D.biz.locality].join("|") !== before && (D.biz.description || D.biz.services)) autoKeywords(true);
   } catch (err) { toast(err.message, "error"); } }; };
+
+// Daily sales report to the owner on WhatsApp (owner-report edge function, sent at the chosen hour IST)
+async function drawOwnerReport() { const el = $("#orep"); if (!el) return;
+  const r = (await q(sb.from("owner_reports").select("*").eq("business_id", BID).maybeSingle()).catch(() => null)) || { enabled: false, phone: D.biz.phone || "", name: "", hour: 23 };
+  const hours = Array.from({ length: 24 }, (_, h) => [h, `${((h + 11) % 12) + 1}:00 ${h < 12 ? "am" : "pm"}`]);
+  const last = r.last_status ? `<p class="small muted" style="margin:10px 0 0">Last: ${esc(r.last_status)}${r.last_day ? " for " + esc(r.last_day) : ""}${r.last_error ? ` · ${esc(r.last_error)}` : ""}</p>` : "";
+  el.innerHTML = `<div class="card-head"><h2>Daily report on WhatsApp</h2></div>
+    <p class="small muted" style="margin-top:-6px">Every day at the time you pick, get the day's sales, cash / UPI / card, Zomato & Swiggy, expenses, money still to collect and your top seller on WhatsApp.</p>
+    <form id="orep-f"><div class="fields">
+      <div class="field"><label for="or-phone">Send to (WhatsApp)</label>${phoneInput("or-phone", { value: r.phone, cc: D.biz.country_code || "91" })}</div>
+      <div class="field"><label for="or-name">Your name</label><input id="or-name" value="${esc(r.name || "")}" placeholder="e.g. Kunal" maxlength="40"></div>
+      <div class="field"><label for="or-hour">Send at</label><select id="or-hour">${hours.map(([h, l]) => `<option value="${h}" ${+r.hour === h ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <label class="check" style="align-self:end"><input type="checkbox" id="or-on" ${r.enabled ? "checked" : ""}> <span>Send the report every day</span></label></div>
+      <div class="row" style="gap:8px;margin-top:12px"><button class="btn primary">Save</button><button type="button" class="btn" id="or-now">Send today's report now</button></div></form>${last}`;
+  const save = async () => q(sb.rpc("owner_report_save", { p_business: BID, p: { enabled: $("#or-on").checked, phone: readPhone("or-phone"), name: $("#or-name").value.trim(), hour: +$("#or-hour").value } }));
+  $("#orep-f").onsubmit = async (e) => { e.preventDefault(); try { await save(); toast($("#or-on").checked ? "Daily report switched on" : "Saved"); drawOwnerReport(); } catch (err) { toast(err.message, "error"); } };
+  $("#or-now").onclick = async (e) => { e.target.disabled = true;
+    try { await save(); const { data, error } = await sb.functions.invoke("owner-report", { body: { action: "send_now", business_id: BID } });
+      let j = data; if (error) { try { j = await error.context.json(); } catch { j = { error: error.message }; } }
+      if (j?.ok) toast("Report sent on WhatsApp"); else toast(j?.error || "Couldn't send", "error"); } catch (err) { toast(err.message, "error"); }
+    drawOwnerReport(); };
+}
 
 /* ---------- Keywords & SEO ---------- */
 const SEO_KINDS = {
