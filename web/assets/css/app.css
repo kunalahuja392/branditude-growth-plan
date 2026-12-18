@@ -708,3 +708,16 @@ body.pos-mode{background:#eef0f3}
 .pq-mode input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:600px){.pq-modes{grid-template-columns:1fr}}
 .pos-keys,.pos-key{margin-right:2px}.pos-key::before{margin-right:2px}
+/* POS: open/closed switch, live dot, sold-out mode, reports */
+.pos-open{display:inline-flex;align-items:center;gap:7px;font:700 13px var(--body);color:#fff;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:6px 12px 6px 8px;cursor:pointer}
+.pos-open i{width:30px;height:16px;border-radius:99px;background:rgba(255,255,255,.35);position:relative;transition:background .15s}
+.pos-open i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
+.pos-open.on i{background:#22c55e}.pos-open.on i::after{left:16px}
+.pos-livedot{font:700 11.5px var(--body);color:#bbf7d0;letter-spacing:.02em}
+.pos-i.out{opacity:.55}.pos-i.stockm{outline:1.5px dashed #9aa3b2;opacity:1}.pos-i.stockm.out{background:#f4f4f5}
+.pos-av{font-weight:700;color:var(--bad)}.pos-av.on{color:#15803d}
+.seg{display:inline-flex;background:var(--soft);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;font:600 13.5px var(--body);color:var(--ink-2);padding:7px 12px;border-radius:8px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.rep-tbl{max-height:62vh;overflow:auto}.rep-tbl table{min-width:0}.rep-tbl thead th{position:sticky;top:0;background:var(--card);z-index:1}.rep-tbl tfoot th{background:var(--soft)}
+@media (max-width:900px){.pos-open{order:-1}}

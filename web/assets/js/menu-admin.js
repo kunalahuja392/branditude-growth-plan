@@ -314,7 +314,8 @@ function tableForm(t) {
 }
 
 /* =================== Orders (kitchen screen) =================== */
-const NEXT = { new: ["preparing", "Start preparing"], preparing: ["ready", "Mark ready"], ready: ["served", "Served"] };
+const NEXT = { new: ["preparing", "Start cooking"], preparing: ["ready", "Mark ready"], ready: ["served", "Served / delivered"] };
+const ST_LABEL = { new: "Pending", preparing: "Cooking", ready: "Ready · serving", served: "Delivered", out_for_delivery: "Out for delivery", delivered: "Delivered", cancelled: "Cancelled", rejected: "Rejected" };
 async function loadOrders() {
   const since = new Date(Date.now() - 18 * 3600e3).toISOString();
   const orders = await q(sb.from("orders").select("*, order_items(name,qty,price,food_type)").eq("business_id", ctx().BID).gte("created_at", since).order("created_at", { ascending: false }).limit(300));
@@ -346,8 +347,8 @@ function drawOrders() {
   el.innerHTML = A.head("Orders", "Orders from table QR codes appear here within seconds, with a sound. Keep this screen open in the kitchen or at the counter.",
     `<label class="check small"><input type="checkbox" id="or-sound" ${O.sound ? "checked" : ""}> Sound</label><a class="btn" href="#menu">Edit menu</a>`) +
     `<div class="grid g4" style="margin-bottom:16px">${A.kpi("Orders today", todays.filter((o) => o.status !== "cancelled").length, "")}${A.kpi("Sales today", inr(sales), "from QR orders")}${A.kpi("Average order", inr(todays.length ? sales / Math.max(1, todays.filter((o) => o.status !== "cancelled").length) : 0), "")}${A.kpi("Open now", open.length, "not served yet")}</div>
-    <div class="oboard">${col("new", "New")}${col("preparing", "Preparing")}${col("ready", "Ready to serve")}</div>
-    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Completed (last 18 hours)</h2></div>${done.length ? `<div class="list">${done.map((o) => `<div class="item"><div class="grow"><b>#${o.order_no} · ${esc(o.table_label)}</b><span class="muted small">${(o.order_items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</span></div><span class="pill ${o.status === "served" ? "good" : "bad"}">${o.status}</span><b class="num">${inr2(o.total)}</b></div>`).join("")}</div>` : '<div class="empty">No completed orders yet.</div>'}</div>`;
+    <div class="oboard">${col("new", "🕒 Pending")}${col("preparing", "🔥 Cooking")}${col("ready", "✅ Ready · serving")}</div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Completed (last 18 hours)</h2></div>${done.length ? `<div class="list">${done.map((o) => `<div class="item"><div class="grow"><b>#${o.order_no} · ${esc(o.table_label)}</b><span class="muted small">${(o.order_items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</span></div><span class="pill ${o.status === "served" ? "good" : "bad"}">${ST_LABEL[o.status] || o.status}</span><b class="num">${inr2(o.total)}</b></div>`).join("")}</div>` : '<div class="empty">No completed orders yet.</div>'}</div>`;
   const snd = $("#or-sound"); if (snd) snd.onchange = () => { O.sound = snd.checked; try { localStorage.setItem("bgp_order_sound", O.sound ? "1" : "0"); } catch {} if (O.sound) beep(); };
 }
 function kot(o) {
@@ -426,7 +427,12 @@ export function registerMenu(api) {
   api.after.orders = async () => {
     try { await loadOrders(); drawOrders(); } catch (e) { $("#orders-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     clearInterval(O.timer);
-    O.timer = setInterval(async () => { if (!A.isRoute("orders")) return clearInterval(O.timer); const a = document.activeElement; try { await loadOrders(); if (!document.querySelector(".modal")) drawOrders(); } catch {} }, 8000);
+    O.timer = setInterval(async () => { if (!A.isRoute("orders")) return clearInterval(O.timer); if (O.live) return; try { await loadOrders(); if (!document.querySelector(".modal")) drawOrders(); } catch {} }, 8000);
+    // live: the kitchen screen changes the moment an order is placed or moves (POS, waiter app, QR menu, online store)
+    if (sb.channel && !O.chan) { let t = null;
+      O.chan = sb.channel("kds-" + ctx().BID).on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `business_id=eq.${ctx().BID}` }, () => {
+        clearTimeout(t); t = setTimeout(async () => { if (!A.isRoute("orders")) return; try { await loadOrders(); if (!document.querySelector(".modal")) drawOrders(); } catch {} }, 500); })
+        .subscribe((st) => { O.live = st === "SUBSCRIBED"; }); }
   };
 }
 // Lightweight count of new orders for the menu badge (any page)

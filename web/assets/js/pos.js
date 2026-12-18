@@ -108,9 +108,11 @@ async function loadLive() {
     q(sb.from("loyalty_programs").select("enabled,points_enabled,point_value,points_min_redeem,points_max_pct,points_per_100").eq("business_id", b).maybeSingle()).catch(() => null),
     q(sb.from("menu_brands").select("id,name,logo_url,tagline,sort,active").eq("business_id", b).eq("active", true).order("sort")).catch(() => []),
   ]);
+  const fd = await q(sb.from("fd_settings").select("accepting,live").eq("business_id", b).maybeSingle()).catch(() => null);
   const [unpaid, links] = await Promise.all([q(sb.from("pos_bills").select("*").eq("business_id", b).in("status", ["unpaid", "partial"]).lt("created_at", todayStart()).order("created_at")).catch(() => []),
     q(sb.from("channel_links").select("channel,outlet_id").eq("business_id", b)).catch(() => [])]);
-  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid, loy: loy || {}, links, brands: brands || [], inbox: P.d?.inbox || [] };
+  P.d = { tables, items, cats, settings: settings || {}, open, bills, unpaid, loy: loy || {}, links, brands: brands || [], fd, inbox: P.d?.inbox || [] };
+  liveAlerts();
   await loadInbox();
 }
 // ---------- online orders from Zomato / Swiggy (official partner feed) ----------
@@ -166,18 +168,20 @@ function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
   const pc = printerCfg(), pr = pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
-  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && (P.x?.channel ? P.x.channel === v : P.x?.kind === v))}">${l}</button>`;
+  const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report", "reports"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && (P.x?.channel ? P.x.channel === v : P.x?.kind === v))}">${l}</button>`;
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
-    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}</nav>
+    <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}${tab("reports", "Reports")}</nav>
+    <button class="pos-open ${isOpen() ? "on" : ""}" data-p="openclose" title="Taking orders from the QR menu and online store" aria-pressed="${isOpen()}"><i></i>${isOpen() ? "Open" : "Closed"}</button>
     <span class="pos-sum" title="Today">Today <b class="num">${inr(sales)}</b> <span class="muted">C ${inr(by("cash"))} · U ${inr(by("upi"))} · Card ${inr(by("card"))}${due ? ` · <span style="color:var(--bad)">due ${inr(due)}</span>` : ""}</span></span>
-    <span id="pos-sync"></span>${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
+    <span id="pos-live" class="pos-livedot" title="Live: orders update instantly" ${P.live ? "" : "hidden"}>● Live</span><span id="pos-sync"></span>${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
 }
 function draw() { drawMain(); drawSync(); }
 function drawMain() {
   const el = $("#pos-view"); if (!el || !P.d) return;
   if (P.view === "order" && P.x) return drawOrder();
-  el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : P.view === "report" ? `<div id="pos-rep"><div class="loading"><span class="spinner"></span></div></div>` : tablesView()}</div>`;
+  el.innerHTML = topBar() + `<div class="pos-body">${P.view === "bills" ? billsView() : P.view === "report" ? `<div id="pos-rep"><div class="loading"><span class="spinner"></span></div></div>` : P.view === "reports" ? `<div id="pos-reps"><div class="loading"><span class="spinner"></span></div></div>` : tablesView()}</div>`;
   if (P.view === "report") drawReport();
+  if (P.view === "reports") drawReports();
 }
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
@@ -219,7 +223,7 @@ function drawOrder() {
   el.innerHTML = topBar() + `<div class="pos-ord ${P.sheet ? "sheet-open" : ""}">
     <aside class="pos-cats" id="pos-cats">${brandsOn() ? `<div class="pos-brands">${[["", "All brands"], ["main", ctx().D.biz.name], ...P.d.brands.map((b) => [b.id, b.name])].map(([id, n]) => { const b = brandById(id); return `<button type="button" data-brand="${id}" aria-pressed="${P.brand === id}">${b?.logo_url ? `<img src="${esc(b.logo_url)}" alt="">` : ""}${esc(n)}</button>`; }).join("")}</div>` : ""}${catButtons()}</aside>
     <section class="pos-mid"><div class="pos-find"><button class="btn sm" data-p="view" data-id="tables">← Tables</button><b class="pos-lbl">${esc(x.label)}${x.channel ? ` <span class="pos-app app-${x.channel}">${APPS[x.channel]}</span>` : x.kind !== "dine_in" ? ` <span class="pill">${x.kind === "takeaway" ? "Takeaway" : "Delivery"}</span>` : ""}</b>
-      <input id="pos-q" type="search" placeholder="Search item  ( / )" value="${esc(P.search)}" autocomplete="off" aria-label="Search items"></div><div id="pos-items" class="pos-items"></div></section>
+      <input id="pos-q" type="search" placeholder="Search item  ( / )" value="${esc(P.search)}" autocomplete="off" aria-label="Search items"><button class="btn sm ${P.stock ? "primary" : ""}" data-p="stock" title="Mark dishes sold out / available">${P.stock ? "✓ Done" : "Sold out?"}</button></div>${P.stock ? '<div class="note small" style="margin:0 0 8px">Sold-out mode: tap a dish to switch it between <b>available</b> and <b>sold out</b>. It changes the QR menu and online store too.</div>' : ""}<div id="pos-items" class="pos-items"></div></section>
     <section class="pos-cart" id="pos-cart"></section>
     <button class="pos-cbar" data-p="sheet" id="pos-cbar"></button></div>`;
   drawItems(); drawCart();
@@ -234,7 +238,7 @@ function drawItems() {
   const list = P.d.items.filter((i) => (s || inBrand(i)) && (!P.cat || i.category_id === P.cat || s) && (!s || i.name.toLowerCase().includes(s) || (code(i) && code(i).startsWith(s))))
     .sort((a, b) => (s ? (code(b) === s) - (code(a) === s) || (a.name.toLowerCase().startsWith(s) ? -1 : 0) - (b.name.toLowerCase().startsWith(s) ? -1 : 0) : 0));
   const inCart = (id) => P.cart.filter((c) => c.item_id === id).reduce((t, c) => t + c.qty, 0);
-  $("#pos-items").innerHTML = list.map((i) => { const n = inCart(i.id); return `<button type="button" class="pos-i ft-${i.food_type || "na"} ${n ? "in" : ""}" data-it="${i.id}" ${i.available ? "" : "disabled"}>${n ? `<em class="pos-n">${n}</em>` : ""}<span class="pos-in">${foodMark(i.food_type)} ${esc(i.name)}</span><b class="num">${inr(i.price)}${(i.options || []).length ? '<small class="pos-opt"> + options</small>' : ""}</b>${i.short_code ? `<small class="pos-code">${esc(i.short_code)}</small>` : ""}${i.available ? "" : "<small>sold out</small>"}</button>`; }).join("")
+  $("#pos-items").innerHTML = list.map((i) => { const n = inCart(i.id); return `<button type="button" class="pos-i ft-${i.food_type || "na"} ${n ? "in" : ""} ${i.available ? "" : "out"} ${P.stock ? "stockm" : ""}" data-it="${i.id}" ${i.available || P.stock ? "" : "disabled"}>${n ? `<em class="pos-n">${n}</em>` : ""}<span class="pos-in">${foodMark(i.food_type)} ${esc(i.name)}</span><b class="num">${inr(i.price)}${(i.options || []).length ? '<small class="pos-opt"> + options</small>' : ""}</b>${i.short_code ? `<small class="pos-code">${esc(i.short_code)}</small>` : ""}${i.available ? (P.stock ? '<small class="pos-av on">✓ Available</small>' : "") : `<small class="pos-av">${P.stock ? "✕ Sold out · tap to turn on" : "sold out"}</small>`}</button>`; }).join("")
     || `<p class="muted small">${P.d.items.length ? "No item matches." : "No items yet. Add them under QR menu."}</p>`;
 }
 function drawCart() {
@@ -340,7 +344,7 @@ function drawSettle(el) {
     <div class="pos-lines">${sentLines(P.x).map((i) => `<div class="pos-l sent"><span>${i.qty} × ${esc(i.name)}</span><span class="num">${inr2(i.qty * i.price)}</span></div>`).join("")}</div>
     ${nc ? `<div class="pos-set"><label>Why complimentary <input id="ps-nc" value="${esc(S.ncWhy)}" placeholder="Staff meal, owner's guest, complaint…" list="ps-ncl"></label><datalist id="ps-ncl"><option>Staff meal</option><option>Owner's guest</option><option>Customer complaint</option><option>Tasting / trial</option></datalist></div>`
       : `<div class="pos-set"><label>Discount <span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ps-d" type="number" min="0" step="1" value="${S.disc || ""}" placeholder="0" style="width:90px"><select id="ps-dt" style="width:auto"><option value="amount">₹</option><option value="percent" ${S.pct ? "selected" : ""}>%</option></select></span></label></div>`}
-    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${nc ? `<div><span>Complimentary</span><span class="num">−${inr2(c.sub)}</span></div>` : ""}${!nc && c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.pval ? `<div><span>⭐ ${S.pts} points</span><span class="num">−${inr2(c.pval)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
+    <div class="pos-tot"><div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${nc ? `<div><span>Complimentary</span><span class="num">−${inr2(c.sub)}</span></div>` : ""}${!nc && c.disc ? `<div><span>Discount</span><span class="num">−${inr2(c.disc)}</span></div>` : ""}${c.pval ? `<div><span>⭐ ${S.pts} points</span><span class="num">−${inr2(c.pval)}</span></div>` : ""}${c.serv ? `<div><span>Service ${+P.d.settings.service_charge}%</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>CGST ${+P.d.settings.gst_rate / 2}% + SGST ${+P.d.settings.gst_rate / 2}%${P.d.settings.gst_inclusive ? " (included)" : ""}</span><span class="num">${P.d.settings.gst_inclusive ? "" : ""}${inr2(c.tax)}</span></div>` : ""}${Math.abs(c.round) >= 0.01 ? `<div><span>Round off</span><span class="num">${inr2(c.round)}</span></div>` : ""}
       <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
     <div class="pos-pay">${[...MODES, ["split", "Split"], ["unpaid", "Unpaid"], ["nc", "NC"]].map(([k, l]) => `<button type="button" data-pm="${k}" aria-pressed="${S.mode === k}" ${k === "nc" ? 'title="Complimentary (no charge)"' : ""}>${l}</button>`).join("")}</div>
     ${S.mode === "split" ? `<div class="pos-split">${MODES.map(([k, l]) => `<label>${l}<input data-sp="${k}" type="number" min="0" step="1" value="${S.split[k] || ""}" placeholder="0"></label>`).join("")}<p class="small">${paidSplit === c.total ? `<span style="color:var(--good)">✓ Adds up</span>` : paidSplit < c.total ? `${inr(c.total - paidSplit)} left (stays due)` : `<span style="color:var(--bad)">${inr(paidSplit - c.total)} too much</span>`}</p></div>` : ""}
@@ -471,19 +475,19 @@ async function printBill(b) {
   const qr = !b.channel && !b.nc && +b.due > 0 ? await billQr(b.due, "Bill " + b.bill_no) : null;
   const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
   const R = (n) => "Rs." + (+n).toFixed(2), when = new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
-  const BB = billBrands(b.items), sub = BB.length && !(BB.length === 1 && BB[0].name === biz.name);
+  const BB = billBrands(b.items), sub = BB.length && !(BB.length === 1 && BB[0].name === biz.name), incl = !!st.gst_inclusive && Math.abs(+b.subtotal - +b.discount + +b.service + +b.round_off - +b.total) < 0.05;
   const head = BB.length ? BB.map((x) => x.name).join(" | ") : biz.name;
   const lines = [{ text: head, big: true, bold: true, center: true }, ...(BB.length === 1 && BB[0].tagline ? [{ text: BB[0].tagline, center: true }] : []), ...(sub ? [{ text: "by " + biz.name, center: true }] : []), ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true },
     { left: `Bill ${b.bill_no}`, right: b.table_label }, { text: when }, ...(b.customer_name ? [{ text: b.customer_name + (b.customer_phone ? " " + b.customer_phone.slice(-10) : "") }] : []), ...(b.nc ? [{ text: "COMPLIMENTARY: " + (b.nc_reason || ""), bold: true }] : []), { rule: true },
     ...(b.items || []).map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.amount) })), { rule: true }, { left: "Subtotal", right: R(b.subtotal) },
     ...(+b.discount - +(b.points_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0)) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
-    ...(+b.tax ? [{ left: `CGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
+    ...(+b.tax ? [...(incl ? [{ left: "Taxable value", right: R(+b.total - +b.round_off - +b.tax) }] : []), { left: `CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
     { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
     ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
   return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center">${BB.some((x) => x.logo_url) ? `<div style="display:flex;justify-content:center;gap:10px;margin-bottom:4px">${BB.filter((x) => x.logo_url).map((x) => `<img src="${esc(x.logo_url)}" alt="" style="height:48px;max-width:${BB.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1)">`).join("")}</div>` : ""}<b style="font-size:17px">${esc(head)}</b>${BB.length === 1 && BB[0].tagline ? `<br>${esc(BB[0].tagline)}` : ""}${sub ? `<br><small>by ${esc(biz.name)}</small>` : ""}${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
     Bill ${b.bill_no} · ${esc(b.table_label)}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
-    ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0))) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${row(`CGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
+    ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0))) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${incl ? row("Taxable value", inr2(+b.total - +b.round_off - +b.tax)) : ""}${row(`CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
     ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}${qr ? qr.html : ""}<hr>
     <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`));
 }
@@ -530,6 +534,105 @@ async function printCheck(x) {
     () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center">${BB.some((x) => x.logo_url) ? `<div style="display:flex;justify-content:center;gap:10px;margin-bottom:4px">${BB.filter((x) => x.logo_url).map((x) => `<img src="${esc(x.logo_url)}" alt="" style="height:48px;max-width:${BB.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1)">`).join("")}</div>` : ""}<b style="font-size:17px">${esc(head)}</b>${BB.length === 1 && BB[0].tagline ? `<br>${esc(BB[0].tagline)}` : ""}${sub ? `<br><small>by ${esc(biz.name)}</small>` : ""}</div><hr><b>BILL (not paid) · ${esc(x.label)}</b><br>${when}<hr>
       ${merged.map((l) => `<div style="display:flex;justify-content:space-between"><span>${l.qty} × ${esc(l.name)}</span><span>${inr2(l.qty * l.price)}</span></div>`).join("")}<hr>
       <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div>${qr ? qr.html : ""}</div>`, `Bill ${x.label}`));
+}
+
+// ---------- restaurant open / closed (QR menu ordering + online store) ----------
+const isOpen = () => P.d.settings.ordering_on !== false && (!P.d.fd || P.d.fd.accepting !== false);
+async function toggleOpen() {
+  const on = !isOpen();
+  if (!on && !(await confirmBox("Close the restaurant for orders?", "Customers can't order from the table QR menu or your online store until you open again. Staff can still bill here.", "Close for orders", { danger: true }))) return;
+  await q(sb.from("menu_settings").upsert({ business_id: BID(), ordering_on: on, updated_at: new Date().toISOString() }));
+  P.d.settings.ordering_on = on;
+  if (P.d.fd) { await q(sb.rpc("fd_settings_save", { p_business: BID(), p: { accepting: on } })).catch(() => null); P.d.fd.accepting = on; }
+  toast(on ? "Open: taking orders again" : "Closed for QR and online orders"); draw();
+}
+
+// ---------- live order alerts: QR / online orders ring, and a print-station device prints their KOT by itself ----------
+const station = () => { try { return localStorage.getItem("bgp_pos_station") === "1"; } catch { return false; } };
+function chime() { try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.22, 0.44].forEach((t, i) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = [880, 1175, 1397][i]; g.gain.setValueAtTime(0.25, c.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + t + 0.2); o.connect(g).connect(c.destination); o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.22); }); } catch {} }
+function liveAlerts() {
+  const ext = P.d.open.filter((o) => o.source && o.source !== "pos" && o.status === "new");
+  if (!P.seen) { P.seen = new Set(P.d.open.map((o) => o.id)); return; }
+  const fresh = ext.filter((o) => !P.seen.has(o.id)); P.d.open.forEach((o) => P.seen.add(o.id));
+  if (!fresh.length) return;
+  chime();
+  fresh.forEach((o) => {
+    toast(`🔔 New ${o.source === "online" ? "online" : "QR"} order #${o.order_no} · ${o.table_label || (o.kind === "dine_in" ? "Counter" : o.kind)} · ${o.order_items.reduce((t, i) => t + +i.qty, 0)} items`);
+    if (station() && !o.printed_at) { const lines = o.order_items.map((i) => ({ name: i.name, qty: +i.qty, note: i.note || "" }));
+      printKot({ order_no: o.order_no, label: o.table_label || "Counter" }, lines, { kind: o.kind || "dine_in" }); }
+  });
+}
+// live updates: any change to this restaurant's orders or bills refreshes the POS within a second
+function liveSubscribe() {
+  if (!sb.channel) return;
+  if (P.chan && P.chanBid === BID()) return;
+  if (P.chan) { try { sb.removeChannel(P.chan); } catch {} P.chan = null; }
+  P.chanBid = BID();
+  let t = null; const kick = () => { clearTimeout(t); t = setTimeout(async () => {
+    if (!A.isRoute("pos") || oq().length || P.offline) return;
+    try { await load(); } catch { return; }
+    if (P.view === "order" && P.x) { const nx = groups().get(P.x.key); if (nx && !P.settle) { P.x = nx; drawCart(); drawItems(); } }
+    else if (!document.querySelector(".modal") && P.view !== "report" && P.view !== "reports") draw();
+  }, 700); };
+  P.chan = sb.channel("pos-" + BID())
+    .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `business_id=eq.${BID()}` }, kick)
+    .on("postgres_changes", { event: "*", schema: "public", table: "pos_bills", filter: `business_id=eq.${BID()}` }, kick)
+    .subscribe((st) => { P.live = st === "SUBSCRIBED"; const d = $("#pos-live"); if (d) d.hidden = !P.live; });
+}
+
+// ---------- reports: item summary, sale summary, category summary, order report ----------
+const REPS = [["items", "Item summary"], ["sales", "Sale summary"], ["cats", "Category summary"], ["orders", "Order report"]];
+function csv(name, head, rows) {
+  const cell = (v) => { const x = String(v ?? ""); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  const blob = new Blob(["\ufeff" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function drawReports() {
+  const el = $("#pos-reps"); if (!el) return;
+  const t = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); P.repFrom = P.repFrom || t; P.repTo = P.repTo || t; P.repTab = P.repTab || "items";
+  const fromIso = new Date(P.repFrom + "T00:00:00+05:30").toISOString(), toIso = new Date(new Date(P.repTo + "T00:00:00+05:30").getTime() + 864e5).toISOString();
+  let r, bills;
+  try { [r, bills] = await Promise.all([q(sb.rpc("pos_day_report", { p_business: BID(), p_from: P.repFrom, p_to: P.repTo })),
+    q(sb.from("pos_bills").select("bill_no,created_at,table_label,kind,customer_name,customer_phone,items,subtotal,discount,service,tax,round_off,total,paid,due,payments,status,channel").eq("business_id", BID()).gte("created_at", fromIso).lt("created_at", toIso).order("created_at").limit(5000))
+      .catch(() => q(sb.from("pos_bills").select("bill_no,created_at,table_label,kind,customer_name,customer_phone,items,subtotal,discount,service,tax,round_off,total,paid,due,payments,status").eq("business_id", BID()).gte("created_at", fromIso).lt("created_at", toIso).order("created_at").limit(5000)))]); }
+  catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  const live = bills.filter((b) => b.status !== "void"), day = (iso) => new Date(new Date(iso).getTime() + 5.5 * 36e5).toISOString().slice(0, 10);
+  const pay = (b, m) => (b.payments || []).filter((p) => p.mode === m).reduce((t, p) => t + +p.amount, 0);
+  const KIND = { dine_in: "Dine in", takeaway: "Takeaway", delivery: "Delivery" };
+  const th = (cols) => `<thead><tr>${cols.map(([l, n]) => `<th${n ? ' style="text-align:right"' : ""}>${l}</th>`).join("")}</tr></thead>`;
+  const td = (v, n) => `<td${n ? ' class="num" style="text-align:right"' : ""}>${v}</td>`;
+  let body = "", exp = null;
+  if (P.repTab === "items") {
+    const tq = r.items.reduce((a, x) => a + +x.qty, 0), ta = r.items.reduce((a, x) => a + +x.amount, 0);
+    body = `<table>${th([["Item"], ["Category"], ["Qty", 1], ["Sales", 1], ["Share", 1]])}<tbody>${r.items.map((x) => `<tr>${td(esc(x.name))}${td(esc(x.cat))}${td(+x.qty, 1)}${td(inr2(x.amount), 1)}${td(ta ? Math.round((x.amount / ta) * 1000) / 10 + "%" : "", 1)}</tr>`).join("")}</tbody><tfoot><tr><th>Total</th><th></th><th style="text-align:right">${tq}</th><th style="text-align:right">${inr2(ta)}</th><th></th></tr></tfoot></table>`;
+    exp = () => csv(`item-summary-${P.repFrom}-${P.repTo}.csv`, ["Item", "Category", "Qty", "Sales"], r.items.map((x) => [x.name, x.cat, +x.qty, (+x.amount).toFixed(2)]));
+  } else if (P.repTab === "cats") {
+    const ta = r.cats.reduce((a, x) => a + +x.amount, 0);
+    body = `<table>${th([["Category"], ["Qty", 1], ["Sales", 1], ["Share", 1]])}<tbody>${r.cats.map((x) => `<tr>${td(esc(x.cat))}${td(+x.qty, 1)}${td(inr2(x.amount), 1)}${td(ta ? Math.round((x.amount / ta) * 1000) / 10 + "%" : "", 1)}</tr>`).join("")}</tbody><tfoot><tr><th>Total</th><th style="text-align:right">${r.cats.reduce((a, x) => a + +x.qty, 0)}</th><th style="text-align:right">${inr2(ta)}</th><th></th></tr></tfoot></table>`;
+    exp = () => csv(`category-summary-${P.repFrom}-${P.repTo}.csv`, ["Category", "Qty", "Sales"], r.cats.map((x) => [x.cat, +x.qty, (+x.amount).toFixed(2)]));
+  } else if (P.repTab === "sales") {
+    const days = {}; live.forEach((b) => { const d = (days[day(b.created_at)] ||= { bills: 0, sub: 0, disc: 0, serv: 0, tax: 0, total: 0, cash: 0, upi: 0, card: 0, other: 0, due: 0 });
+      d.bills++; d.sub += +b.subtotal; d.disc += +b.discount; d.serv += +b.service; d.tax += +b.tax; d.total += +b.total; d.cash += pay(b, "cash"); d.upi += pay(b, "upi"); d.card += pay(b, "card"); d.due += +b.due; d.other += +b.paid - pay(b, "cash") - pay(b, "upi") - pay(b, "card"); });
+    const keys = Object.keys(days).sort(), sum = (k) => keys.reduce((a, d) => a + days[d][k], 0);
+    const cols = [["Date"], ["Bills", 1], ["Items total", 1], ["Discount", 1], ["Service", 1], ["CGST", 1], ["SGST", 1], ["Net sales", 1], ["Cash", 1], ["UPI", 1], ["Card", 1], ["Other", 1], ["Unpaid", 1]];
+    const line = (lab, g) => [lab, g("bills"), inr2(g("sub")), inr2(g("disc")), inr2(g("serv")), inr2(g("tax") / 2), inr2(g("tax") / 2), inr2(g("total")), inr2(g("cash")), inr2(g("upi")), inr2(g("card")), inr2(g("other")), inr2(g("due"))];
+    body = `<table>${th(cols)}<tbody>${keys.map((d) => `<tr>${line(new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }), (k) => days[d][k]).map((v, i) => td(v, i > 0)).join("")}</tr>`).join("")}</tbody>
+      <tfoot><tr>${line("Total", sum).map((v, i) => `<th${i ? ' style="text-align:right"' : ""}>${v}</th>`).join("")}</tr></tfoot></table>`;
+    exp = () => csv(`sale-summary-${P.repFrom}-${P.repTo}.csv`, cols.map((c) => c[0]), keys.map((d) => [d, days[d].bills, ...["sub", "disc", "serv"].map((k) => days[d][k].toFixed(2)), (days[d].tax / 2).toFixed(2), (days[d].tax / 2).toFixed(2), ...["total", "cash", "upi", "card", "other", "due"].map((k) => days[d][k].toFixed(2))]));
+  } else {
+    const mode = (b) => b.status === "void" ? "Cancelled" : b.channel ? APPS[b.channel] || b.channel : (b.payments || []).map((p) => p.mode.toUpperCase()).join(" + ") || "Unpaid";
+    body = `<table>${th([["Bill"], ["Time"], ["Type"], ["Table / customer"], ["Items", 1], ["Discount", 1], ["GST", 1], ["Total", 1], ["Paid by"], ["Status"]])}<tbody>${bills.map((b) => `<tr${b.status === "void" ? ' style="opacity:.55"' : ""}>${td("#" + b.bill_no)}${td(new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}${td(b.channel ? APPS[b.channel] : KIND[b.kind] || b.kind)}${td(esc(b.table_label || "") + (b.customer_name || b.customer_phone ? `<br><span class="small muted">${esc(b.customer_name || "")} ${esc(b.customer_phone || "")}</span>` : ""))}${td((b.items || []).reduce((a, i) => a + +i.qty, 0), 1)}${td(inr2(b.discount), 1)}${td(inr2(b.tax), 1)}${td(inr2(b.total), 1)}${td(esc(mode(b)))}${td(b.status === "paid" ? '<span class="pill ok">Paid</span>' : b.status === "void" ? '<span class="pill">Cancelled</span>' : `<span class="pill bad">Due ${inr(b.due)}</span>`)}</tr>`).join("") || '<tr><td colspan="10" class="muted">No bills in these dates.</td></tr>'}</tbody></table>`;
+    exp = () => csv(`order-report-${P.repFrom}-${P.repTo}.csv`, ["Bill", "Date & time", "Type", "Table", "Customer", "Phone", "Items", "Items total", "Discount", "Service", "GST", "Round off", "Total", "Paid", "Due", "Paid by", "Status"],
+      bills.map((b) => [b.bill_no, new Date(b.created_at).toLocaleString("en-IN"), b.channel ? APPS[b.channel] : KIND[b.kind] || b.kind, b.table_label, b.customer_name, b.customer_phone, (b.items || []).map((i) => `${i.qty} x ${i.name}`).join("; "), b.subtotal, b.discount, b.service, b.tax, b.round_off, b.total, b.paid, b.due, mode(b), b.status]));
+  }
+  el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><div class="seg">${REPS.map(([k, l]) => `<button data-p="rtab" data-id="${k}" aria-pressed="${P.repTab === k}">${l}</button>`).join("")}</div><span style="flex:1"></span>
+      <label class="small">From <input type="date" id="rs-f" value="${P.repFrom}" max="${t}" style="width:auto"></label><label class="small">To <input type="date" id="rs-t" value="${P.repTo}" max="${t}" style="width:auto"></label>
+      <button class="btn sm" data-p="rs-range" data-id="today">Today</button><button class="btn sm" data-p="rs-range" data-id="7">7 days</button><button class="btn sm" data-p="rs-range" data-id="month">This month</button><button class="btn sm primary" id="rs-csv">⬇ Excel (CSV)</button></div>
+    <div class="grid g4" style="margin-bottom:12px">${A.kpi("Net sales", inr(r.net), `${r.bills} bills · avg ${inr(r.avg)}`)}${A.kpi("Items sold", r.items.reduce((a, x) => a + +x.qty, 0), `${r.items.length} different items`)}${A.kpi("GST", inr(r.tax), `CGST ${inr2(r.tax / 2)} · SGST ${inr2(r.tax / 2)}`)}${A.kpi("Discounts", inr(r.discount), r.due ? `unpaid ${inr(r.due)}` : "")}</div>
+    <div class="card"><div class="table-wrap rep-tbl">${body}</div></div>`;
+  $("#rs-csv").onclick = exp;
+  $("#rs-f").onchange = (e) => { P.repFrom = e.target.value; if (P.repTo < P.repFrom) P.repTo = P.repFrom; drawReports(); };
+  $("#rs-t").onchange = (e) => { P.repTo = e.target.value; if (P.repTo < P.repFrom) P.repFrom = P.repTo; drawReports(); };
 }
 
 // ---------- day-end report ----------
@@ -591,6 +694,7 @@ function printerForm() {
       ["rawbt", "Bluetooth printer via RawBT app (Android)", "Works with almost every Bluetooth thermal printer, including older ones. Install the free RawBT app, pair the printer in RawBT once, then print from here."]]
       .map(([k, t, d]) => `<label class="item" style="cursor:pointer;align-items:flex-start"><input type="radio" name="pr-mode" value="${k}" ${c.mode === k ? "checked" : ""} ${k === "bluetooth" && !bleSupported() ? "disabled" : ""} style="margin-top:4px;width:auto;flex:none;min-height:0"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
     <div class="field" style="margin-top:12px"><label for="pr-w">Paper width</label><select id="pr-w"><option value="32" ${+c.width === 32 ? "selected" : ""}>58 mm (2 inch)</option><option value="48" ${+c.width === 48 ? "selected" : ""}>80 mm (3 inch)</option></select></div>
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="pr-station" ${station() ? "checked" : ""}> <span><b>Print station:</b> this device prints the KOT of every new QR-menu and online order by itself (keep the POS open on it)</span></label>
     <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
     <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
   const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "browser";
@@ -598,6 +702,7 @@ function printerForm() {
   const save = () => savePrinterCfg({ ...printerCfg(), mode: mode(), width: +$("#pr-w", m).value });
   sync(); m.querySelectorAll('[name="pr-mode"]').forEach((r) => (r.onchange = () => { save(); sync(); }));
   $("#pr-w", m).onchange = save;
+  $("#pr-station", m).onchange = (e) => { try { localStorage.setItem("bgp_pos_station", e.target.checked ? "1" : "0"); } catch {} toast(e.target.checked ? "This device will print new QR and online orders by itself" : "Auto-print off on this device"); };
   $("#pr-con", m).onclick = async () => { try { save(); const n = await connectBle(); $("#pr-st", m).textContent = `✓ Connected to ${n}`; toast("Printer connected"); } catch (err) { if (err.name !== "NotFoundError") toast(err.message, "error"); } };
   $("#pr-test", m).onclick = () => { save(); tryPrint([{ text: ctx().D.biz.name, big: true, bold: true, center: true }, { text: "Printer test", center: true }, { rule: true }, { left: "1 x Test item", right: "Rs.99.00" }, { left: "TOTAL", right: "Rs.99", bold: true }, { rule: true }, { text: "If you can read this, the printer works.", center: true }],
     () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm"><b>${esc(ctx().D.biz.name)}</b><br>Printer test<hr>If you can read this, the printer works.</div>`, "Printer test")); };
@@ -630,7 +735,10 @@ document.addEventListener("click", async (e) => {
   if (!$("#pos-view")) return;
   const br = e.target.closest("#pos-cats [data-brand]"); if (br) { P.brand = br.dataset.brand; P.cat = ""; $("#pos-cats").innerHTML = `<div class="pos-brands">${$(".pos-brands").innerHTML}</div>` + catButtons(); $$("#pos-cats [data-brand]").forEach((y) => y.setAttribute("aria-pressed", y.dataset.brand === P.brand)); return drawItems(); }
   const cat = e.target.closest("#pos-cats [data-cat]"); if (cat) { P.cat = cat.dataset.cat; $$("#pos-cats [data-cat]").forEach((y) => y.setAttribute("aria-pressed", y === cat)); return drawItems(); }
-  const it = e.target.closest("#pos-items [data-it]"); if (it) { const m = P.d.items.find((i) => i.id === it.dataset.it); if ((m.options || []).length) return optPicker(m); addLine(m, [], 1); return; }
+  const it = e.target.closest("#pos-items [data-it]"); if (it && P.stock) { const m = P.d.items.find((i) => i.id === it.dataset.it); it.disabled = true;
+    try { await q(sb.from("menu_items").update({ available: !m.available }).eq("id", m.id)); m.available = !m.available; toast(`${m.name}: ${m.available ? "available" : "sold out"}`); } catch (x) { toast(/permission|policy|denied/i.test(x.message) ? "Only staff with Menu access can change this." : x.message, "error"); }
+    return drawItems(); }
+  if (it) { const m = P.d.items.find((i) => i.id === it.dataset.it); if ((m.options || []).length) return optPicker(m); addLine(m, [], 1); return; }
   const el = e.target.closest("[data-p]"); if (!el || !$("#pos-view").contains(el)) return;
   const a = el.dataset.p, id = el.dataset.id;
   try {
@@ -651,6 +759,11 @@ document.addEventListener("click", async (e) => {
     if (a === "app-paid") { if (!(await confirmBox(`${APPS[id]} payout received?`, `Marks every ${APPS[id]} order up to today as paid out. Check the amount in your ${APPS[id]} payout statement first.`, "Mark as received"))) return;
       const n = await q(sb.rpc("pos_channel_settle", { p_business: BID(), p_channel: id, p_upto: new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10) })); toast(`${plural(n, "order")} marked as paid out`); return drawReport(); }
     if (a === "rep-day") { P.repFrom = P.repTo = id; return drawReport(); }
+    if (a === "rtab") { P.repTab = id; return drawReports(); }
+    if (a === "rs-range") { const t = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); P.repTo = t;
+      P.repFrom = id === "today" ? t : id === "7" ? new Date(Date.now() + 5.5 * 36e5 - 6 * 864e5).toISOString().slice(0, 10) : t.slice(0, 8) + "01"; return drawReports(); }
+    if (a === "openclose") return toggleOpen();
+    if (a === "stock") { P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
     if (a === "reprint") return printBill(b);
@@ -677,11 +790,12 @@ export function registerPos(api) {
   api.VIEWS.pos = () => `<div id="pos-view"><div class="loading"><span class="spinner"></span></div></div>`;
   api.after.pos = async () => {
     document.body.classList.add("pos-mode");
-    try { await load(); draw(); drawSync(); syncQueue(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+    try { await load(); draw(); drawSync(); syncQueue(); liveSubscribe(); } catch (e) { $("#pos-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
     clearInterval(P.timer);
     P.timer = setInterval(async () => { if (!A.isRoute("pos")) { document.body.classList.remove("pos-mode"); return clearInterval(P.timer); }
       if (oq().length || P.offline) { syncQueue(); if (P.offline && navigator.onLine && !oq().length) { try { await load(); if (P.view !== "order") draw(); } catch {} } return; }
-      if (document.querySelector(".modal") || P.view === "order" || P.view === "report") { if (P.d?.links?.length) { const n = P.d.inbox.length; try { await loadInbox(); } catch {} if (P.d.inbox.length !== n && !document.querySelector(".modal")) draw(); } return; }
-      try { await load(); draw(); } catch {} }, 15000);
+      if (P.view === "order" && !P.live && !document.querySelector(".modal")) { try { await load(); const nx = P.x && groups().get(P.x.key); if (nx && !P.settle) { P.x = nx; drawCart(); } } catch {} return; }
+      if (document.querySelector(".modal") || P.view === "order" || P.view === "report" || P.view === "reports") { if (P.d?.links?.length) { const n = P.d.inbox.length; try { await loadInbox(); } catch {} if (P.d.inbox.length !== n && !document.querySelector(".modal")) draw(); } return; }
+      try { await load(); draw(); } catch {} }, 8000);
   };
 }

@@ -10,6 +10,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/app.css">
 <style>
+.addw{display:inline-flex;flex-direction:column;align-items:center;gap:2px}.addw small{font-size:10.5px;color:var(--ink-3,#777)}
+.bchip{display:inline-flex;align-items:center;gap:5px;font:600 12px system-ui;background:#f1f1f1;border-radius:99px;padding:2px 9px 2px 3px;vertical-align:middle;margin-left:6px}.bchip img{width:18px;height:18px;border-radius:50%;object-fit:cover;background:#fff}
+.optg{margin:14px 0 4px}.optc{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid #eee;margin:0;cursor:pointer}.optc span:first-of-type{flex:1}.optc input{width:18px;height:18px}
   body{background:var(--paper);min-height:100vh;padding-bottom:96px}
   .mh{background:var(--ink);color:var(--paper);padding:22px 18px 16px}
   .mh h1{font:800 26px/1.1 var(--display);margin:0}
@@ -68,14 +71,31 @@ const KEY = `bgp_order_${slug}_${tableId || "counter"}`;
 let MENU, cart = {}, filter = { q: "", veg: false }, poll;
 const mark = (t) => (t === "veg" || t === "nonveg" || t === "egg" ? `<span class="fmark fm-${t}" title="${{ veg: "Veg", nonveg: "Non-veg", egg: "Egg" }[t]}"></span>` : "");
 const price = (n) => (n == null ? "" : inr2(n));
-const cartCount = () => Object.values(cart).reduce((a, b) => a + b, 0);
-const cartTotal = () => Object.entries(cart).reduce((t, [id, n]) => t + (MENU.items.find((i) => i.id === id)?.price || 0) * n, 0);
+// cart: key "<item id>" or "<item id>|<options>" → { id, o: [[group, choice]…], n, unit, label }
+const cartCount = () => Object.values(cart).reduce((a, l) => a + l.n, 0);
+const cartTotal = () => Object.values(cart).reduce((t, l) => t + l.unit * l.n, 0);
+const itemCount = (id) => Object.values(cart).filter((l) => l.id === id).reduce((a, l) => a + l.n, 0);
+const hasOpts = (i) => Array.isArray(i.options) && i.options.length > 0;
+// GST and service the way the bill will charge them (the server bill is the final word)
+function taxes(sub) {
+  const g = +MENU.gst_rate || 0, sc = +MENU.service_charge || 0, serv = Math.round(sub * sc) / 100, base = sub + serv;
+  if (!g) return { serv, tax: 0, total: Math.round(base), incl: false };
+  if (MENU.gst_inclusive) return { serv, tax: Math.round((base - base / (1 + g / 100)) * 100) / 100, total: Math.round(base), incl: true };
+  const tax = Math.round(base * g) / 100; return { serv, tax, total: Math.round(base + tax), incl: false };
+}
+function addLine(i, o = [], d = 1) {
+  let unit = +i.price || 0; const lab = [];
+  for (const [g, c] of o) { const ch = i.options[g]?.c?.[c]; if (ch) { unit += +ch.p || 0; lab.push(ch.n); } }
+  const k = o.length ? i.id + "|" + JSON.stringify(o) : i.id, l = cart[k] || { id: i.id, o, n: 0, unit, label: lab.join(", ") };
+  l.n = Math.max(0, Math.min(50, l.n + d)); if (l.n) cart[k] = l; else delete cart[k];
+}
 const app = $("#app");
 
 function control(i) {
   if (!MENU.ordering_on) return "";
   if (!i.available) return `<span class="small muted">Sold out</span>`;
-  const n = cart[i.id] || 0;
+  const n = itemCount(i.id);
+  if (hasOpts(i)) return `<span class="addw"><button class="add" data-pick="${i.id}">${n ? `ADD MORE · ${n}` : "ADD"}</button><small>customisable</small></span>`;
   return n ? `<span class="qty"><button data-dec="${i.id}" aria-label="Remove one">−</button><b>${n}</b><button data-inc="${i.id}" aria-label="Add one">+</button></span>` : `<button class="add" data-inc="${i.id}">ADD</button>`;
 }
 function draw() {
@@ -89,7 +109,8 @@ function draw() {
       <div class="cats">${specials.length ? `<button class="chip" data-go="spec">🔥 Specials</button>` : ""}${best.length ? `<button class="chip" data-go="best">★ Bestsellers</button>` : ""}${groups.map(([c]) => `<button class="chip" data-go="${c.id}">${esc(c.name)}</button>`).join("")}</div></div>
     ${specials.length ? `<section class="sec"><div class="spec"><h2 id="sec-spec">🔥 Today's specials</h2>${specials.map(dish).join("")}</div></section>` : ""}
     ${best.length ? `<section class="sec"><h2 id="sec-best">★ Bestsellers</h2>${best.map(dish).join("")}</section>` : ""}
-    ${groups.map(([c, l]) => `<section class="sec"><h2 id="sec-${c.id}">${esc(c.name)}</h2>${l.map(dish).join("")}</section>`).join("") || `<p class="foot">No dishes match.</p>`}
+    ${groups.map(([c, l]) => { const br = (MENU.brands || []).find((x) => x.id === c.brand_id); return `<section class="sec"><h2 id="sec-${c.id}">${esc(c.name)}${br ? ` <span class="bchip">${br.logo_url ? `<img src="${esc(br.logo_url)}" alt="">` : ""}${esc(br.name)}</span>` : ""}</h2>${l.map(dish).join("")}</section>`; }).join("") || `<p class="foot">No dishes match.</p>`}
+    ${MENU.show_prices && +MENU.gst_rate ? `<p class="foot">${MENU.gst_inclusive ? "Prices include" : "Prices are before"} ${+MENU.gst_rate}% GST${+MENU.service_charge ? ` · ${+MENU.service_charge}% service charge` : ""}.</p>` : ""}
     <p class="foot">${esc(MENU.note || "")}${MENU.note ? "<br>" : ""}${mark("veg")} Veg · ${mark("nonveg")} Non-veg · ${mark("egg")} Egg</p>
     ${cartCount() ? `<button class="cartbar" id="viewcart"><span>${cartCount()} item${cartCount() > 1 ? "s" : ""} · ${inr2(cartTotal())}</span><span>View order ›</span></button>` : ""}`;
   const qi = $("#q"); qi.oninput = () => { filter.q = qi.value; const pos = qi.selectionStart; draw(); const n = $("#q"); n.focus(); n.setSelectionRange(pos, pos); };
@@ -100,45 +121,63 @@ const dish = (i) => `<div class="dish ${i.available ? "" : "out"} ${i.image_url 
   ${i.parts?.length ? `<div class="ds">${i.parts.map(esc).join(" + ")}</div>` : ""}${i.description ? `<div class="ds">${esc(i.description)}</div>` : ""}<div class="pr">${price(i.price)}${i.compare_price && i.price != null && +i.compare_price > +i.price ? `<s class="was">${inr2(i.compare_price)}</s>` : ""}</div>${!i.image_url ? `<div style="margin-top:8px">${control(i)}</div>` : ""}</div>
   ${i.image_url ? `<div class="pic"><img src="${esc(i.image_url)}" alt="" loading="lazy">${control(i)}</div>` : ""}</div>`;
 function sheet() {
-  const lines = Object.entries(cart).filter(([, n]) => n).map(([id, n]) => [MENU.items.find((i) => i.id === id), n]).filter(([i]) => i);
+  const lines = Object.entries(cart).map(([k, l]) => [k, l, MENU.items.find((i) => i.id === l.id)]).filter(([, , i]) => i), T = taxes(cartTotal());
   const el = document.createElement("div"); el.className = "sheet"; el.id = "sheet";
   el.innerHTML = `<div class="in" role="dialog" aria-label="Your order"><div class="row" style="justify-content:space-between"><h2 style="margin:0;font:800 22px var(--display)">Your order</h2><button class="btn ghost" id="close">Close</button></div>
-    ${lines.map(([i, n]) => `<div class="line">${mark(i.food_type)}<div class="grow"><b>${esc(i.name)}</b><div class="small muted">${inr2(i.price)} each</div></div><span class="qty" style="margin:0"><button data-dec="${i.id}">−</button><b>${n}</b><button data-inc="${i.id}">+</button></span><b class="num" style="min-width:70px;text-align:right">${inr2(i.price * n)}</b></div>`).join("")}
-    <div class="line"><div class="grow"><b>Total</b></div><b class="num" style="font-size:18px">${inr2(cartTotal())}</b></div>
+    ${lines.map(([k, l, i]) => `<div class="line">${mark(i.food_type)}<div class="grow"><b>${esc(i.name)}</b>${l.label ? `<div class="small">${esc(l.label)}</div>` : ""}<div class="small muted">${inr2(l.unit)} each</div></div><span class="qty" style="margin:0"><button data-ldec="${esc(k)}">−</button><b>${l.n}</b><button data-linc="${esc(k)}">+</button></span><b class="num" style="min-width:70px;text-align:right">${inr2(l.unit * l.n)}</b></div>`).join("")}
+    <button class="btn ghost" id="addmore" style="width:100%;margin-top:6px">+ Add more items</button>
+    ${T.serv || (T.tax && !T.incl) ? `<div class="line"><div class="grow">Items</div><span class="num">${inr2(cartTotal())}</span></div>` : ""}${T.serv ? `<div class="line"><div class="grow">Service ${+MENU.service_charge}%</div><span class="num">${inr2(T.serv)}</span></div>` : ""}${T.tax ? `<div class="line"><div class="grow small muted">GST ${+MENU.gst_rate}%${T.incl ? " (included)" : ""} · CGST ${inr2(T.tax / 2)} + SGST ${inr2(T.tax / 2)}</div>${T.incl ? "" : `<span class="num">${inr2(T.tax)}</span>`}</div>` : ""}
+    <div class="line"><div class="grow"><b>Total</b></div><b class="num" style="font-size:18px">${inr2(T.total)}</b></div>
     <div class="fields" style="margin-top:12px"><div class="field" style="grid-column:1/-1"><label for="note">Cooking instructions (optional)</label><input id="note" placeholder="Less spicy, no onion…"></div>
       <div class="field"><label for="nm">Your name (optional)</label><input id="nm" autocomplete="name"></div><div class="field"><label for="phn">Phone (optional)</label>${phoneInput("phn", { cc: MENU.country_code || "91", placeholder: "Mobile number", label: "Phone (optional)" })}</div></div>
     <p class="err" id="err" role="alert"></p>
-    <button class="btn primary k-btn" id="place" style="width:100%;margin-top:8px">Place order · ${inr2(cartTotal())}</button>
+    <button class="btn primary k-btn" id="place" style="width:100%;margin-top:8px">Place order · ${inr2(T.total)}</button>
     <p class="small muted" style="text-align:center;margin-top:8px">${MENU.table ? `Order goes to the kitchen for ${esc(MENU.table.label)}.` : "Order goes to the counter."} Pay at the counter as usual.</p></div>`;
   document.body.appendChild(el);
   const closeS = () => { el.remove(); draw(); };
   el.onclick = (e) => { if (e.target === el) closeS(); };
   $("#close").onclick = closeS;
+  $("#addmore").onclick = closeS;
   $("#place").onclick = async () => {
     const btn = $("#place"); btn.disabled = true; btn.textContent = "Sending to kitchen…";
-    const { data, error } = await sb.rpc("place_order", { p_slug: slug, p_table: MENU.table?.id || null, p_items: lines.map(([i, n]) => ({ id: i.id, qty: n })), p_name: $("#nm").value, p_phone: readPhone("phn") ? "+" + readPhone("phn") : "", p_note: $("#note").value });
-    if (error) { btn.disabled = false; btn.textContent = `Place order · ${inr2(cartTotal())}`; $("#err").textContent = friendly(error); return; }
+    const { data, error } = await sb.rpc("place_order", { p_slug: slug, p_table: MENU.table?.id || null, p_items: lines.map(([, l]) => ({ id: l.id, qty: l.n, o: l.o })), p_name: $("#nm").value, p_phone: readPhone("phn") ? "+" + readPhone("phn") : "", p_note: $("#note").value });
+    if (error) { btn.disabled = false; btn.textContent = `Place order · ${inr2(T.total)}`; $("#err").textContent = friendly(error); return; }
     cart = {}; try { localStorage.setItem(KEY, JSON.stringify({ id: data.id, token: data.token, at: Date.now() })); } catch {}
     el.remove(); status(data.id, data.token);
   };
 }
-const STEPS = [["new", "Received"], ["preparing", "Preparing"], ["ready", "Ready"], ["served", "Served"]];
+const STEPS = [["new", "Pending"], ["preparing", "Cooking"], ["ready", "Ready"], ["serving", "Serving"], ["served", "Delivered"]];
 async function status(id, token) {
   clearInterval(poll);
   const show = async () => {
     const { data } = await sb.rpc("order_status", { p_id: id, p_token: token });
     if (!data) { try { localStorage.removeItem(KEY); } catch {} return draw(); }
-    const idx = STEPS.findIndex(([s]) => s === data.status);
+    const idx = data.status === "ready" ? 3 : STEPS.findIndex(([s]) => s === data.status);   // ready = being served to the table
     app.innerHTML = `<header class="mh"><h1>${esc(MENU.name)}</h1>${MENU.table ? `<span class="tbl">${esc(MENU.table.label)}</span><button class="callw" data-call>🙋 Call waiter</button>` : ""}</header><div class="status">
       ${data.status === "cancelled" ? `<div class="k-big">⚠️</div><h1 class="k-q">Order #${data.order_no} was cancelled</h1><p class="k-sub">Please ask the staff.</p>`
-        : `<div class="k-big">${data.status === "ready" ? "🔔" : data.status === "served" ? "😋" : "👨‍🍳"}</div><h1 class="k-q">Order #${data.order_no} ${data.status === "new" ? "sent to the kitchen" : data.status === "preparing" ? "is being prepared" : data.status === "ready" ? "is ready" : "served. Enjoy!"}</h1>
+        : `<div class="k-big">${data.status === "ready" ? "🔔" : data.status === "served" ? "😋" : "👨‍🍳"}</div><h1 class="k-q">Order #${data.order_no} ${data.status === "new" ? "is waiting for the kitchen" : data.status === "preparing" ? "is cooking" : data.status === "ready" ? "is ready and on its way" : "is served. Enjoy!"}</h1>
         <div class="steps-o">${STEPS.map(([s, l], i) => `<div class="${i <= idx ? "on" : ""}"><b>${i < idx ? "✓" : i + 1}</b>${l}</div>`).join("")}</div>`}
-      <div class="card" style="text-align:left">${data.items.map((i) => `<div class="line"><div class="grow">${i.qty} × ${esc(i.name)}</div><b class="num">${inr2(i.qty * i.price)}</b></div>`).join("")}<div class="line"><div class="grow"><b>Total</b></div><b class="num">${inr2(data.total)}</b></div></div>
+      <div class="card" style="text-align:left">${data.items.map((i) => `<div class="line"><div class="grow">${i.qty} × ${esc(i.name)}</div><b class="num">${inr2(i.qty * i.price)}</b></div>`).join("")}<div class="line"><div class="grow"><b>Total</b>${+MENU.gst_rate || +MENU.service_charge ? ' <span class="small muted">(GST & service on the final bill)</span>' : ""}</div><b class="num">${inr2(data.total)}</b></div></div>
       <div class="row" style="justify-content:center;margin-top:16px"><button class="btn primary" id="more">Order something more</button></div><p class="small muted" style="margin-top:10px">This page updates by itself.</p></div>`;
     $("#more").onclick = () => { clearInterval(poll); try { localStorage.removeItem(KEY); } catch {} draw(); };
     if (data.status === "served" || data.status === "cancelled") clearInterval(poll);
   };
-  await show(); poll = setInterval(show, 6000);
+  await show(); poll = setInterval(show, 5000);
+}
+function pickSheet(i) {
+  const sel = i.options.map((g) => (g.min >= 1 && g.c?.length ? [0] : []));
+  const el = document.createElement("div"); el.className = "sheet"; el.id = "picksheet";
+  const unit = () => (+i.price || 0) + sel.reduce((t, cs, g) => t + cs.reduce((a, c) => a + (+i.options[g].c[c].p || 0), 0), 0);
+  const ok = () => i.options.every((g, n) => sel[n].length >= (+g.min || 0) && sel[n].length <= (+g.max || 1));
+  const paint = () => { el.innerHTML = `<div class="in" role="dialog" aria-label="${esc(i.name)}"><div class="row" style="justify-content:space-between"><h2 style="margin:0;font:800 20px var(--display)">${mark(i.food_type)} ${esc(i.name)}</h2><button class="btn ghost" data-x>Close</button></div>
+    ${i.options.map((g, n) => `<div class="optg"><b>${esc(g.n)}</b> <span class="small muted">${+g.min >= 1 ? (+g.max > 1 ? `choose ${g.min}–${g.max}` : "choose 1") : `optional${+g.max > 1 ? `, up to ${g.max}` : ""}`}</span>
+      ${g.c.map((c, k) => `<label class="optc"><input type="${+g.max > 1 ? "checkbox" : "radio"}" name="g${n}" data-g="${n}" data-c="${k}" ${sel[n].includes(k) ? "checked" : ""}><span>${esc(c.n)}</span>${+c.p ? `<span class="num">+${inr2(c.p)}</span>` : ""}</label>`).join("")}</div>`).join("")}
+    <button class="btn primary k-btn" data-addo style="width:100%;margin-top:10px" ${ok() ? "" : "disabled"}>Add · ${inr2(unit())}</button></div>`; };
+  paint(); document.body.appendChild(el);
+  el.onchange = (e) => { const g = +e.target.dataset.g, c = +e.target.dataset.c, max = +i.options[g].max || 1;
+    if (max === 1) sel[g] = [c]; else if (e.target.checked) { if (sel[g].length < max) sel[g].push(c); } else sel[g] = sel[g].filter((x) => x !== c); paint(); };
+  el.onclick = (e) => { if (e.target === el || e.target.closest("[data-x]")) return el.remove();
+    if (e.target.closest("[data-addo]")) { addLine(i, sel.flatMap((cs, g) => cs.sort((a, b) => a - b).map((c) => [g, c]))); el.remove(); draw(); } };
 }
 function callSheet() {
   const el = document.createElement("div"); el.className = "sheet"; el.id = "callsheet";
@@ -155,11 +194,13 @@ function callSheet() {
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-call]")) return callSheet();
-  const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]"), go = e.target.closest("[data-go]");
+  const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]"), go = e.target.closest("[data-go]"), pick = e.target.closest("[data-pick]");
+  const linc = e.target.closest("[data-linc]"), ldec = e.target.closest("[data-ldec]");
   if (go) { document.getElementById("sec-" + go.dataset.go)?.scrollIntoView({ behavior: "smooth" }); return; }
-  if (!inc && !dec) return;
-  const id = (inc || dec).dataset.inc || (inc || dec).dataset.dec;
-  cart[id] = Math.max(0, Math.min(50, (cart[id] || 0) + (inc ? 1 : -1))); if (!cart[id]) delete cart[id];
+  if (pick) return pickSheet(MENU.items.find((i) => i.id === pick.dataset.pick));
+  if (linc || ldec) { const k = (linc || ldec).dataset.linc || (linc || ldec).dataset.ldec, l = cart[k]; if (l) { l.n = Math.max(0, Math.min(50, l.n + (linc ? 1 : -1))); if (!l.n) delete cart[k]; } }
+  else if (inc || dec) { const i = MENU.items.find((x) => x.id === ((inc || dec).dataset.inc || (inc || dec).dataset.dec)); if (!i) return; addLine(i, [], inc ? 1 : -1); }
+  else return;
   const s = $("#sheet"); if (s) { s.remove(); if (cartCount()) sheet(); else draw(); } else draw();
 });
 (async () => {
