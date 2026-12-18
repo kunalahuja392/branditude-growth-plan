@@ -73,8 +73,9 @@ begin
   amount := round(case when tot.ms > 0 then tot.cost * charged / act_min else charged * nowr.rate / 60 end, 2);
   played := case when tot.ms > 0 then greatest(1, round(act_min))::int else 0 end;
   -- flat price options set by Branditude for a club (e.g. per snooker frame, pool per 30 min)
-  -- a booking of exactly 30 min charged in full uses the club's half-hour price if it has one (e.g. PS5 30 min ₹100)
-  if coalesce(s.bill_mode, '') in ('', 'auto', 'booked') and s.booked_minutes = 30 and charged = 30 and s.status not in ('running', 'paused') and not s.is_lp and s.game is null then
+  -- a booking of exactly 30 min (stopped by 32 min, or 'Full booking' picked) uses the club's half-hour price if it has one (e.g. PS5 30 min ₹100)
+  if s.booked_minutes = 30 and s.status not in ('running', 'paused') and not s.is_lp and s.game is null
+     and (s.bill_mode = 'booked' or (coalesce(s.bill_mode, '') in ('', 'auto') and played <= 32)) then
     select o->>'key' into auto_flat from jsonb_array_elements(public.gc_flat_opts_for(s)) o where o->>'unit' = 'half-hour' limit 1;
   end if;
   if s.bill_mode = 'flat' or auto_flat is not null then
