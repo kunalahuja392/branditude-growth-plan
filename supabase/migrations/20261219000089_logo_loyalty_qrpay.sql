@@ -19,11 +19,11 @@ do $do$ begin
   drop policy if exists logos_upd on storage.objects;
   drop policy if exists logos_del on storage.objects;
   create policy logos_ins on storage.objects for insert to authenticated with check (bucket_id = 'logos' and exists
-    (select 1 from public.businesses b where b.id::text = (storage.foldername(name))[1] and (public.is_staff() or public.biz_admin(b.id))));
+    (select 1 from public.businesses b where b.id::text = (storage.foldername(objects.name))[1] and (public.is_staff() or public.biz_admin(b.id))));
   create policy logos_upd on storage.objects for update to authenticated using (bucket_id = 'logos' and exists
-    (select 1 from public.businesses b where b.id::text = (storage.foldername(name))[1] and (public.is_staff() or public.biz_admin(b.id))));
+    (select 1 from public.businesses b where b.id::text = (storage.foldername(objects.name))[1] and (public.is_staff() or public.biz_admin(b.id))));
   create policy logos_del on storage.objects for delete to authenticated using (bucket_id = 'logos' and exists
-    (select 1 from public.businesses b where b.id::text = (storage.foldername(name))[1] and (public.is_staff() or public.biz_admin(b.id))));
+    (select 1 from public.businesses b where b.id::text = (storage.foldername(objects.name))[1] and (public.is_staff() or public.biz_admin(b.id))));
 end $do$;
 
 create or replace function public.biz_set_logo(p_business uuid, p_url text) returns void
