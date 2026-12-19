@@ -1,4 +1,5 @@
 // Business portal: everything a shop owner manages (customers, loyalty, reviews, offers, WhatsApp, billing)
+import { SOCIALS, cleanUrl } from "./socials.js";
 import { logoField } from "./logo.js";
 import { sb, q, friendly } from "./sb.js";
 import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtShort, fmtDT, ago, daysSince, daysToBirthday, todayISO, normPhone, prettyPhone, phoneInput, readPhone, phoneOk, phoneHint, ccOptions, toast, copy,
@@ -959,6 +960,10 @@ function lockedView(key) {
 }
 
 /* ---------- Profile ---------- */
+function readSocials() {
+  const o = {}; for (const x of SOCIALS) { const raw = $("#p-s-" + x.key)?.value.trim() || ""; if (!raw) continue; const u = cleanUrl(raw); if (!u) throw new Error(`${x.label}: that doesn't look like a link`); o[x.key] = u; }
+  const wa = readPhone("p-s-wa"); if (wa) o.whatsapp = wa; const t = $("#p-s-wat")?.value.trim(); if (t) o.whatsapp_text = t.slice(0, 300); return o;
+}
 VIEWS.profile = () => { const b = D.biz;
   return head("Business profile", "These details appear in your messages, feedback page and customer app.") + `
   <form id="prof" class="card" style="max-width:820px"><div class="fields">
@@ -970,6 +975,11 @@ VIEWS.profile = () => { const b = D.biz;
     <div class="field" style="margin-top:14px"><label for="p-desc">About your business</label><textarea id="p-desc" rows="4" maxlength="1500" placeholder="Paste the description from your Google Business Profile, or write a few lines: what you offer, what you're known for, who comes to you.">${esc(b.description || "")}</textarea></div>
     <div class="field" style="margin-top:14px"><label for="p-svc">Services & products</label><textarea id="p-svc" rows="2" maxlength="1000" placeholder="e.g. cold coffee, filter coffee, south indian breakfast, birthday parties">${esc(b.services || "")}</textarea><span class="muted small" style="margin-top:4px">Separate with commas. When you save, we create your keywords from these details automatically.</span></div>
     <div class="field" style="margin-top:14px"><label for="p-review">Google review link</label><input id="p-review" value="${esc(b.google_review_link || "")}" placeholder="https://g.page/r/…/review"><span class="muted small" style="margin-top:4px">Google Business Profile → Ask for reviews → copy link</span></div>
+    ${"socials" in b ? `<fieldset class="soc-edit" style="margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:14px"><legend style="font-weight:700;padding:0 6px">Social media & WhatsApp</legend>
+      <p class="muted small" style="margin:0 0 10px">Shown as "Follow us" buttons on your review QR page. Leave blank to hide.</p>
+      <div class="fields">${SOCIALS.map((x) => `<div class="field"><label for="p-s-${x.key}">${x.label}</label><input id="p-s-${x.key}" type="text" inputmode="url" autocomplete="url" value="${esc((b.socials || {})[x.key] || "")}" placeholder="${esc(x.ph)}"></div>`).join("")}
+        <div class="field"><label for="p-s-wa">WhatsApp number for customers</label>${phoneInput("p-s-wa", { value: (b.socials || {}).whatsapp || "", cc: b.country_code || "91" })}</div>
+        <div class="field" style="grid-column:1/-1"><label for="p-s-wat">WhatsApp message (filled in for the customer)</label><textarea id="p-s-wat" rows="2" maxlength="300" placeholder="Hi! I just visited and would love to know about your offers.">${esc((b.socials || {}).whatsapp_text || "")}</textarea></div></div></fieldset>` : ""}
     <div class="modal-foot" style="justify-content:flex-start"><button class="btn primary" ${canWrite() ? "" : "disabled"}>Save profile</button></div></form>
   <div class="card" style="max-width:820px;margin-top:16px"><div class="card-head"><h2>Your keywords</h2><div class="row" style="gap:8px"><button class="btn sm" data-a="kw-auto" ${canWrite() ? "" : "disabled"}>${ico("spark")} Create again</button><a class="btn sm ghost" href="#seo">Edit</a></div></div>
     <p class="small muted" style="margin-top:-6px">Made from your profile. Short ones appear as "what did you like?" options when happy customers write a Google review; local search phrases are used in your Google posts and descriptions.</p>
@@ -998,7 +1008,7 @@ after.profile = () => { drawKwList(); drawOwnerReport(); const lg = $("#bz-logo"
   $("#prof").onsubmit = async (e) => { e.preventDefault();
   const before = [D.biz.description, D.biz.services, D.biz.city, D.biz.locality].join("|");
   const extra = {}; if ("description" in D.biz) { extra.description = $("#p-desc").value.trim(); extra.services = $("#p-svc").value.trim(); }
-  try { await q(sb.from("businesses").update({ ...extra, name: $("#p-name").value.trim(), phone: readPhone("p-phone"), email: $("#p-email").value.trim(), city: $("#p-city").value.trim(), ...("locality" in D.biz ? { locality: $("#p-loc").value.trim().slice(0, 60) } : {}), country_code: $("#p-cc").value.replace(/\D/g, "") || "91", address: $("#p-addr").value.trim(), google_review_link: $("#p-review").value.trim() }).eq("id", BID));
+  try { await q(sb.from("businesses").update({ ...extra, name: $("#p-name").value.trim(), phone: readPhone("p-phone"), email: $("#p-email").value.trim(), city: $("#p-city").value.trim(), ...("locality" in D.biz ? { locality: $("#p-loc").value.trim().slice(0, 60) } : {}), country_code: $("#p-cc").value.replace(/\D/g, "") || "91", address: $("#p-addr").value.trim(), google_review_link: $("#p-review").value.trim(), ...("socials" in D.biz ? { socials: readSocials() } : {}) }).eq("id", BID));
     await reload("biz"); toast("Profile saved"); render();
     if ([D.biz.description, D.biz.services, D.biz.city, D.biz.locality].join("|") !== before && (D.biz.description || D.biz.services)) autoKeywords(true);
   } catch (err) { toast(err.message, "error"); } }; };
