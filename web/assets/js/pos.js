@@ -235,8 +235,8 @@ function tablesView() {
 }
 const billRow = (b) => `<div class="item"><div class="grow"><b>Bill ${b.bill_no} · ${esc(b.table_label)}</b><span class="muted small">${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${b.customer_name ? " · " + esc(b.customer_name) : ""}${(b.payments || []).length ? " · " + b.payments.map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ") : ""}</span></div>
   <span class="pill ${b.nc ? "" : b.status === "paid" ? "good" : b.status === "void" ? "" : "warn"}">${b.status === "void" ? "cancelled" : b.nc ? "complimentary" : b.status === "paid" ? "paid" : "due " + inr(b.due)}</span><b class="num">${inr(b.total)}</b>
-  ${+b.due > 0 && b.status !== "void" && can() ? `<button class="btn sm primary" data-p="collect" data-id="${b.id}">Collect</button>` : ""}${b.customer_phone && b.status !== "void" ? `<button class="btn sm" data-p="ebill" data-id="${b.id}" title="Send the bill to the customer on WhatsApp">WhatsApp bill</button>` : ""}<button class="btn sm" data-p="reprint" data-id="${b.id}">Print</button>${b.status !== "void" && ctx().D.me?.role !== "staff" ? `<button class="btn sm ghost" data-p="void" data-id="${b.id}">Cancel</button>` : ""}</div>`;
-const billsView = () => `<div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
+  ${+b.due > 0 && b.status !== "void" && can() ? `<button class="btn sm primary" data-p="collect" data-id="${b.id}">Collect</button>` : ""}${b.customer_phone && b.status !== "void" ? `<button class="btn sm" data-p="ebill" data-id="${b.id}" title="Send the bill to the customer on WhatsApp">WhatsApp bill</button>` : ""}<button class="btn sm" data-p="reprint" data-id="${b.id}">Print</button>${b.status !== "void" && !b.nc && +b.paid > 0 && can() ? `<button class="btn sm ghost" data-p="paymode" data-id="${b.id}" title="Change cash / UPI / card (needs the admin PIN, logged)">⇄ Payment</button>` : ""}${b.status !== "void" && ctx().D.me?.role !== "staff" ? `<button class="btn sm ghost" data-p="void" data-id="${b.id}">Cancel</button>` : ""}</div>`;
+const billsView = () => `<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn sm ghost" data-p="paylog">📝 Payment change log</button></div><div class="card">${P.d.bills.length ? `<div class="list">${P.d.bills.map(billRow).join("")}</div>` : `<div class="empty">No bills yet today.</div>`}</div>`;
 
 // money maths for the screen (the database does the same when it saves the bill)
 function calc(lines, disc = 0, pct = false, pts = 0, nc = false, rw = 0) {
@@ -569,6 +569,29 @@ function heldModal() {
   m.onclick = (e) => { const o = e.target.closest("[data-ho]"), d = e.target.closest("[data-hx]");
     if (o) { const v = holds()[o.dataset.ho]; closeModal(); openOrder("new", { key: "new", holdKey: o.dataset.ho, table_id: null, ref: null, label: v.label, kind: v.kind, orders: [], total: 0 }); }
     if (d) { holdsSet(d.dataset.hx, null); closeModal(); draw(); } };
+}
+// Change how a saved bill was paid (Cash ⇄ UPI ⇄ Card, or split). Same total; needs the admin PIN; logged; Accounts update by themselves.
+async function payModeForm(b) {
+  let st = { set: false, admin: false }; try { st = await q(sb.rpc("pos_pin_status", { p_business: BID() })); } catch {}
+  if (!st.set && !st.admin) return toast("No admin PIN yet. Ask the owner to set one in ⚙ Bill settings.", "error");
+  const now = { cash: 0, upi: 0, card: 0 }; (b.payments || []).forEach((p) => { now[p.mode] = (now[p.mode] || 0) + +p.amount; });
+  const was = (b.payments || []).map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ");
+  formModal({ title: `Change payment · Bill ${b.bill_no}`, submitLabel: "Save change", values: { cash: now.cash || "", upi: now.upi || "", card: now.card || "" },
+    fields: [{ key: "cash", label: "Cash ₹", type: "number", min: 0, step: "0.01", help: `Saved as ${was}. Must add up to ${inr(b.paid)}.` }, { key: "upi", label: "UPI ₹", type: "number", min: 0, step: "0.01" }, { key: "card", label: "Card ₹", type: "number", min: 0, step: "0.01" },
+      { key: "why", label: "Reason", required: true, full: true, placeholder: "e.g. customer paid by UPI, cashier tapped Cash" },
+      ...(st.set ? [{ key: "pin", label: "Admin PIN", type: "password", required: true, placeholder: "••••" }] : [])],
+    onSave: async (v) => {
+      const pay = { cash: +v.cash || 0, upi: +v.upi || 0, card: +v.card || 0 };
+      if (Math.abs(pay.cash + pay.upi + pay.card - +b.paid) > 0.001) throw new Error(`Cash + UPI + card must add up to ${inr(b.paid)}`);
+      const r = await q(sb.rpc("pos_bill_paymode", { p_bill: b.id, p_pay: pay, p_pin: String(v.pin || "").trim(), p_reason: String(v.why || "").trim() }));
+      if (r?.error) throw new Error(r.error);
+      toast(`Bill ${b.bill_no}: payment changed · logged`); await reload(); } });
+}
+async function payLog() {
+  const rows = await q(sb.from("pos_pay_changes").select("bill_no,old_payments,new_payments,reason,by_email,at").eq("business_id", BID()).order("at", { ascending: false }).limit(100));
+  const fmt = (ps) => (ps || []).map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ");
+  openModal(`<div class="modal-head"><h3>Payment change log</h3><button class="btn ghost sm" data-close>✕</button></div>
+    ${rows.length ? `<div class="list">${rows.map((r) => `<div class="item"><div class="grow" style="display:flex;flex-direction:column;gap:2px"><span><b>Bill ${r.bill_no}</b> <span class="muted small">${new Date(r.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · ${esc(r.by_email || "")}</span></span><span class="small">${fmt(r.old_payments)} → <b>${fmt(r.new_payments)}</b></span><span class="small muted">${esc(r.reason)}</span></div></div>`).join("")}</div>` : '<p class="muted">No payment changes yet.</p>'}`, { wide: true });
 }
 // Reprint KOT: needs the admin PIN (set by the owner in ⚙ Bill settings). Every reprint is logged.
 async function reprintKot(x) {
@@ -1035,6 +1058,7 @@ document.addEventListener("click", async (e) => {
     if (a === "new") { const kind = el.dataset.kind; return openOrder("new", { key: "new", table_id: null, ref: null, label: kind === "takeaway" ? "New takeaway" : "New delivery", kind, orders: [], total: 0 }); }
     if (a === "settings") return settingsForm();
     if (a === "held") return heldModal();
+    if (a === "paylog") return payLog();
     if (a === "rep-print") return printDayClose();
     if (a === "inbox") return inboxModal();
     if (a === "offfail") return failedModal();
@@ -1059,6 +1083,7 @@ document.addEventListener("click", async (e) => {
       await q(sb.rpc("pos_qr_cancel", { p_order: id })); toast("Order cancelled"); return reload(); }
     const b = [...P.d.bills, ...P.d.unpaid].find((x) => x.id === id); if (!b) return;
     if (a === "reprint") return printBill(b);
+    if (a === "paymode") return payModeForm(b);
     if (a === "ebill") return ebill(b);
     if (a === "collect") return formModal({ title: `Collect · Bill ${b.bill_no}`, submitLabel: "Save payment", values: { amount: +b.due, mode: "cash" },
       fields: [{ key: "amount", label: `Amount (due ${inr2(b.due)})`, type: "number", required: true, step: "0.01" }, { key: "mode", label: "Paid by", type: "select", options: MODES }],
