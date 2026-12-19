@@ -1,7 +1,7 @@
 // Business portal: restaurant POS (#pos). Tables → tap items → Send KOT → Bill (discount, service charge, GST, round-off, split pay or unpaid).
 // Each KOT is an order (source 'pos'); QR orders from a table join its bill. Money maths runs in the database (pos_bill).
 import { sb, q } from "./sb.js";
-import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formModal, ico, phoneInput, readPhone } from "./ui.js";
+import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formModal, ico, phoneInput, readPhone, phoneOk } from "./ui.js";
 // Note: modals don't stack here, so confirmations inside the order screen are "tap again" buttons.
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
@@ -260,7 +260,7 @@ function drawItems() {
     || `<p class="muted small">${P.d.items.length ? "No item matches." : "No items yet. Add them under QR menu."}</p>`;
 }
 function drawCart() {
-  const x = P.x, sent = sentLines(x), c = calc(allLines(x)), items = allLines(x).reduce((t, l) => t + l.qty, 0);
+  const x = P.x, sent = sentLines(x), rw0 = x.channel || P.settle ? 0 : +(custGet().loy?.value || 0), c = calc(allLines(x), 0, false, 0, false, rw0), items = allLines(x).reduce((t, l) => t + l.qty, 0);
   const cb = $("#pos-cbar"); if (cb) cb.innerHTML = items ? `<span>${items} item${items > 1 ? "s" : ""}${P.cart.length ? ` · ${P.cart.reduce((t, l) => t + l.qty, 0)} new` : ""}</span><b class="num">${inr(c.total)} ›</b>` : "<span>Tap items to add</span>";
   const el = $("#pos-cart"); if (!el) return;
   if (P.settle) return drawSettle(el);
@@ -268,13 +268,14 @@ function drawCart() {
   const PMS = [["cash", "Cash"], ["card", "Card"], ["upi", "UPI"], ["due", "Due"], ["part", "Part"]];
   el.innerHTML = `<div class="pos-ch"><div class="pos-kind">${["Dine in", "Takeaway", "Delivery"].map((k) => `<span aria-current="${k === kind}">${k}</span>`).join("")}${x.channel ? `<span aria-current="true" class="pos-app app-${x.channel}">${APPS[x.channel]}</span>` : ""}</div><button class="btn sm ghost pos-close" data-p="sheet" aria-label="Close order">✕</button></div>
     <div class="pos-tbl"><b>${esc(x.label)}</b>${x.orders.length ? `<span class="muted small">${since(x.orders[0].created_at)} · ${x.orders.length} KOT${x.orders.length > 1 ? "s" : ""}</span>` : ""}</div>
+    ${x.channel ? "" : custStrip()}
     <div class="pos-lh"><span>Item</span><span>Qty</span><span>Price</span></div>
     <div class="pos-lines">${sent.length ? `<div class="pos-sec">Sent to kitchen</div>${sent.map((i) => `<div class="pos-l sent"><span>${esc(i.name)}${i.note ? ` <i>(${esc(i.note)})</i>` : ""}${i.src === "qr" ? ' <span class="pill">QR</span>' : ""}</span><b class="num pos-q1">${i.qty}</b><span class="num">${inr2(i.qty * i.price)}</span>${can() ? `<button class="pos-x" data-rm="${i.id}" aria-label="Remove ${esc(i.name)}">✕</button>` : ""}</div>`).join("")}` : ""}
       ${P.cart.length ? `<div class="pos-sec">New · not sent</div>${P.cart.map((l, n) => `<div class="pos-l new"><span>${esc(l.name)}<input data-note="${n}" value="${esc(l.note)}" placeholder="+ note" aria-label="Note for ${esc(l.name)}"></span>
         <span class="pos-qty"><button data-dec="${n}" aria-label="One less">−</button><b class="num">${l.qty}</b><button data-inc="${n}" aria-label="One more">+</button></span><span class="num">${inr2(l.qty * l.price)}</span></div>`).join("")}` : ""}
       ${!sent.length && !P.cart.length ? `<div class="pos-emptycart">🍽️<span>Tap items to add them</span><small class="muted">Search or type a short code, then Enter</small></div>` : ""}</div>
-    <div class="pos-tot">${c.disc || c.serv || c.tax ? `<div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.serv ? `<div><span>Service</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}` : ""}
-      <div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
+    <div class="pos-tot">${c.disc || c.rw || c.serv || c.tax ? `<div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div>${c.serv ? `<div><span>Service</span><span class="num">${inr2(c.serv)}</span></div>` : ""}${c.tax ? `<div><span>GST ${+P.d.settings.gst_rate}%${P.d.settings.gst_inclusive ? " incl." : ""}</span><span class="num">${inr2(c.tax)}</span></div>` : ""}` : ""}
+      ${c.rw ? `<div class="pos-rw"><span>🎟 ${esc(custGet().loy.label)}</span><span class="num">−${inr2(c.rw)}</span></div>` : ""}<div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
     ${x.channel ? "" : `<div class="pos-pm" role="radiogroup" aria-label="Payment">${PMS.map(([k, l]) => `<label><input type="radio" name="pos-pm" value="${k}" ${P.pm === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>`}
     <div class="pos-act">
       <button class="btn pos-k" id="pos-kot0" ${can() && P.cart.length ? "" : "disabled"} title="Send to kitchen without printing">KOT${nNew ? ` (${nNew})` : ""}</button>
@@ -284,7 +285,44 @@ function drawCart() {
       <div class="pos-more">${x.channel ? "" : `<button class="btn ghost sm" id="pos-bill" ${can() && items ? "" : "disabled"}>Discount / customer / split…</button>`}
       ${x.table_id && sent.reduce((t, l) => t + l.qty, 0) > 1 ? `<button class="btn ghost sm" id="pos-split" ${can() ? "" : "disabled"}>Split bill</button>` : ""}
       ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move / merge</button>` : ""}</div></div>`;
-  wireCart(el);
+  wireCart(el); wireCust(el);
+}
+// Customer on the running order (dine in, takeaway, delivery): mobile, name and the "Give loyalty card" tick.
+// Kept per table / ticket on this device, saved on the order with each KOT, and carried into the bill.
+const custKey = () => P.x?.key || "new";
+function custGet() {
+  if (!P.custs) { try { P.custs = JSON.parse(localStorage.getItem("bgp_pos_cust") || "{}"); } catch { P.custs = {}; } }
+  let c = P.custs[custKey()];
+  if (!c) { const o = (P.x?.orders || []).find((y) => y.customer_phone); c = P.custs[custKey()] = { phone: o?.customer_phone || "", name: o?.customer_name || "", give: false }; }
+  return c;
+}
+function custSave() { try { localStorage.setItem("bgp_pos_cust", JSON.stringify(Object.fromEntries(Object.entries(P.custs || {}).map(([k, v]) => [k, { phone: v.phone, name: v.name, give: v.give }])))); } catch {} }
+function custMove(from, to) { if (!P.custs || from === to || !P.custs[from]) return; P.custs[to] = P.custs[from]; delete P.custs[from]; custSave(); }
+function custDrop(key) { if (P.custs?.[key]) { delete P.custs[key]; custSave(); } }
+function custStrip() {
+  const C = custGet(), L = P.d.loy || {};
+  const who = C.cust && !C.cust.new ? `<b>${esc(C.cust.name || "Customer")}</b> · ${C.cust.visits || 0} visit${C.cust.visits === 1 ? "" : "s"}${L.points_enabled ? ` · ⭐ ${C.cust.points || 0} pts` : ""}` : C.cust?.new ? "New customer · saved with the bill" : "";
+  let loy = (loyBox(C, false) || "").replace('id="ps-give"', 'id="pc-give"');
+  if (P.cart.length && C.loy?.need_items) loy = loy.replace(/ \(add a [^)]*\)/, " (worked out when the KOT is sent)");
+  if (!loy && L.enabled && L.card_optin && !C.cust) loy = `<div class="pos-loyw"><label class="check pos-give muted"><input type="checkbox" disabled> <span>🎟 Give loyalty card: enter the customer's mobile first</span></label></div>`;
+  return `<div class="pos-custbar"><div class="pos-cust">${phoneInput("pc-p", { value: C.phone, placeholder: "Customer mobile" })}<input id="pc-n" value="${esc(C.name)}" placeholder="Name" autocomplete="off"></div>
+    ${who ? `<div class="small pos-custwho">${who}</div>` : ""}${loy}</div>`;
+}
+function wireCust(el) {
+  if (P.x?.channel) return;
+  const C = custGet(), ph = $("#pc-p", el), nm = $("#pc-n", el), gc = $("#pc-give", el);
+  const re = () => { const f = document.activeElement?.id; drawCart(); if (f) { const i = $("#" + f); if (i) { i.focus(); if (i.setSelectionRange && /^(text|search|tel)$/.test(i.type)) i.setSelectionRange(i.value.length, i.value.length); } } };
+  if (ph) ph.oninput = async () => { C.phone = readPhone("pc-p", el) || ""; custSave(); const had = C.cust?.phone || null; await findCustomer(C);
+    if ((C.cust?.phone || null) !== had) { if (C.cust && !C.cust.new && C.cust.name && !nm.value.trim()) C.name = C.cust.name; await loyPreview(C); custToOrders(); re(); } };
+  if (nm) nm.oninput = () => { C.name = nm.value; custSave(); clearTimeout(P.custT); P.custT = setTimeout(custToOrders, 800); };
+  if (gc) gc.onchange = async () => { C.give = gc.checked; custSave(); await loyPreview(C); re(); };
+  if (C.phone && !C.cust) findCustomer(C).then(() => loyPreview(C)).then(() => { if (C.cust && P.x && custGet() === C && !P.settle) re(); });
+}
+// orders already sent to the kitchen get the customer too, so any device billing this table sees it
+function custToOrders() {
+  const C = custGet(), ids = (P.x?.orders || []).map((o) => o.id); if (!ids.length) return;
+  const d = String(C.phone || "").replace(/\D/g, ""); if (d && !phoneOk(d)) return;
+  sb.from("orders").update({ customer_phone: d, customer_name: (C.name || "").trim().slice(0, 60) }).in("id", ids).then(() => {}, () => {});
 }
 function wireCart(el) {
   const x = P.x;
@@ -300,9 +338,10 @@ function wireCart(el) {
   el.onchange = (e) => { if (e.target.name === "pos-pm") { P.pm = e.target.value; try { localStorage.setItem("bgp_pos_pm", P.pm); } catch {} } };
   const save = $("#pos-save", el); if (save) save.onclick = () => guardBtn(save, async () => {
     if (P.cart.length) await sendKot(true);
-    const pm = P.pm;
-    if (pm === "cash" || pm === "card") return settle({ ...newSettle(), mode: pm });
-    if (pm === "due") return settle({ ...newSettle(), mode: "unpaid" });
+    const pm = P.pm, S0 = newSettle();
+    if (S0.phone && (pm === "cash" || pm === "card" || pm === "due")) { await findCustomer(S0); await loyPreview(S0); }
+    if (pm === "cash" || pm === "card") return settle({ ...S0, mode: pm });
+    if (pm === "due") return settle({ ...S0, mode: "unpaid" });
     const S = newSettle(); S.mode = pm === "upi" ? "upi" : "split"; if (S.mode === "split") S.split.cash = calc(sentLines(P.x)).total; P.settle = S; drawCart(); });
   const bill = $("#pos-bill", el); if (bill) bill.onclick = () => guardBtn(bill, async () => { if (P.cart.length) await sendKot(true); P.settle = { ...newSettle(), mode: ["cash", "card", "upi"].includes(P.pm) ? P.pm : P.pm === "due" ? "unpaid" : "split" }; if (P.settle.mode === "split") P.settle.split.cash = calc(sentLines(P.x)).total; drawCart(); });
   const ck = $("#pos-check", el); if (ck) ck.onclick = () => guardBtn(ck, async () => { if (P.cart.length) await sendKot(true); printCheck(P.x); await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: P.x.table_id || null, p_ref: P.x.table_id ? null : P.x.ref })); await refreshOpen(); toast("Bill printed. The table shows blue until it's paid."); });
@@ -310,20 +349,23 @@ function wireCart(el) {
   const mv = $("#pos-move", el); if (mv) mv.onclick = () => formModal({ title: `Move ${x.label} to`, submitLabel: "Move / merge", fields: [{ key: "to", label: "Table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, t.label + (groups().get("t:" + t.id) ? " (running: joins it)" : "")]) }],
     onSave: async (v) => { const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to })); toast(`Moved to ${r.to}`); P.view = "tables"; P.x = null; await reload(); } });
 }
+const typing = () => !!document.activeElement?.closest?.("#pos-cart") && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
 const guardBtn = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message, "error"); } if (btn.isConnected) btn.disabled = false; };
 async function sendKot(print = true) {
   const x = P.x, cart = P.cart;
-  const p = { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, channel: x.ref ? null : x.channel || null, channel_ref: x.ref ? null : x.channel_ref || null, items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) };
+  const C = x.channel ? {} : custGet(), k0 = custKey();
+  const p = { table_id: x.table_id || null, kind: x.kind, ref: x.ref || null, channel: x.ref ? null : x.channel || null, channel_ref: x.ref ? null : x.channel_ref || null, customer_phone: String(C.phone || "").replace(/\D/g, ""), customer_name: (C.name || "").trim(), items: cart.map((c) => ({ item_id: c.item_id, qty: c.qty, note: c.note, o: c.o || [] })) };
   let r = null;
   if (!P.offline && !oq().length) { try { r = await q(sb.rpc("pos_kot", { p_business: BID(), p })); } catch (e) { if (!isNet(e)) throw e; P.offline = true; } }
   if (!r) {   // no internet (or older offline items still waiting): save on this device, print, sync later
     const cid = "kot-" + uid(), at = new Date().toISOString(), local = !x.table_id && !x.ref ? "off-" + cid.slice(4, 16) : null;
     oqSet([...oq(), { t: "kot", cid, at, label: x.label, local_ref: local, p: { ...p, client_id: cid, offline_at: at }, lines: cart.map((c) => ({ name: c.name, qty: c.qty, price: c.price, note: c.note })) }]);
     r = { order_no: "OFFLINE", ref: x.ref || local, label: x.label };
-    if (print) printKot(r, cart, x); x.ref = r.ref; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = [];
+    if (print) printKot(r, cart, x); x.ref = r.ref; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; custMove(k0, x.key); P.cart = [];
     await refreshOpen(); drawSync(); toast("No internet: KOT saved on this device and printed. It syncs by itself."); syncQueue(); return;
   }
-  if (print) printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; P.cart = []; await refreshOpen(); toast(`KOT ${r.order_no} sent`);
+  if (print) printKot(r, cart, x); x.ref = r.ref; x.label = r.label; x.key = x.table_id ? "t:" + x.table_id : "r:" + r.ref; custMove(k0, x.key); P.cart = []; if (x.orders?.length) custToOrders(); await refreshOpen();
+  if (!x.channel && custGet().cust) { await loyPreview(custGet()); drawCart(); } toast(`KOT ${r.order_no} sent`);
 }
 // QR on screen for the customer to scan: exact amount, QR picked by the rules
 async function showQr(box, S, amount, note) {
@@ -374,9 +416,9 @@ function drawSettle(el) {
   const dt = $("#ps-dt", el); if (dt) dt.onchange = (e) => { S.pct = e.target.value === "percent"; re(); };
   const ncI = $("#ps-nc", el); if (ncI) ncI.oninput = (e) => (S.ncWhy = e.target.value);
   const pi = $("#ps-pts", el); if (pi) pi.oninput = (e) => { S.pts = Math.max(0, Math.min(mp, Math.floor(+e.target.value || 0))); re(); };
-  $("#ps-n", el).oninput = (e) => (S.name = e.target.value);
-  const ph = $("#ps-p", el); ph.oninput = async () => { S.phone = ph.value; const had = S.cust?.phone; await findCustomer(S); if ((S.cust?.phone || null) !== (had || null)) { await loyPreview(S); re(); } };
-  const gc = $("#ps-give", el); if (gc) gc.onchange = async () => { S.give = gc.checked; await loyPreview(S); re(); };
+  $("#ps-n", el).oninput = (e) => { S.name = e.target.value; const C = custGet(); C.name = S.name; custSave(); };
+  const ph = $("#ps-p", el); ph.oninput = async () => { S.phone = ph.value; { const C = custGet(); C.phone = readPhone("ps-p", el) || ""; C.cust = null; custSave(); } const had = S.cust?.phone; await findCustomer(S); if ((S.cust?.phone || null) !== (had || null)) { await loyPreview(S); re(); } };
+  const gc = $("#ps-give", el); if (gc) gc.onchange = async () => { S.give = gc.checked; custGet().give = S.give; custSave(); await loyPreview(S); re(); };
   el.onclick = (e) => { const b = e.target.closest("[data-pm]"); if (b) { S.mode = b.dataset.pm; if (S.mode === "split" && !paidSplit) S.split.cash = calc(sentLines(P.x), S.disc, S.pct, S.pts).total; drawCart(); }
     if (e.target.closest('[data-set="back"]')) { P.settle = null; drawCart(); }
     if (e.target.closest('[data-set="maxpts"]')) { S.pts = mp; re(); } };
@@ -385,7 +427,8 @@ function drawSettle(el) {
   if (S.phone && !S.cust) findCustomer(S).then(() => loyPreview(S)).then(() => { if (S.cust && P.settle === S) re(); });
   const qb = $("#ps-qr", el); if (qb) showQr(qb, S, S.mode === "split" ? S.split.upi : c.total, "Bill " + P.x.label);
 }
-const newSettle = () => { const o = (P.x?.orders || []).find((y) => y.customer_phone); return { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: o?.customer_name || "", phone: o?.customer_phone || "", pts: 0, cust: null, ncWhy: "" }; };
+const newSettle = () => { const C = P.x?.channel ? {} : custGet(), o = (P.x?.orders || []).find((y) => y.customer_phone);
+  return { mode: "cash", split: { cash: 0, upi: 0, card: 0 }, disc: 0, pct: false, name: C.name || o?.customer_name || "", phone: C.phone || o?.customer_phone || "", give: !!C.give, pts: 0, cust: null, ncWhy: "" }; };
 // look up the customer as soon as a full mobile number is typed: name, visits, points
 async function findCustomer(S) {
   const d = String(S.phone || "").replace(/\D/g, ""), ph = d.length === 10 ? "91" + d : d;
@@ -427,10 +470,10 @@ async function settleOffline(S, base) {
     round_off: c.round, total: c.total, payments, paid, due, customer_name: base.customer_name, customer_phone: base.customer_phone, nc: S.mode === "nc", nc_reason: S.ncWhy || "", kind: x.kind };
   oqSet([...oq(), { t: "bill", cid, at, label: x.label, p, bill }]);
   printBill(bill); toast(`No internet: bill ${no} saved on this device and printed. It syncs by itself.`);
-  P.view = "tables"; P.x = null; P.settle = null; await reload(); drawSync(); syncQueue();
+  custDrop(P.settleKey); P.view = "tables"; P.x = null; P.settle = null; await reload(); drawSync(); syncQueue();
 }
 async function settle(S) {
-  const x = P.x;
+  const x = P.x, key = custKey(); P.settleKey = key;
   const base = { table_id: x.table_id || null, ref: x.table_id ? null : x.ref, discount: S.disc || 0, discount_type: S.pct ? "percent" : "amount", customer_name: (S.name || "").trim(), customer_phone: S.phone || "", points_use: S.pts || 0, give_card: !!S.give };
   if (P.offline || oq().length || String(x.ref || "").startsWith("off-")) return settleOffline(S, base);
   try { return await settleOnline(S, base); } catch (e) { if (!isNet(e)) throw e; P.offline = true; return settleOffline(S, base); }
@@ -447,7 +490,7 @@ async function settleOnline(S, base) {
   else if (upiPaid) { const pk = await pickQr(BID(), (b.payments || []).filter((p) => p.mode === "upi").reduce((t, p) => t + +p.amount, 0)); if (pk) await q(sb.rpc("pos_bill_qr", { p_bill: b.id, p_qr: pk.id })).catch(() => {}); }
   if (b.customer_id && !b.nc && ctx().D.biz?.wa_enabled) sb.functions.invoke("wa-notify", { body: { business_id: BID(), customer_id: b.customer_id } }).catch(() => {});
   printBill(b); toast(b.nc ? `Bill ${b.bill_no} saved as complimentary` : (b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`) + (+b.points_earned ? ` · ⭐ +${b.points_earned} points` : ""));
-  P.view = "tables"; P.x = null; P.settle = null; await reload();
+  custDrop(P.settleKey); P.view = "tables"; P.x = null; P.settle = null; await reload();
 }
 async function refreshOpen() { const x = P.x; await load(); const g = groups().get(x.table_id ? "t:" + x.table_id : "r:" + x.ref); x.orders = g ? g.orders : []; x.total = g ? g.total : 0; if (g) x.label = g.label; drawCart(); drawItems(); }
 const reload = async () => { await load(); draw(); };
@@ -619,7 +662,7 @@ function liveSubscribe() {
   let t = null; const kick = () => { clearTimeout(t); t = setTimeout(async () => {
     if (!A.isRoute("pos") || oq().length || P.offline) return;
     try { await load(); } catch { return; }
-    if (P.view === "order" && P.x) { const nx = groups().get(P.x.key); if (nx && !P.settle) { P.x = nx; drawCart(); drawItems(); } }
+    if (P.view === "order" && P.x) { const nx = groups().get(P.x.key); if (nx && !P.settle && !typing()) { P.x = nx; drawCart(); drawItems(); } }
     else if (!document.querySelector(".modal") && P.view !== "report" && P.view !== "reports") draw();
   }, 700); };
   P.chan = sb.channel("pos-" + BID())
@@ -851,7 +894,7 @@ export function registerPos(api) {
     clearInterval(P.timer);
     P.timer = setInterval(async () => { if (!A.isRoute("pos")) { document.body.classList.remove("pos-mode"); return clearInterval(P.timer); }
       if (oq().length || P.offline) { syncQueue(); if (P.offline && navigator.onLine && !oq().length) { try { await load(); if (P.view !== "order") draw(); } catch {} } return; }
-      if (P.view === "order" && !P.live && !document.querySelector(".modal")) { try { await load(); const nx = P.x && groups().get(P.x.key); if (nx && !P.settle) { P.x = nx; drawCart(); } } catch {} return; }
+      if (P.view === "order" && !P.live && !document.querySelector(".modal")) { try { await load(); const nx = P.x && groups().get(P.x.key); if (nx && !P.settle && !typing()) { P.x = nx; drawCart(); } } catch {} return; }
       if (document.querySelector(".modal") || P.view === "order" || P.view === "report" || P.view === "reports") { if (P.d?.links?.length) { const n = P.d.inbox.length; try { await loadInbox(); } catch {} if (P.d.inbox.length !== n && !document.querySelector(".modal")) draw(); } return; }
       try { await load(); draw(); } catch {} }, 8000);
   };

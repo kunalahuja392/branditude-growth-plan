@@ -733,3 +733,9 @@ body.pos-mode{background:#eef0f3}
 .pos-await-i{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--paper)}
 .pos-await-i .num{font-size:16px}
 @media (max-width:560px){.pos-await-i{grid-template-columns:1fr auto auto}.pos-await-i>span{grid-column:1/-1}}
+/* POS: customer + loyalty card on the running order */
+.pos-custbar{margin:0 12px 8px;padding:8px;border:1px dashed var(--line);border-radius:10px;background:var(--surface,#fff)}
+.pos-custbar .pos-cust{margin:0}
+.pos-custbar .pos-loyw{margin:6px 0 0}
+.pos-custwho{margin-top:4px;color:var(--muted)}
+.pos-custwho b{color:var(--ink,inherit)}
