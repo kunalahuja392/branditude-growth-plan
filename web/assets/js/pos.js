@@ -6,7 +6,7 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
 import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
-import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb } from "./btprint.js";
+import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb, logoRaster } from "./btprint.js";
 
 let A;
 // printer status in the top bar follows the Bluetooth connection (it reconnects by itself)
@@ -643,7 +643,8 @@ async function printBill(b) {
   const row = (no, name, q, pr, am) => { const nm = (no ? `${no} ` : "   ") + name, words = nm.split(" "), out = []; let cur = "";
     for (const w of words) { if ((cur + " " + w).trim().length > cn - 1) { out.push(cur); cur = "   " + w; } else cur = (cur + " " + w).replace(/^ /, ""); } out.push(cur);
     return out.map((t, k) => k === 0 ? pad(t, cn) + pad(q, cq, 1) + pad(pr, cp, 1) + pad(am, ca, 1) : t).join("\n"); };
-  const lines = [{ text: head, big: true, bold: true, center: true }, ...(BB.length === 1 && BB[0].tagline ? [{ text: BB[0].tagline, center: true }] : []), ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []),
+  const ras = logos.length && ["bluetooth", "usb"].includes(printerCfg().mode) ? await logoRaster(logos[0], W) : null;
+  const lines = [...(ras ? [{ raster: ras }] : []), { text: head, big: !ras, bold: true, center: true }, ...(BB.length === 1 && BB[0].tagline ? [{ text: BB[0].tagline, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []),
     { text: (st.bill_header || "WELCOME").toUpperCase(), bold: true, center: true }, { rule: true },
     { text: `Name: ${b.customer_name || ""}${b.customer_phone ? " " + b.customer_phone.slice(-10) : ""}` }, { rule: true },
     { left: `Date: ${dt}`, right: `${kind}: ${b.table_label || ""}`, bold: false }, { left: cashier ? `Cashier: ${cashier}` : "", right: `Bill No.: ${b.bill_no}` },
@@ -657,8 +658,8 @@ async function printBill(b) {
   // ---- normal print window (HTML) ----
   const tr = (cells, b2) => `<tr${b2 ? ' style="font-weight:700"' : ""}>${cells.map(([v, r, sp]) => `<td${r ? ' style="text-align:right"' : ""}${sp ? ` colspan="${sp}"` : ""}>${v}</td>`).join("")}</tr>`;
   const html = `<div class="bl"><style>.bl{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:12.5px;color:#000}.bl .c{text-align:center}.bl hr{border:0;border-top:1.5px solid #000;margin:5px 0}.bl table{width:100%;border-collapse:collapse}.bl td{padding:1px 0;vertical-align:top}.bl td+td{padding-left:7px;white-space:nowrap}.bl .g{display:flex;justify-content:space-between;font-weight:800;font-size:16px}.bl .m{display:grid;grid-template-columns:1fr 1fr;gap:1px 6px}.bl .m span:nth-child(even){text-align:right}</style>
-    <div class="c">${logos.length ? `<div>${logos.map((u) => `<img src="${esc(u)}" alt="" style="max-height:52px;max-width:${logos.length > 1 ? 32 : 56}mm;object-fit:contain;filter:grayscale(1) contrast(1.4)">`).join(" ")}</div>` : ""}
-      <div style="font-weight:800;font-size:16px;margin-top:4px">${esc(head)}</div>${BB.length === 1 && BB[0].tagline ? `<div>${esc(BB[0].tagline)}</div>` : ""}${biz.city ? `<div>${esc(biz.city)}</div>` : ""}${st.gstin ? `<div>GSTIN ${esc(st.gstin)}</div>` : ""}
+    <div class="c">${logos.length ? `<div>${logos.map((u) => `<img src="${esc(u)}" alt="" style="max-height:30mm;max-width:${logos.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1) contrast(1.6)">`).join(" ")}</div>` : ""}
+      <div style="font-weight:800;font-size:16px;margin-top:4px">${esc(head)}</div>${BB.length === 1 && BB[0].tagline ? `<div>${esc(BB[0].tagline)}</div>` : ""}${st.gstin ? `<div>GSTIN ${esc(st.gstin)}</div>` : ""}
       <div style="font-weight:700;margin-top:3px;letter-spacing:.06em">${esc((st.bill_header || "WELCOME").toUpperCase())}</div></div><hr>
     <div>Name: ${esc(b.customer_name || "")}${b.customer_phone ? " " + esc(b.customer_phone.slice(-10)) : ""}</div><hr>
     <div class="m"><span>Date: ${dt}</span><span style="font-weight:700;text-align:left">${kind}: ${esc(b.table_label || "")}</span><span>${cashier ? `Cashier: ${esc(cashier)}` : ""}</span><span style="text-align:left">Bill No.: ${b.bill_no}</span>

@@ -34,6 +34,8 @@ export function escpos(lines, width = 32) {
         GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...d, GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30, 0x0a, ESC, 0x61, 0); continue; }
     bytes.push(ESC, 0x61, l.center ? 1 : 0, ESC, 0x45, l.bold ? 1 : 0, GS, 0x21, l.big ? 0x11 : 0x00);
     const w = l.big ? Math.floor(width / 2) : width;
+    if (l.raster) { const { w, h, data } = l.raster, xb = w / 8;   // GS v 0: centred bitmap (logo)
+      bytes.push(ESC, 0x61, 1, GS, 0x76, 0x30, 0, xb & 0xff, xb >> 8, h & 0xff, h >> 8); for (const b of data) bytes.push(b); bytes.push(0x0a, ESC, 0x61, 0); continue; }
     if (l.raw != null) { for (const t of String(l.raw).split("\n")) { push(t.slice(0, w)); bytes.push(0x0a); } continue; }   // pre-laid-out columns
     if (l.left != null) { const r = plain(l.right ?? ""), left = wrap(l.left, w - r.length - 1); left.forEach((t, i) => { push(i === left.length - 1 ? t.padEnd(w - r.length) + r : t); bytes.push(0x0a); }); }
     else for (const t of wrap(l.text, w)) { push(t); bytes.push(0x0a); }
@@ -142,4 +144,23 @@ export async function printReceipt(lines, fallbackHtml) {
   if (c.mode === "usb") return sendUsb(escpos(lines, c.width));
   if (c.mode === "rawbt") return sendRawBT(escpos(lines, c.width));
   return fallbackHtml();   // "browser" and "network": the computer's printer through the print window
+}
+
+// Logo for thermal printers: the image is turned into black dots (dithered) as wide as the paper allows. Cached per logo.
+const rasterCache = {};
+export async function logoRaster(url, width = 32) {
+  const maxW = width >= 48 ? 512 : 352, key = url + "|" + maxW; if (rasterCache[key] !== undefined) return rasterCache[key];
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    let w = Math.min(maxW, img.width), h = Math.round((img.height * w) / img.width); if (h > 240) { h = 240; w = Math.round((img.width * h) / img.height); }
+    w = Math.max(8, Math.floor(w / 8) * 8);
+    const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data, lum = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) { const a = px[i * 4 + 3] / 255; lum[i] = 255 - a * (255 - (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2])); lum[i] = lum[i] < 170 ? 0 : lum[i] > 248 ? 255 : lum[i] * 0.55; }   // dark = solid black, light shading = dots
+    const data = new Uint8Array((w / 8) * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, old = lum[i], v = old < 128 ? 0 : 255, err = old - v;
+      if (v === 0) data[y * (w / 8) + (x >> 3)] |= 0x80 >> (x & 7);
+      if (x + 1 < w) lum[i + 1] += (err * 7) / 16; if (y + 1 < h) { if (x > 0) lum[i + w - 1] += (err * 3) / 16; lum[i + w] += (err * 5) / 16; if (x + 1 < w) lum[i + w + 1] += err / 16; } }
+    return (rasterCache[key] = { w, h, data });
+  } catch { return (rasterCache[key] = null); }
 }
