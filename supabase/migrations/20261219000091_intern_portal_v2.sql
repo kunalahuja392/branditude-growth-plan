@@ -735,7 +735,7 @@ select v.* from (values
    array['Date','Total tasks','Completed','In progress','Pending','Overdue','Attendance','Clients'],
    array['Kunal','Sat 19 Dec','42','18','12','9','3','13 of 14 checked in, 2 late','4 new, 1 continued today'], 1, false, 'pending', '{}'::text[]),
   ('in_client_won', 'en', 'utility', 'Admin: client continued',
-   E'Hi {{1}}, good news! {{2}} has decided to continue with Branditude.\n\nHandled by: {{3}}\nClient phone: {{4}}\nDate: {{5}}',
+   E'Hi {{1}}, good news! {{2}} has decided to continue with Branditude.\n\nHandled by: {{3}}\nClient phone: {{4}}\nDate: {{5}}\n\nSee all clients on the intern portal: https://interns.branditudeglobal.com',
    array['Client','Intern','Client phone','Date'], array['Kunal','Dripin Cafe','Sarthak Dubey','9876543210','19 Dec 2026'], 1, false, 'pending', '{}'::text[]),
   ('in_meeting_guest', 'en', 'utility', 'Meeting reminder to the guest',
    E'Hello {{1}}, this is a gentle reminder that you have a meeting with {{2}} from Branditude Global today at {{3}}.\n\nPlace: {{4}}\n\nWe look forward to seeing you on time. Thank you!',
@@ -775,3 +775,8 @@ do $$ begin
         body := '{"action":"cron"}'::jsonb) $c$);
   end if;
 end $$;
+
+-- Meta does not allow a variable at the end: keep the client-continued text in step on databases that already have the row
+update public.wa_templates set body_preview = E'Hi {{1}}, good news! {{2}} has decided to continue with Branditude.\n\nHandled by: {{3}}\nClient phone: {{4}}\nDate: {{5}}\n\nSee all clients on the intern portal: https://interns.branditudeglobal.com',
+  status = case when status = 'rejected' then 'pending' else status end, reject_reason = null
+ where name = 'in_client_won' and business_id is null and body_preview not like '%See all clients%';
