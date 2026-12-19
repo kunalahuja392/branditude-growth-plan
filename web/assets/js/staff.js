@@ -71,8 +71,9 @@ function tabToday() {
   <div class="table-wrap"><table><thead><tr><th>Staff</th><th>Shift</th><th>In</th><th>Out</th><th>Status</th><th></th></tr></thead><tbody>
   ${rows.map(({ s, day, rec }) => `<tr><td><div class="who"><b>${esc(s.name)}</b><span>${esc(s.designation || prettyPhone(s.phone))}</span></div></td><td class="small">${shiftTxt(s)}</td>
     <td class="num">${tOf(rec?.check_in)}</td><td class="num">${tOf(rec?.check_out)}</td>
-    <td><span class="pill ${day.pending ? "warn" : CODE_CLS[day.code]}">${day.pending ? "Not in yet" : day.inProgress ? "Working" : CODES[day.code]}</span>${day.late ? ` <span class="pill warn">late ${day.late} min</span>` : ""}${rec?.mark ? ` <span class="pill">set by you</span>` : ""}</td>
+    <td><span class="pill ${day.pending ? "warn" : CODE_CLS[day.code]}">${day.pending ? "Not in yet" : day.inProgress ? "Working" : CODES[day.code]}</span>${day.late ? ` <span class="pill warn">late ${day.late} min</span>` : ""}${rec?.mark ? ` <span class="pill">set by you</span>` : ""}${day.pass ? ` <span class="pill">late pass ${day.pass === 1 ? "≤" + settings().late_t1_min : "≤" + settings().late_t2_min} min</span>` : ""}${day.madeUp ? ` <span class="pill good">made up ${day.madeUp} min</span>` : ""}${day.ot ? ` <span class="pill ${day.otPending ? "warn" : "good"}">OT ${day.ot} min${day.otPending ? " · needs approval" : " · approved"}</span>` : ""}${["WO", "HO"].includes(day.code) || day.offWork ? (rec?.offday_approved ? ' <span class="pill good">off-day work approved</span>' : "") : ""}</td>
     <td><div class="row" style="justify-content:flex-end">${!rec?.check_in ? `<button class="btn sm" data-st="in" data-id="${s.id}" ${can() ? "" : "disabled"}>Check in now</button>` : !rec?.check_out ? `<button class="btn sm" data-st="out" data-id="${s.id}" ${can() ? "" : "disabled"}>Check out now</button>` : ""}
+      ${day.otPending ? `<button class="btn sm" data-st="approve" data-k="ot" data-id="${s.id}" data-day="${today}" ${can() ? "" : "disabled"}>Approve OT</button>` : ""}${settings().offday_needs_approval && (["WO", "HO"].includes(day.code) || day.offWork) && !rec?.offday_approved ? `<button class="btn sm" data-st="approve" data-k="off" data-id="${s.id}" data-day="${today}" ${can() ? "" : "disabled"}>Approve off-day work</button>` : ""}
       <button class="btn sm ghost" data-st="day" data-id="${s.id}" data-day="${today}">Edit</button></div></td></tr>`).join("")}
   </tbody></table></div>
   <p class="small muted" style="margin-top:10px">Staff check themselves in from the <b>Check-in QR</b> page with their phone number and PIN. You can also check them in here or edit any day.</p>`;
@@ -85,7 +86,7 @@ function tabRegister() {
   if (!list.length) return nav + `<div class="card empty">No staff yet.</div>`;
   return nav + `<div class="table-wrap reg"><table style="min-width:${260 + dates.length * 34}px"><thead><tr><th class="reg-name">Staff</th>${dates.map((d) => `<th class="c">${+d.slice(8)}<br><span>${DOW[new Date(d + "T00:00:00Z").getUTCDay()][0]}</span></th>`).join("")}<th>P</th><th>½</th><th>A</th><th>L</th><th>Late</th></tr></thead><tbody>
   ${list.map((s) => { const c = monthCalc(s); return `<tr><td class="reg-name"><div class="who"><b>${esc(s.name)}</b><span>${esc(s.designation || "")}</span></div></td>
-    ${c.days.map((d) => `<td class="c ${d.code === "F" && !d.pending ? "" : "tap"}" ${d.code === "F" && !d.pending ? "" : `data-st="day" data-id="${s.id}" data-day="${d.date}"`} title="${esc(CODES[d.code])}${d.late ? `, late ${d.late} min` : ""}${d.note ? " · " + esc(d.note) : ""}"><span class="cc cc-${d.code}">${SHORT[d.code]}</span>${d.late || d.early ? '<i class="late-dot"></i>' : ""}</td>`).join("")}
+    ${c.days.map((d) => `<td class="c tap" data-st="day" data-id="${s.id}" data-day="${d.date}" title="${esc(CODES[d.code])}${d.late ? `, late ${d.late} min` : ""}${d.offOk ? ", off-day work approved" : ""}${d.otPending ? `, OT ${d.ot} min waiting for approval` : d.ot ? `, OT ${d.ot} min` : ""}${d.note ? " · " + esc(d.note) : ""}"><span class="cc cc-${d.code}">${SHORT[d.code]}</span>${d.late || d.early ? '<i class="late-dot"></i>' : ""}</td>`).join("")}
     <td class="num">${c.counts.P}</td><td class="num">${c.counts.H}</td><td class="num">${c.counts.A + c.counts.UL}</td><td class="num">${c.counts.L}</td><td class="num">${c.lateCount}</td></tr>`; }).join("")}
   </tbody></table></div>`;
 }
@@ -110,10 +111,15 @@ const RULE_GROUPS = [
   ["Late & early", "A late mark is counted when someone checks in after shift start + grace, or (optionally) leaves before shift end.", [
     { key: "grace_minutes", label: "Grace minutes", type: "number", min: 0, help: "e.g. 10 = 10:10 for a 10:00 shift is still on time" },
     { key: "late_allowed", label: "Late marks allowed per month", type: "number", min: 0, help: "No cut for these" },
-    { key: "late_rule", label: "Cut for extra late marks", type: "select", options: [["none", "No cut"], ["half_day_per", "Half day for every N extra late marks"], ["full_day_per", "Full day for every N extra late marks"], ["fixed_per_late", "Fixed ₹ for each extra late mark"], ["per_minute", "Per minute late (× N)"]] },
+    { key: "late_rule", label: "Cut for extra late marks", type: "select", options: [["none", "No cut"], ["half_day_per", "Half day for every N extra late marks"], ["full_day_per", "Full day for every N extra late marks"], ["fixed_per_late", "Fixed ₹ for each extra late mark"], ["per_minute", "Per minute late (× N)"], ["passes", "Late passes, then make up the time or cut per minute"]] },
     { key: "late_rule_value", label: "N", type: "number", min: 0, step: "0.5", help: "Number of late marks, ₹ amount, or minute multiplier, depending on the rule" },
     { key: "count_early_leave", label: "Leaving early also counts as a late mark", type: "checkbox" },
     { key: "early_grace_minutes", label: "Early-leaving grace (minutes)", type: "number", min: 0 },
+    { key: "late_t1_min", label: "Late passes: up to … minutes late", type: "number", min: 1, help: "Only with 'Late passes'. e.g. 15" },
+    { key: "late_t1_days", label: "… allowed on how many days a month", type: "number", min: 0, help: "e.g. 4" },
+    { key: "late_t2_min", label: "Second pass: up to … minutes late", type: "number", min: 1, help: "e.g. 30" },
+    { key: "late_t2_days", label: "… allowed on how many more days", type: "number", min: 0, help: "e.g. 4" },
+    { key: "late_makeup", label: "Late minutes can be made up by staying after shift that day or any later day (otherwise cut per minute)", type: "checkbox" },
   ]],
   ["Half day & absent", "Day-wise cuts whole or half days. Hour-wise cuts exactly the hours someone was short.", [
     { key: "deduction_basis", label: "Cut salary", type: "select", options: [["day", "Day-wise (full / half / absent)"], ["hour", "Hour-wise (hours short × hourly rate)"]] },
@@ -131,6 +137,8 @@ const RULE_GROUPS = [
     { key: "overtime_after_min", label: "Overtime starts after (minutes past shift)", type: "number", min: 0 },
     { key: "overtime_multiplier", label: "Overtime rate (× hourly pay)", type: "number", min: 0, step: "0.25", help: "1 = normal hourly rate, 1.5 = time and a half" },
     { key: "offday_work_pay", label: "Pay an extra day when someone works on a weekly off or holiday", type: "checkbox" },
+    { key: "ot_needs_approval", label: "Overtime is paid only when you approve it (Today screen or the day's Edit)", type: "checkbox" },
+    { key: "offday_needs_approval", label: "Working on an off day / holiday is paid extra only if you approved that day (approve it in advance from the register)", type: "checkbox" },
   ]],
   ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
     { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
@@ -166,8 +174,9 @@ function ruleExample() {
   const v = { ...settings(), ...readRules() }, sal = 15000, basis = v.month_days === "fixed" ? v.fixed_days : v.month_days === "working" ? 26 : 30, day = sal / basis;
   const lr = { none: "no cut for extra late marks", half_day_per: `a half-day cut (${inr(day / 2)}) for every ${v.late_rule_value} late marks after that`, full_day_per: `a full-day cut (${inr(day)}) for every ${v.late_rule_value} late marks after that`,
     fixed_per_late: `${inr(v.late_rule_value)} cut for each late mark after that`, per_minute: `a cut for every minute late after that (${inr2(day / 9 / 60 * v.late_rule_value)}/min on a 9-hour shift)` }[v.late_rule];
+  const passTxt = `Late up to ${v.late_t1_min} min is allowed on ${v.late_t1_days} days and up to ${v.late_t2_min} min on another ${v.late_t2_days} days a month (${+v.late_t1_days + +v.late_t2_days} days in all). Any other late minutes ${v.late_makeup ? "must be made up by staying after shift that day or a later day, or they are" : "are"} cut at ${inr2(day / 9 / 60)}/min on a 9-hour shift.`;
   $("#rule-example").innerHTML = `<b>Example with these rules:</b> a ₹15,000 monthly salary is ${inr2(day)} a day (${basis}-day ${v.month_days === "calendar" ? "month, e.g. November" : "basis"}).
-    Checking in more than ${v.grace_minutes} min after shift start is a late mark. ${v.late_allowed} late marks a month are free, then ${lr}.
+    Checking in more than ${v.grace_minutes} min after shift start is late. ${v.late_rule === "passes" ? passTxt : `${v.late_allowed} late marks a month are free, then ${lr}.`}
     ${v.deduction_basis === "hour" ? `Short hours are cut hour by hour (${inr2(day / 9)}/hour on a 9-hour shift); below ${v.absent_below_hours} h is absent.` : `Under ${v.half_day_below_hours} h worked is a half day (${inr(day / 2)} cut); under ${v.absent_below_hours} h is absent.`}
     ${+v.paid_leaves ? `${v.paid_leaves} paid leave${+v.paid_leaves === 1 ? "" : "s"} a month${v.absent_uses_leave ? ", which also cover absences" : ""}.` : "No paid leave."}${v.sandwich_rule ? " Sandwich rule is on." : ""}${v.overtime_on ? ` Overtime after ${v.overtime_after_min} min at ${v.overtime_multiplier}× the hourly rate.` : ""}`;
 }
@@ -244,6 +253,8 @@ function dayForm(s, day) {
       <div class="field" style="grid-column:1/-1"><label for="d-mark">Status</label><select id="d-mark">${MARKS.map(([v, l]) => `<option value="${v}" ${(r.mark || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="field"><label for="d-in">Checked in</label><input id="d-in" type="time" value="${t24(r.check_in)}"></div>
       <div class="field"><label for="d-out">Checked out</label><input id="d-out" type="time" value="${t24(r.check_out)}"></div>
+      <label class="check" style="grid-column:1/-1"><input type="checkbox" id="d-ot" ${r.ot_approved ? "checked" : ""}> Overtime approved for this day</label>
+      <label class="check" style="grid-column:1/-1"><input type="checkbox" id="d-off" ${r.offday_approved ? "checked" : ""}> Approved to work on this weekly off / holiday (extra day's pay)</label>
       <div class="field" style="grid-column:1/-1"><label for="d-note">Note</label><input id="d-note" value="${esc(r.note || "")}" placeholder="Doctor visit, came late because of rain…"></div></div>
       <p class="small muted" style="margin-top:8px">Shift ${shiftTxt(s)}. "Auto" works out present, half day, late and overtime from the times. Any other status overrides the times.${r.source === "self" ? " Times were recorded by the staff member's own check-in." : ""}</p>
       <p class="err" id="d-err"></p>
@@ -252,7 +263,7 @@ function dayForm(s, day) {
   m.querySelector("#day-form").onsubmit = async (e) => {
     e.preventDefault(); const tin = $("#d-in").value, tout = $("#d-out").value;
     if (tout && !tin) return ($("#d-err").textContent = "Add the check-in time too");
-    const row = { business_id: ctx().BID, staff_id: s.id, day, mark: $("#d-mark").value || null, note: $("#d-note").value.trim(), check_in: iso(tin), check_out: iso(tout, tin && tout && tout < tin), updated_at: new Date().toISOString() };
+    const row = { business_id: ctx().BID, staff_id: s.id, day, mark: $("#d-mark").value || null, note: $("#d-note").value.trim(), check_in: iso(tin), check_out: iso(tout, tin && tout && tout < tin), ot_approved: $("#d-ot").checked, offday_approved: $("#d-off").checked, updated_at: new Date().toISOString() };
     if (r.id) row.source = r.source === "self" && tin === t24(r.check_in) ? "self" : "manual";
     try { await q(sb.from("attendance").upsert(row, { onConflict: "staff_id,day" })); closeModal(); toast("Saved"); await load(); A.isRoute("salary") ? drawSalary() : drawStaff(); } catch (err) { $("#d-err").textContent = err.message; }
   };
@@ -318,6 +329,9 @@ async function onStaffClick(e) {
     if (a === "pin") return pinForm(s);
     if (a === "qr") return qrModal();
     if (a === "day") return dayForm(s, el.dataset.day);
+    if (a === "approve") { const k = el.dataset.k === "ot" ? "ot_approved" : "offday_approved", day = el.dataset.day, r = recOf(id, day);
+      try { await q(sb.from("attendance").upsert({ business_id: BID, staff_id: id, day, ...(r ? { check_in: r.check_in, check_out: r.check_out, mark: r.mark, note: r.note, source: r.source } : {}), [k]: true, updated_at: new Date().toISOString() }, { onConflict: "staff_id,day" }));
+        toast(k === "ot_approved" ? "Overtime approved" : "Off-day work approved"); await load(); drawStaff(); } catch (err) { toast(err.message, "error"); } return; }
     if (a === "ym") { S.ym = ymShift(S.d.ym, +el.dataset.k); await load(S.ym); return A.isRoute("salary") ? drawSalary() : drawStaff(); }
     if (a === "showleft") { S.showLeft = el.checked; return drawStaff(); }
     if (a === "in" || a === "out") {
