@@ -6,11 +6,11 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
 import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
-import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle } from "./btprint.js";
+import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb } from "./btprint.js";
 
 let A;
 // printer status in the top bar follows the Bluetooth connection (it reconnects by itself)
-addEventListener("bgp-printer", (e) => { const b = document.querySelector('#pos-view [data-p="printer"], [data-p="printer"]'); if (b && printerCfg().mode === "bluetooth") b.textContent = e.detail?.connected ? "🖨️ ✓" : "🖨️ Reconnecting…";
+addEventListener("bgp-printer", (e) => { const b = document.querySelector('#pos-view [data-p="printer"], [data-p="printer"]'); if (b && ["bluetooth", "usb"].includes(printerCfg().mode)) b.textContent = e.detail?.connected ? "🖨️ ✓" : "🖨️ Reconnecting…";
   const bar = document.querySelector(".pos-prbar"), top = document.querySelector("#pos-view .pos-top");
   if (e.detail?.connected) bar?.remove(); else if (!bar && top) top.insertAdjacentHTML("afterend", prBar()); });
 const P = { secF: (() => { try { return localStorage.getItem("bgp_pos_secf") || ""; } catch { return ""; } })(), d: null, view: "tables", cat: "", brand: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null, rep: null, repFrom: null, repTo: null, pm: "cash" };
@@ -171,11 +171,12 @@ const groups = () => { const g = new Map();
 // ---------- full-screen POS: top bar + tables / order / bills ----------
 const live = () => P.d.bills.filter((b) => b.status !== "void");
 // red bar under the top bar while the Bluetooth printer is not connected: one tap reconnects
-const prBar = () => (printerCfg().mode === "bluetooth" && !bleConnected() ? `<div class="pos-prbar" role="alert"><b>🖨️ Printer not connected</b><span>KOTs and bills won't print until it's back.</span><button type="button" class="btn sm" data-p="prfix">Reconnect printer</button></div>` : "");
+const prOk = () => { const m = printerCfg().mode; return m === "bluetooth" ? bleConnected() : m === "usb" ? usbConnected() : true; };
+const prBar = () => (!prOk() ? `<div class="pos-prbar" role="alert"><b>🖨️ Printer not connected</b><span>KOTs and bills won't print until it's back.</span><button type="button" class="btn sm" data-p="prfix">Reconnect printer</button></div>` : "");
 function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
-  const pc = printerCfg(), pr = pc.mode === "none" ? "🖨️ No printer" : pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : bleConnected() ? "🖨️ ✓" : "🖨️ Connect";
+  const pc = printerCfg(), pr = pc.mode === "none" ? "🖨️ No printer" : pc.mode === "browser" ? "🖨️" : pc.mode === "rawbt" ? "🖨️ RawBT" : pc.mode === "network" ? "🖨️ Wi-Fi" : prOk() ? "🖨️ ✓" : "🖨️ Connect";
   const tab = (v, l, extra = "") => `<button class="pos-tab" data-p="${["tables", "bills", "report", "reports"].includes(v) ? "view" : "new"}" data-id="${v}" ${extra} aria-pressed="${P.view === v || (P.view === "order" && (P.x?.channel ? P.x.channel === v : P.x?.kind === v))}">${l}</button>`;
   return `<header class="pos-top"><a class="pos-exit" href="#dashboard" aria-label="Exit POS">←</a><b class="pos-biz">${esc(ctx().D.biz.name)}</b>
     <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}${tab("reports", "Reports")}</nav>
@@ -874,21 +875,24 @@ function printerForm() {
     <p class="small muted" style="margin-top:0">Saved on this phone / computer only. Each device can use its own printer.</p>
     <div class="list">${[["none", "No printer", "Bills and KOTs are saved without printing. Choose this on phones and tablets that have no printer."], ["browser", "Normal print window", "Any printer this device can already print to (Wi-Fi, USB, or Android's print service)."],
       ["bluetooth", "Bluetooth printer (direct)", bleSupported() ? "For Bluetooth Low Energy thermal printers. Chrome on Android, Windows or Mac. Stays connected: it reconnects by itself if it drops or after a refresh." : "This browser can't use Bluetooth. Use Chrome on Android or a computer."],
+      ["usb", "USB cable printer (direct)", usbSupported() ? "Thermal printer on a USB cable, straight from Chrome. Remembered: it reconnects by itself after a refresh or when the cable is plugged back in. If Windows already installed a driver for it, use the option below instead." : "This browser can't use USB printers. Use Chrome on a computer or Android."],
+      ["network", "Wi-Fi / LAN printer (or any Windows printer)", "Add the printer to Windows by its IP address (Settings → Printers & scanners → Add device → \"The printer that I want isn't listed\" → TCP/IP address), set it as default, then open the POS from a Chrome shortcut with --kiosk-printing so it prints without the print box. Never disconnects."],
       ["rawbt", "Bluetooth printer via RawBT app (Android)", "Works with almost every Bluetooth thermal printer, including older ones. Install the free RawBT app, pair the printer in RawBT once, then print from here."]]
-      .map(([k, t, d]) => `<label class="item" style="cursor:pointer;align-items:flex-start"><input type="radio" name="pr-mode" value="${k}" ${c.mode === k ? "checked" : ""} ${k === "bluetooth" && !bleSupported() ? "disabled" : ""} style="margin-top:4px;width:auto;flex:none;min-height:0"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
+      .map(([k, t, d]) => `<label class="item" style="cursor:pointer;align-items:flex-start"><input type="radio" name="pr-mode" value="${k}" ${c.mode === k ? "checked" : ""} ${(k === "bluetooth" && !bleSupported()) || (k === "usb" && !usbSupported()) ? "disabled" : ""} style="margin-top:4px;width:auto;flex:none;min-height:0"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
     <div class="field" style="margin-top:12px"><label for="pr-w">Paper width</label><select id="pr-w"><option value="32" ${+c.width === 32 ? "selected" : ""}>58 mm (2 inch)</option><option value="48" ${+c.width === 48 ? "selected" : ""}>80 mm (3 inch)</option></select></div>
     <fieldset class="pr-jobs"><legend>Use this printer for</legend>${JOBS.map(([k, l]) => `<label class="check"><input type="checkbox" data-job="${k}" ${jobOn(k) ? "checked" : ""}> ${l}</label>`).join("")}
       <span class="small muted">Untick what another device prints. Example: counter laptop = Bills, kitchen tablet = KOT + Print station.</span></fieldset>
     <label class="check" style="margin-top:12px"><input type="checkbox" id="pr-station" ${station() ? "checked" : ""}> <span><b>Print station:</b> this device prints the KOT of every new QR-menu and online order by itself (keep the POS open on it)</span></label>
-    <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
-    <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
+    <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "usb" ? (usbConnected() ? `✓ Connected to ${esc(printerName())} (USB)` : printerName() ? `Last used: ${esc(printerName())}. Plug it in, or tap Connect USB printer.` : "Not connected yet.") : c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
+    <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-usb">Connect USB printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
   const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "none";
-  const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; };
+  const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; $("#pr-usb", m).hidden = mode() !== "usb"; };
   const save = () => savePrinterCfg({ ...printerCfg(), mode: mode(), width: +$("#pr-w", m).value, jobs: Object.fromEntries([...m.querySelectorAll("[data-job]")].map((c) => [c.dataset.job, c.checked])) });
   m.querySelectorAll("[data-job]").forEach((c) => (c.onchange = () => { save(); toast(`${JOBS.find((j) => j[0] === c.dataset.job)[1]}: ${c.checked ? "prints on this device" : "won't print on this device"}`); }));
   sync(); m.querySelectorAll('[name="pr-mode"]').forEach((r) => (r.onchange = () => { save(); sync(); }));
   $("#pr-w", m).onchange = save;
   $("#pr-station", m).onchange = (e) => { try { localStorage.setItem("bgp_pos_station", e.target.checked ? "1" : "0"); } catch {} toast(e.target.checked ? "This device will print new QR and online orders by itself" : "Auto-print off on this device"); };
+  $("#pr-usb", m).onclick = async () => { try { save(); const n = await connectUsb(); $("#pr-st", m).textContent = `✓ Connected to ${n} (USB)`; toast("USB printer connected"); } catch (err) { if (err.name !== "NotFoundError") toast(err.message, "error"); } };
   $("#pr-con", m).onclick = async () => { try { save(); const n = await connectBle(); $("#pr-st", m).textContent = `✓ Connected to ${n}`; toast("Printer connected"); } catch (err) { if (err.name !== "NotFoundError") toast(err.message, "error"); } };
   $("#pr-test", m).onclick = () => { save(); tryPrint([{ text: ctx().D.biz.name, big: true, bold: true, center: true }, { text: "Printer test", center: true }, { rule: true }, { left: "1 x Test item", right: "Rs.99.00" }, { left: "TOTAL", right: "Rs.99", bold: true }, { rule: true }, { text: "If you can read this, the printer works.", center: true }],
     () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm"><b>${esc(ctx().D.biz.name)}</b><br>Printer test<hr>If you can read this, the printer works.</div>`, "Printer test")); };
@@ -974,7 +978,7 @@ document.addEventListener("click", async (e) => {
     if (a === "stock") { P.favm = false; P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
     if (a === "prfix") { el.disabled = true; el.textContent = "Connecting…";
-      try { if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(); toast(`🖨️ Connected to ${printerName()}`); document.querySelector(".pos-prbar")?.remove(); draw(); }
+      try { if (printerCfg().mode === "usb") { if (!(await restoreUsb().catch(() => false))) await connectUsb(); } else if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(); toast(`🖨️ Connected to ${printerName()}`); document.querySelector(".pos-prbar")?.remove(); draw(); }
       catch (err) { el.disabled = false; el.textContent = "Reconnect printer"; if (err.name !== "NotFoundError") toast(err.message || "Couldn't connect. Turn the printer on and try again.", "error"); }
       return; }
     if (a === "qrpaid") return guardBtn(el, () => qrPaid(id));
