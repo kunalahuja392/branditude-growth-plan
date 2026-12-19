@@ -562,7 +562,7 @@ function kotHead(no, label, x, car, extra) {
       ...(car ? [{ text: `Car No: ${car}`, bold: true, center: true }] : []), ...(extra ? [{ text: extra, center: true }] : []), { rule: true }],
     html: `<div class="c" style="font-size:15px">${kotDate()}</div><div class="c" style="font-size:15px">KOT - ${esc(String(no))}</div><div class="c b" style="font-size:16px">${kotKind(x)}</div><div class="c b" style="font-size:20px">${esc(tbl)}</div>${car ? `<div class="c b">Car No: ${esc(car)}</div>` : ""}${extra ? `<div class="c">${esc(extra)}</div>` : ""}<hr>` };
 }
-const KOT_CSS = `<style>.k{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:13px;color:#000}.k .c{text-align:center}.k .b{font-weight:700}.k hr{border:0;border-top:2px dotted #000;margin:5px 0}.k table{width:100%;border-collapse:collapse}.k td{vertical-align:top;padding:2px 0}.k td+td{padding-left:6px}</style>`;
+const KOT_CSS = `<style>.k{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:13px;color:#000}.k .c{text-align:center}.k .b{font-weight:700}.k hr{border:0;border-top:2px dotted #000;margin:5px 0}.k table{width:100%;border-collapse:collapse}.k td{vertical-align:top;padding:2px 0;font-size:14px}.k td+td{padding-left:6px}</style>`;
 function printKot(r, cart, x) {
   const car = carOf(x), W = +printerCfg().width || 32, biller = P.cashier || "", h = kotHead(r.order_no, r.label, x, car), tq = cart.reduce((t, c) => t + +c.qty, 0);
   const cn = 4, cq = 5, cs = W >= 48 ? 12 : 8, ci = W - cn - cq - cs;
@@ -573,7 +573,7 @@ function printKot(r, cart, x) {
   const lines = [...h.lines, { text: `Biller: ${biller}` }, { rule: true }, { raw: pad("No.", cn) + pad("Qty.", cq) + pad("Item", ci) + pad("Special Note", cs) },
     ...rows.map((t) => ({ raw: t, bold: true })), { rule: true }, { raw: " ".repeat(cn) + pad(tq, cq) }];
   const html = `<div class="k">${KOT_CSS}${h.html}<div>Biller: ${esc(biller)}</div><hr>
-    <table><tr><td>No.</td><td>Qty.</td><td>Item</td><td>Special Note</td></tr>${cart.map((c, k) => `<tr><td>${k + 1}</td><td>${c.qty}</td><td><b style="font-size:14px">${esc(c.name)}</b></td><td>${c.note ? esc(c.note) : "--"}</td></tr>`).join("")}</table><hr>
+    <table><tr><td>No.</td><td>Qty.</td><td>Item</td><td>Special Note</td></tr>${cart.map((c, k) => `<tr><td>${k + 1}</td><td>${c.qty}</td><td><b style="font-size:15px">${esc(c.name)}</b></td><td>${c.note ? esc(c.note) : "--"}</td></tr>`).join("")}</table><hr>
     <table><tr><td style="width:4ch"></td><td>${tq}</td><td></td></tr></table></div>`;
   return tryPrint(lines, () => printHTML(html, `KOT ${r.order_no}`), "kot");
 }
