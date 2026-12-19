@@ -122,13 +122,34 @@ function forcePw() {
 addEventListener("hashchange", () => { const t = location.hash.slice(1).split("?")[0]; if (S.me && t && t !== S.tab) { S.tab = t; draw(); } });
 const go = (t) => { location.hash = t; };
 
+/* ---------------------------------------------------------------- My tasks (admin's own): Done / Not done → next working day */
+const myTasksQ = (d) => q(sb.from("in_agenda").select("*").eq("created_by", S.uid).eq("day", d).order("done").order("at", { nullsFirst: false }).order("created_at"));
+function myTasksHtml(list, d) {
+  const open = list.filter((a) => !a.done), done = list.filter((a) => a.done);
+  return `<form class="my-add row" style="gap:6px;margin-bottom:8px"><input class="my-at" type="time" style="width:auto" aria-label="Time"><input class="my-t" placeholder="Add a task for ${d === todayIST() ? "today" : fmtShort(d)}" style="flex:1" required maxlength="200"><button class="btn">Add</button></form>
+    ${open.length ? open.map((a) => `<div class="in-my"><div class="grow">${a.at ? `<b>${a.at.slice(0, 5)}</b> · ` : ""}${esc(a.title)}${a.moves ? `<div class="small" style="color:#9a5b06">↪ moved ${a.moves}× · first planned ${fmtShort(a.first_day)}</div>` : ""}</div>
+      <button class="btn sm in-ok" data-my="done" data-id="${a.id}">✓ Done</button><button class="btn sm in-no" data-my="no" data-id="${a.id}" title="Move to the next working day">✗ Not done</button><button class="btn sm ghost" data-my="del" data-id="${a.id}" aria-label="Remove">🗑</button></div>`).join("") : `<p class="muted small">${done.length ? "All done for this day. 🎉" : "No tasks for this day."}</p>`}
+    ${done.length ? `<details class="small" style="margin-top:6px" ${open.length ? "" : "open"}><summary>${done.length} done</summary>${done.map((a) => `<div class="in-my done"><span class="grow">✓ ${a.at ? a.at.slice(0, 5) + " · " : ""}${esc(a.title)}</span><button class="btn sm ghost" data-my="undo" data-id="${a.id}">Undo</button></div>`).join("")}</details>` : ""}`;
+}
+function wireMyTasks(box, d, again) {
+  const f = $(".my-add", box); if (f) f.onsubmit = async (e) => { e.preventDefault(); try { await q(sb.from("in_agenda").insert({ day: d, at: $(".my-at", f).value || null, title: $(".my-t", f).value.trim() })); again(); } catch (x) { toast(x.message, "error"); } };
+  $$("[data-my]", box).forEach((b) => (b.onclick = async () => { b.disabled = true; const id = b.dataset.id, a = b.dataset.my;
+    try {
+      if (a === "done") { await rpc("in_agenda_mark", { p_id: id, p_done: true }); toast("Done ✓"); }
+      if (a === "no") { const r = await rpc("in_agenda_mark", { p_id: id, p_done: false }); toast(`Moved to ${new Date(r.day + "T12:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}`); }
+      if (a === "undo") await q(sb.from("in_agenda").update({ done: false, done_at: null }).eq("id", id));
+      if (a === "del") await q(sb.from("in_agenda").delete().eq("id", id));
+      again();
+    } catch (x) { toast(x.message, "error"); b.disabled = false; } }));
+}
+
 /* ---------------------------------------------------------------- Admin dashboard */
 async function vDash() {
   const el = view(), d = todayIST();
   const [sum, board, att, meets, agenda, interns] = await Promise.all([rpc("in_task_summary"), rpc("in_client_board", { p_month: d.slice(0, 7) + "-01" }),
     q(sb.from("in_attendance").select("person_id,check_in,late,late_min,mode").eq("day", d)),
     q(sb.from("in_meetings").select("*").gte("starts_at", d + "T00:00:00+05:30").lte("starts_at", d + "T23:59:59+05:30").neq("status", "cancelled").order("starts_at")),
-    q(sb.from("in_agenda").select("*").eq("day", d).order("at", { nullsFirst: false })), q(sb.from("in_people").select("id").eq("status", "active").eq("role", "intern"))]);
+    rpc("in_agenda_carry").then(() => myTasksQ(d)), q(sb.from("in_people").select("id").eq("status", "active").eq("role", "intern"))]);
   const box = (k, l, n, cls = "") => `<button class="card in-kpi ${cls}" data-go-kind="${k}"><span class="small muted">${l}</span><b>${n}</b></button>`;
   el.innerHTML = `<div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
     <div class="in-dash">
@@ -139,13 +160,13 @@ async function vDash() {
         <div class="in-today"><div><b>${sum.today.given}</b><span>tasks given</span></div><div><b>${sum.today.completed}</b><span>completed</span></div><div><b>${sum.today.due}</b><span>due today</span></div>
           <div><b>${att.filter((a) => a.check_in).length}/${interns.length}</b><span>checked in</span></div><div><b>${att.filter((a) => a.late).length}</b><span>late</span></div></div>
         <h4 style="margin:14px 0 6px">Meetings</h4>${meets.length ? meets.map((m) => `<div class="small" style="padding:3px 0">${tIST(m.starts_at)} · <b>${esc(m.title)}</b>${m.with_name ? " with " + esc(m.with_name) : ""}${m.status !== "scheduled" ? ` <span class="pill warn">${esc(m.status.replace(/_/g, " "))}</span>` : ""}</div>`).join("") : `<p class="small muted">No meetings today.</p>`}
-        <h4 style="margin:12px 0 6px">My work today</h4>${agenda.length ? agenda.map((a) => `<label class="check small"><input type="checkbox" data-ag="${a.id}" ${a.done ? "checked" : ""}> ${a.at ? a.at.slice(0, 5) + " · " : ""}${esc(a.title)}</label>`).join("") : `<p class="small muted">Nothing planned. Add it in Calendar.</p>`}</div></div>
+        <h4 style="margin:12px 0 6px">My tasks today</h4><div id="dh-my">${myTasksHtml(agenda, d)}</div></div></div>
     <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Tasks by group</h3><button class="btn sm primary" id="dh-new">${ico("plus")} Assign task</button></div>
       <div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Group</th><th class="num">Total</th><th class="num">Pending</th><th class="num">In progress</th><th class="num">Completed</th><th class="num">Overdue</th></tr></thead><tbody>
       ${sum.groups.map((g) => `<tr><td><b>${g.no ? "Group " + g.no : "No group"}</b>${g.name ? ` <span class="muted small">${esc(g.name)}</span>` : ""}</td><td class="num">${g.total}</td><td class="num">${g.pending}</td><td class="num">${g.in_progress}</td><td class="num">${g.completed}</td><td class="num" style="${g.overdue ? "color:var(--bad);font-weight:700" : ""}">${g.overdue}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No tasks yet.</td></tr>`}</tbody></table></div></div>`;
   $$("[data-go-kind]", el).forEach((b) => (b.onclick = () => { S.tasksView = "all"; S.taskKind = b.dataset.goKind; go("tasks"); }));
   $$("[data-go]", el).forEach((b) => (b.onclick = () => { if (b.dataset.go.endsWith("?board")) S.iv = "board"; go(b.dataset.go.split("?")[0]); }));
-  $$("[data-ag]", el).forEach((c) => (c.onchange = () => sb.from("in_agenda").update({ done: c.checked }).eq("id", c.dataset.ag).then(() => {})));
+  const myBox = $("#dh-my"), myAgain = async () => { myBox.innerHTML = myTasksHtml(await myTasksQ(d), d); wireMyTasks(myBox, d, myAgain); }; wireMyTasks(myBox, d, myAgain);
   $("#dh-new").onclick = () => newTask();
 }
 
@@ -222,6 +243,7 @@ async function hydrateFiles(root) {
 }
 async function vTasks() {
   const el = view(), v = S.tasksView === "mine" && !myId() ? "all" : S.tasksView, kf = S.taskKind, gf = S.taskGroup || "";
+  if (v === "my") return vMyOwn(el);
   let qy = sb.from("in_tasks").select("*").order("created_at", { ascending: false }).limit(500);
   if (v === "mine") qy = qy.eq("person_id", myId());
   if (v === "sent") qy = qy.eq("created_by", S.uid);
@@ -230,7 +252,7 @@ async function vTasks() {
   const list = await q(qy), shown = kf ? list.filter((t) => kindOf(t) === kf) : list.filter((t) => t.status !== "done"), done = kf ? [] : list.filter((t) => t.status === "done");
   const cnt = (k) => list.filter((t) => kindOf(t) === k).length;
   el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-      <div class="seg" role="group" aria-label="Which tasks">${[["mine", "For me"], ...(isMgr() ? [["all", "All tasks"], ["review", "To review"]] : []), ["sent", "Sent by me"]].filter(([k]) => k !== "mine" || myId()).map(([k, l]) => `<button type="button" data-tv="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
+      <div class="seg" role="group" aria-label="Which tasks">${[["mine", "For me"], ...(isMgr() ? [["my", "My own tasks"], ["all", "All tasks"], ["review", "To review"]] : []), ["sent", "Sent by me"]].filter(([k]) => k !== "mine" || myId()).map(([k, l]) => `<button type="button" data-tv="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
       <div class="row" style="gap:8px">${isMgr() ? `<button class="btn" id="tk-groups">Groups</button>` : ""}<button class="btn primary" id="tk-new">${ico("plus")} ${isMgr() ? "Assign task" : "New task"}</button></div></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px"><div class="chips">${[["", "Open"], ...Object.entries(KIND).map(([k, [l]]) => [k, `${l} ${cnt(k)}`])].map(([k, l]) => `<button type="button" class="chip" data-kf="${k}" aria-pressed="${kf === k}">${l}</button>`).join("")}</div>
       ${isMgr() && S.groups.length ? `<select id="tk-g" style="width:auto" aria-label="Group"><option value="">All groups</option>${S.groups.map((g) => `<option value="${g.id}" ${gf === g.id ? "selected" : ""}>${esc(grpLabel(g.id))}</option>`).join("")}</select>` : ""}</div>
@@ -244,6 +266,18 @@ async function vTasks() {
   hydrateFiles(el);
 }
 
+// admin's own tasks inside the Tasks tab: today + the next days
+async function vMyOwn(el) {
+  const d = todayIST(); await rpc("in_agenda_carry").catch(() => 0);
+  const later = await q(sb.from("in_agenda").select("*").eq("created_by", S.uid).gt("day", d).eq("done", false).order("day").order("at", { nullsFirst: false }).limit(100));
+  el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="seg" role="group">${[["mine", "For me"], ["my", "My own tasks"], ["all", "All tasks"], ["review", "To review"], ["sent", "Sent by me"]].filter(([k]) => k !== "mine" || myId()).map(([k, l]) => `<button type="button" data-tv="${k}" aria-pressed="${k === "my"}">${l}</button>`).join("")}</div>
+      <button class="btn" data-go-cal>Open Calendar</button></div>
+    <div class="card"><h3 style="margin:0 0 2px">Today</h3><p class="small muted" style="margin:0 0 8px">✓ Done, or ✗ Not done to move it to the next working day. The same list is in Calendar and on the Dashboard.</p><div id="my-today"></div></div>
+    <div class="card" style="margin-top:12px"><h3 style="margin:0 0 8px">Coming up</h3>${later.length ? later.map((a) => `<div class="in-my"><span class="small muted" style="width:86px">${new Date(a.day + "T12:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span><span class="grow">${a.at ? a.at.slice(0, 5) + " · " : ""}${esc(a.title)}${a.moves ? ` <span class="small" style="color:#9a5b06">↪ moved ${a.moves}×</span>` : ""}</span></div>`).join("") : `<p class="small muted">Nothing planned for the coming days. Add tasks for another day in Calendar.</p>`}</div>`;
+  const box = $("#my-today"), again = async () => { box.innerHTML = myTasksHtml(await myTasksQ(d), d); wireMyTasks(box, d, again); }; await again();
+  $$("[data-tv]", el).forEach((b) => (b.onclick = () => { S.tasksView = b.dataset.tv; vTasks(); }));
+  $("[data-go-cal]", el).onclick = () => go("calendar");
+}
 // assign a task: to people and/or a whole group; title, description, voice note with transcript, photos, link, login details, start & deadline
 function newTask(pre = {}) {
   S.files = []; let transcript = "";
@@ -530,7 +564,7 @@ const MST = { scheduled: ["Scheduled", "good"], change_requested: ["Waiting for 
 async function vCalendar() {
   const el = view(), d = S.day, from = addDays(d, -3), to = addDays(d, 10);
   const [meets, agenda] = await Promise.all([q(sb.from("in_meetings").select("*").gte("starts_at", from + "T00:00:00+05:30").lte("starts_at", to + "T23:59:59+05:30").order("starts_at")),
-    q(sb.from("in_agenda").select("*").eq("day", d).order("at", { nullsFirst: false }).order("created_at"))]);
+    (d === todayIST() ? rpc("in_agenda_carry").catch(() => 0) : Promise.resolve(0)).then(() => myTasksQ(d))]);
   const dayM = meets.filter((m) => new Date(m.starts_at).toLocaleDateString("en-CA", { timeZone: IST }) === d), next = meets.filter((m) => new Date(m.starts_at) > new Date() && m.status !== "cancelled").slice(0, 6);
   const strip = Array.from({ length: 7 }, (_, i) => addDays(d, i - 3));
   el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:6px"><button class="btn sm" data-dd="-7">‹</button><input type="date" id="cal-d" value="${d}" style="width:auto"><button class="btn sm" data-dd="7">›</button>${d !== todayIST() ? `<button class="btn sm ghost" id="cal-t">Today</button>` : ""}</div>
@@ -539,18 +573,15 @@ async function vCalendar() {
       return `<button class="${x === d ? "on" : ""} ${x === todayIST() ? "today" : ""}" data-day="${x}"><span>${WD[new Date(x + "T12:00").getDay()]}</span><b>${+x.slice(8)}</b>${n ? `<i>${n}</i>` : ""}</button>`; }).join("")}</div>
     <div class="in-dash" style="margin-top:12px"><div class="card"><h3 style="margin:0 0 8px">Meetings · ${fmtDate(d)}</h3>${dayM.length ? dayM.map(mCard).join("") : `<p class="muted small">No meetings on this day.</p>`}
         ${next.length ? `<h4 style="margin:16px 0 6px">Coming up</h4>${next.map((m) => `<div class="small" style="padding:3px 0">${new Date(m.starts_at).toLocaleString("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · <b>${esc(m.title)}</b>${m.with_name ? " · " + esc(m.with_name) : ""}</div>`).join("")}` : ""}</div>
-      <div class="card"><h3 style="margin:0 0 8px">Daily work · ${fmtShort(d)}</h3>
-        <form id="ag-f" class="row" style="gap:6px;margin-bottom:8px"><input id="ag-at" type="time" style="width:auto" aria-label="Time"><input id="ag-t" placeholder="Add work for this day" style="flex:1" required maxlength="200"><button class="btn">Add</button></form>
-        ${agenda.length ? agenda.map((a) => `<div class="in-ag ${a.done ? "done" : ""}"><label class="check"><input type="checkbox" data-ag="${a.id}" ${a.done ? "checked" : ""}> <span>${a.at ? `<b>${a.at.slice(0, 5)}</b> · ` : ""}${esc(a.title)}</span></label><button class="btn sm ghost" data-agdel="${a.id}" aria-label="Remove">✕</button></div>`).join("") : `<p class="muted small">Nothing planned yet.</p>`}
+      <div class="card"><h3 style="margin:0 0 2px">My tasks · ${fmtShort(d)}</h3><p class="small muted" style="margin:0 0 8px">✓ Done, or ✗ Not done to move it to the next working day. Tasks you don't mark move to today by themselves.</p>
+        <div id="cal-my">${myTasksHtml(agenda, d)}</div>
         <p class="small muted" style="margin-top:10px">Meeting reminders on WhatsApp: you get one 2½ hours before (with Keep / Change time buttons) and your guest gets one 2 hours before, from the Branditude number.</p></div></div>`;
   $("#cal-d").onchange = (e) => { S.day = e.target.value || todayIST(); vCalendar(); };
   $$("[data-dd]", el).forEach((b) => (b.onclick = () => { S.day = addDays(S.day, +b.dataset.dd); vCalendar(); }));
   $$("[data-day]", el).forEach((b) => (b.onclick = () => { S.day = b.dataset.day; vCalendar(); }));
   $("#cal-t") && ($("#cal-t").onclick = () => { S.day = todayIST(); vCalendar(); });
   $("#cal-new").onclick = () => meetingForm();
-  $("#ag-f").onsubmit = async (e) => { e.preventDefault(); try { await q(sb.from("in_agenda").insert({ day: d, at: $("#ag-at").value || null, title: $("#ag-t").value.trim() })); vCalendar(); } catch (x) { toast(x.message, "error"); } };
-  $$("[data-ag]", el).forEach((c) => (c.onchange = async () => { await sb.from("in_agenda").update({ done: c.checked }).eq("id", c.dataset.ag); c.closest(".in-ag").classList.toggle("done", c.checked); }));
-  $$("[data-agdel]", el).forEach((b) => (b.onclick = async () => { await sb.from("in_agenda").delete().eq("id", b.dataset.agdel); vCalendar(); }));
+  wireMyTasks($("#cal-my"), d, () => vCalendar());
   $$("[data-mt]", el).forEach((b) => (b.onclick = () => meetingAction(b.dataset.mt, meets.find((m) => m.id === b.dataset.id))));
 }
 function mCard(m) {
