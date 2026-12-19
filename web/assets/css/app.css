@@ -777,3 +777,5 @@ body.pos-mode{background:#eef0f3}
 .in-reg td.l{background:#fff0db;color:#9a5b06;font-weight:700}
 .in-my{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--line)}.in-my:last-child{border-bottom:0}.in-my.done{color:var(--ink-3,#888)}.in-my.done .grow{text-decoration:line-through}
 .in-my .in-ok{background:#e6f5ec;color:#1b6b40;border-color:#bfe3cc}.in-my .in-no{background:#fdecea;color:#b3261e;border-color:#f3c5bf}
+.pos-custbar .pos-car{width:100%;margin-bottom:6px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.pos-fav{color:#e2a01b;font-size:13px}
