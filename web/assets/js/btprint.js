@@ -42,17 +42,53 @@ async function findWritable(server) {
   for (const svc of await server.getPrimaryServices()) for (const c of await svc.getCharacteristics()) if (c.properties.writeWithoutResponse || c.properties.write) return c;
   throw new Error("This printer doesn't accept print jobs over Bluetooth Low Energy. Use the RawBT app instead.");
 }
+// Stay connected: reconnect by itself when the printer drops, after a page reload (Chrome remembers the printer), and before each print.
+let retry = null, wantOn = false;
+function watch(d) {
+  if (d.__bgpWatch) return; d.__bgpWatch = true;
+  d.addEventListener("gattserverdisconnected", () => { ch = null; schedule(1500); dispatchEvent(new CustomEvent("bgp-printer", { detail: { connected: false } })); });
+}
+async function link(d) {
+  watch(d); dev = d;
+  ch = await findWritable(await d.gatt.connect());
+  savePrinterCfg({ ...printerCfg(), mode: "bluetooth", name: d.name || "Bluetooth printer", id: d.id });
+  dispatchEvent(new CustomEvent("bgp-printer", { detail: { connected: true, name: d.name } }));
+  return d.name || "Bluetooth printer";
+}
+function schedule(ms = 4000) {
+  if (!wantOn || retry) return;
+  retry = setTimeout(async () => { retry = null; if (dev?.gatt?.connected && ch) return;
+    try { if (dev) await link(dev); else await restoreBle(); } catch { schedule(Math.min(ms * 2, 30000)); } }, ms);
+}
 export async function connectBle() {
   if (!bleSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android or a computer, or the RawBT app.");
-  dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
-  dev.addEventListener("gattserverdisconnected", () => { ch = null; });
-  ch = await findWritable(await dev.gatt.connect());
-  savePrinterCfg({ ...printerCfg(), mode: "bluetooth", name: dev.name || "Bluetooth printer" });
-  return dev.name || "Bluetooth printer";
+  wantOn = true;
+  const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+  return link(d);
+}
+// after a reload: find the printer this browser already has permission for and connect without asking again
+export async function restoreBle() {
+  const c = printerCfg(); if (c.mode !== "bluetooth" || !bleSupported()) return false;
+  wantOn = true;
+  if (dev) { if (!dev.gatt.connected || !ch) await link(dev); return true; }
+  if (!navigator.bluetooth.getDevices) return false;
+  const list = await navigator.bluetooth.getDevices();
+  const d = list.find((x) => (c.id && x.id === c.id)) || list.find((x) => c.name && x.name === c.name) || (list.length === 1 ? list[0] : null);
+  if (!d) return false;
+  try { await link(d); return true; }
+  catch { // the printer may be asleep: wait for it to show up, then connect
+    try { if (d.watchAdvertisements) { d.addEventListener("advertisementreceived", () => link(d).catch(() => schedule()), { once: true }); await d.watchAdvertisements(); } } catch {}
+    schedule(); return false; }
+}
+if (typeof window !== "undefined" && printerCfg().mode === "bluetooth") {
+  setTimeout(() => restoreBle().catch(() => schedule()), 800);
+  setInterval(() => { if (wantOn && !(dev?.gatt?.connected && ch)) schedule(500); }, 20000);   // keep-alive check
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wantOn && !(dev?.gatt?.connected && ch)) schedule(300); });
 }
 async function sendBle(data) {
-  if (!dev) throw new Error("Connect the printer first (Printer → Connect). After reloading the page, connect again.");
-  if (!ch || !dev.gatt.connected) ch = await findWritable(await dev.gatt.connect());
+  if (!dev) await restoreBle().catch(() => {});
+  if (!dev) throw new Error("Connect the printer first (Printer → Connect).");
+  if (!ch || !dev.gatt.connected) { try { ch = await findWritable(await dev.gatt.connect()); } catch (e) { schedule(); throw new Error("The printer is off or out of range. It reconnects by itself when it's back."); } }
   for (let i = 0; i < data.length; i += 180) { const part = data.slice(i, i + 180); if (ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(part); else await ch.writeValue(part); await new Promise((r) => setTimeout(r, 25)); }
 }
 // ---------- RawBT (Android app) ----------
@@ -62,7 +98,7 @@ function sendRawBT(data) { let s = ""; data.forEach((b) => (s += String.fromChar
 export async function printReceipt(lines, fallbackHtml) {
   const c = printerCfg();
   if (c.mode === "none") return { skipped: "No printer set up on this device" };
-  if (c.mode === "bluetooth") { if (!bleConnected() && !dev) return { skipped: "Bluetooth printer not connected" }; return sendBle(escpos(lines, c.width)); }
+  if (c.mode === "bluetooth") { if (!bleConnected() && !dev && !(await restoreBle().catch(() => false))) return { skipped: "Bluetooth printer not connected. It reconnects by itself when it's on and nearby." }; return sendBle(escpos(lines, c.width)); }
   if (c.mode === "rawbt") return sendRawBT(escpos(lines, c.width));
   return fallbackHtml();
 }

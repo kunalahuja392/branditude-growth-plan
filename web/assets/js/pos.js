@@ -9,7 +9,9 @@ import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
 import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected } from "./btprint.js";
 
 let A;
-const P = { d: null, view: "tables", cat: "", brand: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null, rep: null, repFrom: null, repTo: null, pm: "cash" };
+// printer status in the top bar follows the Bluetooth connection (it reconnects by itself)
+addEventListener("bgp-printer", (e) => { const b = document.querySelector('#pos-view [data-p="printer"], [data-p="printer"]'); if (b && printerCfg().mode === "bluetooth") b.textContent = e.detail?.connected ? "🖨️ ✓" : "🖨️ Reconnecting…"; });
+const P = { secF: (() => { try { return localStorage.getItem("bgp_pos_secf") || ""; } catch { return ""; } })(), d: null, view: "tables", cat: "", brand: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null, rep: null, repFrom: null, repTo: null, pm: "cash" };
 const ctx = () => A.ctx();
 const can = () => ctx().canWrite;
 const BID = () => ctx().BID;
@@ -201,16 +203,26 @@ async function qrPaid(id) {
   if (b.customer_id && ctx().D.biz?.wa_enabled) sb.functions.invoke("wa-notify", { body: { business_id: BID(), customer_id: b.customer_id } }).catch(() => {});
   await reload();
 }
+const SEC_ICON = (s) => (/car/i.test(s) ? "🚗" : /take|parcel/i.test(s) ? "🥡" : /out|garden|terrace|lawn/i.test(s) ? "🌳" : /inside|indoor|hall|ac/i.test(s) ? "🪑" : /bar/i.test(s) ? "🍸" : /deliver/i.test(s) ? "🛵" : "🍽️");
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
   const tile = (x, t) => { const run = x && x.total > 0, mins = run ? (Date.now() - Date.parse(x.first)) / 6e4 : 0, n = run ? x.orders.reduce((a, o) => a + o.order_items.reduce((b, i) => b + +i.qty, 0), 0) : 0;
-    return `<button class="pos-t ${run ? (x.printed ? "busy printed" : mins > 90 ? "busy late" : "busy") : ""}" data-p="open" data-id="${x ? x.key : "t:" + t.id}"><b>${x?.channel ? `<i class="pos-app app-${x.channel}">${APPS[x.channel]}</i> ` : ""}${esc(x ? (x.channel ? x.label.replace(/^\w+ /, "") : x.label) : t.label)}</b>${run ? `<span class="num">${inr(x.total)}</span><span class="small">${x.printed ? "Bill printed · " : ""}${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${x.orders.some((o) => o.source === "qr") ? " · QR" : ""}</span>` : `<span class="small muted">Free</span>`}</button>`; };
+    const st = run ? (x.printed ? "printed" : mins > 90 ? "late" : "busy") : "free", car = run ? (x.orders.find((o) => o.vehicle_no)?.vehicle_no || "") : "", qr = run && x.orders.some((o) => o.source === "qr");
+    const label = x ? (x.channel ? x.label.replace(/^\w+ /, "") : x.label) : t.label;
+    return `<button class="pos-tt st-${st}" data-p="open" data-id="${x ? x.key : "t:" + t.id}" aria-label="${esc(label)}: ${run ? inr(x.total) : "free"}">
+      ${x?.channel ? `<i class="pos-app app-${x.channel}">${APPS[x.channel]}</i>` : ""}<b class="pos-tl">${esc(label)}</b>
+      ${run ? `<span class="pos-ta num">${inr(x.total)}</span><span class="pos-tm">${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${qr ? " · QR" : ""}</span>${car ? `<span class="pos-tcar">🚗 ${esc(car)}</span>` : ""}${x.printed ? `<span class="pos-tbadge">Bill printed</span>` : ""}` : `<span class="pos-tm">Free</span>`}</button>`; };
   if (!P.d.tables.length && !others.length) return `<div class="card empty">No tables yet. Add them under <a href="#menu">QR menu → Tables</a>, or tap <b>+ Takeaway</b>.</div>`;
-  const secs = [...new Set(P.d.tables.map((t) => t.section || ""))], free = P.d.tables.filter((t) => !g.get("t:" + t.id)).length;
-  return `<p class="small muted" style="margin:0 0 10px">${P.d.tables.length - free} running · ${free} free</p>${secs.map((sec) => `${secs.length > 1 ? `<h3 class="pos-h">${esc(sec || "Other tables")}</h3>` : ""}<div class="pos-grid">${P.d.tables.filter((t) => (t.section || "") === sec).map((t) => tile(g.get("t:" + t.id), t)).join("")}</div>`).join("")}
-    ${others.length ? `<h3 class="pos-h">Takeaway &amp; delivery</h3><div class="pos-grid">${others.map((x) => tile(x)).join("")}</div>` : ""}
-    ${unpaid.length ? `<h3 class="pos-h">📌 Unpaid bills</h3><div class="card"><div class="list">${unpaid.map(billRow).join("")}</div></div>` : ""}
-    <p class="small muted" style="margin-top:14px"><span class="pos-key"></span> free · <span class="pos-key busy"></span> running · <span class="pos-key printed"></span> bill printed, not paid · <span class="pos-key late"></span> running over 90 min · QR = ordered from the table QR</p>`;
+  const secs = [...new Set(P.d.tables.map((t) => t.section || ""))], free = P.d.tables.filter((t) => !g.get("t:" + t.id)).length, sf = secs.includes(P.secF) ? P.secF : "";
+  const stats = (list) => { const r = list.filter((t) => g.get("t:" + t.id)).length; return `${r ? `<b>${r} running</b> · ` : ""}${list.length - r} free`; };
+  const section = (sec) => { const list = P.d.tables.filter((t) => (t.section || "") === sec);
+    return `<section class="pos-sec2"><div class="pos-sech"><span class="pos-seci" aria-hidden="true">${SEC_ICON(sec)}</span><h3>${esc(sec || "Tables")}</h3><span class="pos-secs">${stats(list)}</span></div>
+      <div class="pos-grid2">${list.map((t) => tile(g.get("t:" + t.id), t)).join("")}</div></section>`; };
+  return `<div class="pos-tbar">${secs.length > 1 ? `<div class="pos-secf" role="tablist" aria-label="Sections"><button type="button" data-p="secf" data-id="" aria-pressed="${!sf}">All <span>${P.d.tables.length}</span></button>${secs.map((sec) => `<button type="button" data-p="secf" data-id="${esc(sec)}" aria-pressed="${sf === sec}">${SEC_ICON(sec)} ${esc(sec || "Tables")} <span>${P.d.tables.filter((t) => (t.section || "") === sec).length}</span></button>`).join("")}</div>` : `<span></span>`}
+      <div class="pos-leg"><span class="st-free">Free ${free}</span><span class="st-busy">Running ${P.d.tables.length - free}</span><span class="st-printed">Bill printed</span><span class="st-late">Over 90 min</span></div></div>
+    ${(sf ? [sf] : secs).map(section).join("")}
+    ${others.length ? `<section class="pos-sec2"><div class="pos-sech"><span class="pos-seci">🧾</span><h3>Takeaway &amp; delivery tickets</h3><span class="pos-secs"><b>${others.length} open</b></span></div><div class="pos-grid2">${others.map((x) => tile(x)).join("")}</div></section>` : ""}
+    ${unpaid.length ? `<h3 class="pos-h">📌 Unpaid bills</h3><div class="card"><div class="list">${unpaid.map(billRow).join("")}</div></div>` : ""}`;
 }
 const billRow = (b) => `<div class="item"><div class="grow"><b>Bill ${b.bill_no} · ${esc(b.table_label)}</b><span class="muted small">${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${b.customer_name ? " · " + esc(b.customer_name) : ""}${(b.payments || []).length ? " · " + b.payments.map((p) => `${p.mode.toUpperCase()} ${inr(p.amount)}`).join(" + ") : ""}</span></div>
   <span class="pill ${b.nc ? "" : b.status === "paid" ? "good" : b.status === "void" ? "" : "warn"}">${b.status === "void" ? "cancelled" : b.nc ? "complimentary" : b.status === "paid" ? "paid" : "due " + inr(b.due)}</span><b class="num">${inr(b.total)}</b>
@@ -872,6 +884,7 @@ document.addEventListener("click", async (e) => {
     if (a === "rs-range") { const t = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); P.repTo = t;
       P.repFrom = id === "today" ? t : id === "7" ? new Date(Date.now() + 5.5 * 36e5 - 6 * 864e5).toISOString().slice(0, 10) : t.slice(0, 8) + "01"; return drawReports(); }
     if (a === "openclose") return toggleOpen();
+    if (a === "secf") { P.secF = el.dataset.id; try { localStorage.setItem("bgp_pos_secf", P.secF); } catch {} return draw(); }
     if (a === "favm") { P.favm = !P.favm; P.stock = false; if (P.favm) P.cat = ""; toast(P.favm ? "Tap dishes to add them to ⭐ Favourites" : "Favourites saved"); return drawOrder(); }
     if (a === "stock") { P.favm = false; P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
