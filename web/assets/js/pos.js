@@ -522,7 +522,11 @@ const reload = async () => { await load(); draw(); };
 // Never blocks saving: with no printer (or a Bluetooth printer that isn't connected) the bill / KOT is saved and we just say it wasn't printed.
 const hasPrinter = () => printerCfg().mode !== "none", PR = (t) => (hasPrinter() ? t : "");
 let lastNoPrint = 0;   // say "not printed" at most once every 10 minutes
-const tryPrint = (lines, html) => printReceipt(lines, html)
+// which jobs this device's printer does (saved per device): KOT, bill, day report
+const JOBS = [["kot", "KOT (kitchen order tickets)"], ["bill", "Bills"], ["report", "Day report & day close"]];
+const jobOn = (job) => !job || printerCfg().jobs?.[job] !== false;
+let lastSkipJob = 0;
+const tryPrint = (lines, html, job) => (!jobOn(job) ? Promise.resolve(Date.now() - lastSkipJob > 600000 && hasPrinter() ? (lastSkipJob = Date.now(), toast(`Saved ✓ · ${job === "kot" ? "KOTs" : job === "bill" ? "bills" : "reports"} don't print on this device (🖨️ Printer → Use this printer for)`)) : 0) : printReceipt(lines, html))
   .then((r) => { if (r?.skipped && Date.now() - lastNoPrint > 600000) { lastNoPrint = Date.now(); toast(`Not printed: ${r.skipped.toLowerCase()}. Tap 🖨️ at the top to add one.`); } })
   .catch((err) => toast(`Saved ✓ · not printed: ${err.message}. Tap 🖨️ Printer to reconnect.`, "error"));
 function printKot(r, cart, x) {
@@ -530,7 +534,7 @@ function printKot(r, cart, x) {
   const car = carOf(x);
   return tryPrint([{ text: `KOT ${r.order_no}`, big: true, bold: true }, { text: `${r.label}${x.kind !== "dine_in" ? " - " + x.kind : ""}`, bold: true, big: true }, ...(car ? [{ text: "CAR " + car, bold: true, big: true }] : []), { text: when }, { rule: true },
     ...cart.flatMap((c) => [{ text: `${c.qty} x ${c.name}`, bold: true, big: true }, ...(c.note ? [{ text: `  -> ${c.note}` }] : [])]), { rule: true }], () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:15px"><b style="font-size:20px">KOT ${r.order_no}</b><br><b style="font-size:18px">${esc(r.label)}</b>${x.kind !== "dine_in" ? ` · ${x.kind}` : ""}${car ? `<br><b style="font-size:18px">🚗 ${esc(car)}</b>` : ""}<br>${new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}<hr>
-    ${cart.map((c) => `<div><b>${c.qty} × ${esc(c.name)}</b>${c.note ? `<br>&nbsp;&nbsp;→ ${esc(c.note)}` : ""}</div>`).join("")}<hr></div>`, `KOT ${r.order_no}`));
+    ${cart.map((c) => `<div><b>${c.qty} × ${esc(c.name)}</b>${c.note ? `<br>&nbsp;&nbsp;→ ${esc(c.note)}` : ""}</div>`).join("")}<hr></div>`, `KOT ${r.order_no}`), "kot");
 }
 
 // ---------- sizes & add-ons ----------
@@ -603,7 +607,7 @@ async function printBill(b) {
     ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
     ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) - +(b.reward_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0))) : ""}${+b.reward_value ? row("Loyalty: " + esc(String(b.reward_label || "").replace(/^Loyalty /, "")), "−" + inr2(b.reward_value)) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${incl ? row("Taxable value", inr2(+b.total - +b.round_off - +b.tax)) : ""}${row(`CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
     ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}${qr ? qr.html : ""}<hr>
-    <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`));
+    <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`), "bill");
 }
 // ---------- split a table's bill ----------
 function splitForm(x) {
@@ -647,7 +651,7 @@ async function printCheck(x) {
     ...(c.tax ? [{ left: `CGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }, { left: `SGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }] : []), { left: "TOTAL", right: "Rs." + c.total, bold: true }, { rule: true }, ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }],
     () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center">${BB.some((x) => x.logo_url) ? `<div style="display:flex;justify-content:center;gap:10px;margin-bottom:4px">${BB.filter((x) => x.logo_url).map((x) => `<img src="${esc(x.logo_url)}" alt="" style="height:48px;max-width:${BB.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1)">`).join("")}</div>` : ""}<b style="font-size:17px">${esc(head)}</b>${BB.length === 1 && BB[0].tagline ? `<br>${esc(BB[0].tagline)}` : ""}${sub ? `<br><small>by ${esc(biz.name)}</small>` : ""}</div><hr><b>BILL (not paid) · ${esc(x.label)}</b><br>${when}<hr>
       ${merged.map((l) => `<div style="display:flex;justify-content:space-between"><span>${l.qty} × ${esc(l.name)}</span><span>${inr2(l.qty * l.price)}</span></div>`).join("")}<hr>
-      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div>${qr ? qr.html : ""}</div>`, `Bill ${x.label}`));
+      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div>${qr ? qr.html : ""}</div>`, `Bill ${x.label}`), "bill");
 }
 
 // ---------- restaurant open / closed (QR menu ordering + online store) ----------
@@ -799,23 +803,26 @@ function printDayClose() {
     { rule: true }, { left: `Complimentary (${r.nc.count})`, right: R(r.nc.amount) }, { left: `Cancelled bills (${r.cancelled.count})`, right: R(r.cancelled.amount) }, { left: `Items cancelled (${r.voids.length})`, right: R(r.voids.reduce((t, v) => t + +v.amount, 0)) },
     { rule: true }, { text: "CATEGORIES", bold: true }, ...r.cats.map((c) => ({ left: `${c.cat} (${+c.qty})`, right: R(c.amount) })), { rule: true }, { text: "ITEMS", bold: true }, ...r.items.map((c) => ({ left: `${+c.qty} x ${c.name}`, right: R(c.amount) })), { rule: true }];
   const row = (a, b, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700" : ""}"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
-  tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px">${lines.map((l) => (l.rule ? "<hr>" : l.left != null ? row(l.left, l.right, l.bold) : `<div style="${l.center ? "text-align:center;" : ""}${l.bold ? "font-weight:700;" : ""}">${esc(l.text)}</div>`)).join("")}</div>`, `Day close ${span}`));
+  tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px">${lines.map((l) => (l.rule ? "<hr>" : l.left != null ? row(l.left, l.right, l.bold) : `<div style="${l.center ? "text-align:center;" : ""}${l.bold ? "font-weight:700;" : ""}">${esc(l.text)}</div>`)).join("")}</div>`, `Day close ${span}`), "report");
 }
 function printerForm() {
   const c = printerCfg();
   const m = openModal(`<div class="modal-head"><h2>🖨️ Printer for KOTs and bills</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="small muted" style="margin-top:0">Saved on this phone / computer only. Each device can use its own printer.</p>
     <div class="list">${[["none", "No printer", "Bills and KOTs are saved without printing. Choose this on phones and tablets that have no printer."], ["browser", "Normal print window", "Any printer this device can already print to (Wi-Fi, USB, or Android's print service)."],
-      ["bluetooth", "Bluetooth printer (direct)", bleSupported() ? "For Bluetooth Low Energy thermal printers. Chrome on Android, Windows or Mac. Connect once each time you open the POS." : "This browser can't use Bluetooth. Use Chrome on Android or a computer."],
+      ["bluetooth", "Bluetooth printer (direct)", bleSupported() ? "For Bluetooth Low Energy thermal printers. Chrome on Android, Windows or Mac. Stays connected: it reconnects by itself if it drops or after a refresh." : "This browser can't use Bluetooth. Use Chrome on Android or a computer."],
       ["rawbt", "Bluetooth printer via RawBT app (Android)", "Works with almost every Bluetooth thermal printer, including older ones. Install the free RawBT app, pair the printer in RawBT once, then print from here."]]
       .map(([k, t, d]) => `<label class="item" style="cursor:pointer;align-items:flex-start"><input type="radio" name="pr-mode" value="${k}" ${c.mode === k ? "checked" : ""} ${k === "bluetooth" && !bleSupported() ? "disabled" : ""} style="margin-top:4px;width:auto;flex:none;min-height:0"><div class="grow"><b>${t}</b><span class="muted small">${d}</span></div></label>`).join("")}</div>
     <div class="field" style="margin-top:12px"><label for="pr-w">Paper width</label><select id="pr-w"><option value="32" ${+c.width === 32 ? "selected" : ""}>58 mm (2 inch)</option><option value="48" ${+c.width === 48 ? "selected" : ""}>80 mm (3 inch)</option></select></div>
+    <fieldset class="pr-jobs"><legend>Use this printer for</legend>${JOBS.map(([k, l]) => `<label class="check"><input type="checkbox" data-job="${k}" ${jobOn(k) ? "checked" : ""}> ${l}</label>`).join("")}
+      <span class="small muted">Untick what another device prints. Example: counter laptop = Bills, kitchen tablet = KOT + Print station.</span></fieldset>
     <label class="check" style="margin-top:12px"><input type="checkbox" id="pr-station" ${station() ? "checked" : ""}> <span><b>Print station:</b> this device prints the KOT of every new QR-menu and online order by itself (keep the POS open on it)</span></label>
     <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
     <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
   const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "none";
   const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; };
-  const save = () => savePrinterCfg({ ...printerCfg(), mode: mode(), width: +$("#pr-w", m).value });
+  const save = () => savePrinterCfg({ ...printerCfg(), mode: mode(), width: +$("#pr-w", m).value, jobs: Object.fromEntries([...m.querySelectorAll("[data-job]")].map((c) => [c.dataset.job, c.checked])) });
+  m.querySelectorAll("[data-job]").forEach((c) => (c.onchange = () => { save(); toast(`${JOBS.find((j) => j[0] === c.dataset.job)[1]}: ${c.checked ? "prints on this device" : "won't print on this device"}`); }));
   sync(); m.querySelectorAll('[name="pr-mode"]').forEach((r) => (r.onchange = () => { save(); sync(); }));
   $("#pr-w", m).onchange = save;
   $("#pr-station", m).onchange = (e) => { try { localStorage.setItem("bgp_pos_station", e.target.checked ? "1" : "0"); } catch {} toast(e.target.checked ? "This device will print new QR and online orders by itself" : "Auto-print off on this device"); };

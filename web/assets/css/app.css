@@ -815,3 +815,5 @@ body.pos-mode{background:#eef0f3}
 .pos-tact button{width:34px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--card,#fff);cursor:pointer;font-size:15px;box-shadow:0 1px 3px rgba(16,24,40,.12)}
 .pos-tact button:hover{background:var(--paper,#f3f1ec)}
 .pos-ttw:has(.pos-tact) .pos-tt{padding-bottom:20px}
+.pr-jobs{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:12px 0 0;display:grid;gap:6px}
+.pr-jobs legend{font-weight:700;font-size:14px;padding:0 4px}
