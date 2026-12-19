@@ -513,6 +513,7 @@ async function settleOnline(S, base) {
   else if (upiPaid) { const pk = await pickQr(BID(), (b.payments || []).filter((p) => p.mode === "upi").reduce((t, p) => t + +p.amount, 0)); if (pk) await q(sb.rpc("pos_bill_qr", { p_bill: b.id, p_qr: pk.id })).catch(() => {}); }
   if (b.customer_id && !b.nc && ctx().D.biz?.wa_enabled) sb.functions.invoke("wa-notify", { body: { business_id: BID(), customer_id: b.customer_id } }).catch(() => {});
   if (!b.vehicle_no && carOf(x)) b.vehicle_no = carOf(x);
+  if (!b.token && x.orders?.length) b.token = x.orders[0].order_no;
   printBill(b); toast(b.nc ? `Bill ${b.bill_no} saved as complimentary` : (b.status === "paid" ? `Bill ${b.bill_no} · ${inr(b.total)} paid ✓` : `Bill ${b.bill_no} saved · due ${inr(b.due)}`) + (+b.points_earned ? ` · ⭐ +${b.points_earned} points` : ""));
   custDrop(P.settleKey); P.view = "tables"; P.x = null; P.settle = null; await reload();
 }
@@ -589,25 +590,66 @@ function ebill(b) {
   const txt = `*${biz.name}*\nBill ${b.bill_no} · ${new Date(b.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}\n\n${lines}\n\n${+b.discount ? `Discount −${inr(b.discount)}\n` : ""}${+b.tax ? `GST ${inr(b.tax)}\n` : ""}*Total ${inr(b.total)}*${+b.due > 0 ? `\nDue ${inr(b.due)}` : "\nPaid ✓"}\n\n${P.d.settings.bill_footer || "Thank you! Visit again."}`;
   window.open(`https://wa.me/${ph.length === 10 ? "91" + ph : ph}?text=${encodeURIComponent(txt)}`, "_blank");
 }
+// Bill layout (like Petpooja): logo, name, WELCOME, customer, date / table, cashier / bill no, token, numbered item table, totals, THANK YOU
+async function cashierName() {
+  if (P.cashier) return P.cashier;
+  try { const u = (await sb.auth.getUser()).data.user; P.cashier = u?.user_metadata?.full_name || u?.user_metadata?.name || (u?.email || "").split("@")[0] || ""; } catch { P.cashier = ""; }
+  return P.cashier;
+}
 async function printBill(b) {
   const qr = !b.channel && !b.nc && +b.due > 0 ? await billQr(b.due, "Bill " + b.bill_no) : null;
-  const st = P.d.settings, biz = ctx().D.biz, row = (l, v, bold) => `<div style="display:flex;justify-content:space-between${bold ? ";font-weight:700;font-size:17px" : ""}"><span>${l}</span><span>${v}</span></div>`;
-  const R = (n) => "Rs." + (+n).toFixed(2), when = new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
-  const BB = billBrands(b.items), sub = BB.length && !(BB.length === 1 && BB[0].name === biz.name), incl = !!st.gst_inclusive && Math.abs(+b.subtotal - +b.discount + +b.service + +b.round_off - +b.total) < 0.05;
-  const head = BB.length ? BB.map((x) => x.name).join(" | ") : biz.name;
-  const lines = [{ text: head, big: true, bold: true, center: true }, ...(BB.length === 1 && BB[0].tagline ? [{ text: BB[0].tagline, center: true }] : []), ...(sub ? [{ text: "by " + biz.name, center: true }] : []), ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true },
-    { left: `Bill ${b.bill_no}`, right: b.table_label }, ...(b.vehicle_no ? [{ text: "Car: " + b.vehicle_no, bold: true }] : []), { text: when }, ...(b.customer_name ? [{ text: b.customer_name + (b.customer_phone ? " " + b.customer_phone.slice(-10) : "") }] : []), ...(b.nc ? [{ text: "COMPLIMENTARY: " + (b.nc_reason || ""), bold: true }] : []), { rule: true },
-    ...(b.items || []).map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.amount) })), { rule: true }, { left: "Subtotal", right: R(b.subtotal) },
-    ...(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0) > 0 ? [{ left: b.nc ? "Complimentary" : "Discount", right: "-" + R(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0)) }] : []), ...(+b.reward_value ? [{ left: "Loyalty: " + String(b.reward_label || "").replace(/^Loyalty /, ""), right: "-" + R(b.reward_value) }] : []), ...(+b.points_value ? [{ left: `Points (${b.points_used})`, right: "-" + R(b.points_value) }] : []), ...(+b.service ? [{ left: "Service charge", right: R(b.service) }] : []),
-    ...(+b.tax ? [...(incl ? [{ left: "Taxable value", right: R(+b.total - +b.round_off - +b.tax) }] : []), { left: `CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, right: R(b.tax / 2) }, { left: `SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, right: R(b.tax / 2) }] : []), ...(Math.abs(+b.round_off) >= 0.01 ? [{ left: "Round off", right: R(b.round_off) }] : []),
-    { left: "TOTAL", right: "Rs." + Math.round(b.total), bold: true }, ...(b.payments || []).map((p) => ({ left: p.mode.toUpperCase(), right: R(p.amount) })), ...(+b.due > 0 ? [{ left: "DUE", right: R(b.due), bold: true }] : []),
-    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }];
-  return tryPrint(lines, () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center">${BB.some((x) => x.logo_url) ? `<div style="display:flex;justify-content:center;gap:10px;margin-bottom:4px">${BB.filter((x) => x.logo_url).map((x) => `<img src="${esc(x.logo_url)}" alt="" style="height:48px;max-width:${BB.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1)">`).join("")}</div>` : ""}<b style="font-size:17px">${esc(head)}</b>${BB.length === 1 && BB[0].tagline ? `<br>${esc(BB[0].tagline)}` : ""}${sub ? `<br><small>by ${esc(biz.name)}</small>` : ""}${biz.city ? `<br>${esc(biz.city)}` : ""}${st.gstin ? `<br>GSTIN ${esc(st.gstin)}` : ""}</div><hr>
-    Bill ${b.bill_no} · ${esc(b.table_label)}${b.vehicle_no ? ` · Car ${esc(b.vehicle_no)}` : ""}<br>${new Date(b.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}${b.customer_name ? `<br>${esc(b.customer_name)}` : ""}<hr>
-    ${(b.items || []).map((l) => row(`${l.qty} × ${esc(l.name)}`, inr2(l.amount))).join("")}<hr>
-    ${b.nc ? `<b>COMPLIMENTARY: ${esc(b.nc_reason || "")}</b><br>` : ""}${row("Subtotal", inr2(b.subtotal))}${+b.discount - +(b.points_value || 0) - +(b.reward_value || 0) > 0 ? row(b.nc ? "Complimentary" : "Discount", "−" + inr2(+b.discount - +(b.points_value || 0) - +(b.reward_value || 0))) : ""}${+b.reward_value ? row("Loyalty: " + esc(String(b.reward_label || "").replace(/^Loyalty /, "")), "−" + inr2(b.reward_value)) : ""}${+b.points_value ? row(`Points (${b.points_used})`, "−" + inr2(b.points_value)) : ""}${+b.service ? row("Service charge", inr2(b.service)) : ""}${+b.tax ? `${incl ? row("Taxable value", inr2(+b.total - +b.round_off - +b.tax)) : ""}${row(`CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}${row(`SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, inr2(b.tax / 2))}` : ""}${Math.abs(+b.round_off) >= 0.01 ? row("Round off", inr2(b.round_off)) : ""}
-    ${row("TOTAL", inr(b.total), true)}${(b.payments || []).map((p) => row(p.mode.toUpperCase(), inr2(p.amount))).join("")}${+b.due > 0 ? row("DUE", inr2(b.due), true) : ""}${qr ? qr.html : ""}<hr>
-    <div style="text-align:center">${esc(st.bill_footer || "Thank you! Visit again.")}</div></div>`, `Bill ${b.bill_no}`), "bill");
+  const st = P.d.settings, biz = ctx().D.biz, W = +printerCfg().width || 32, cashier = await cashierName();
+  const BB = billBrands(b.items), incl = !!st.gst_inclusive && Math.abs(+b.subtotal - +b.discount + +b.service + +b.round_off - +b.total) < 0.05;
+  const head = BB.length ? BB.map((x) => x.name).join(" | ") : biz.name, logos = BB.filter((x) => x.logo_url).map((x) => x.logo_url);
+  if (!logos.length && biz.logo_url) logos.push(biz.logo_url);
+  const d = new Date(b.created_at), dt = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const kind = b.channel ? APPS[b.channel] : b.kind === "takeaway" ? "Takeaway" : b.kind === "delivery" ? "Delivery" : "Dine In";
+  const N = (n) => (+n).toFixed(2), items = b.items || [], tq = items.reduce((t, l) => t + +l.qty, 0);
+  const disc = +b.discount - +(b.points_value || 0) - +(b.reward_value || 0), dpct = +b.subtotal ? Math.round((disc / +b.subtotal) * 1000) / 10 : 0;
+  // money rows shared by both layouts: [label, value, bold]
+  const money = [["Sub Total", N(b.subtotal)],
+    ...(disc > 0 ? [[b.nc ? "Complimentary" : `Discount${dpct && Number.isInteger(dpct) ? " " + dpct + "%" : ""}`, `(${N(disc)})`]] : []),
+    ...(+b.reward_value ? [["Loyalty: " + String(b.reward_label || "").replace(/^Loyalty /, ""), `(${N(b.reward_value)})`]] : []),
+    ...(+b.points_value ? [[`Points (${b.points_used})`, `(${N(b.points_value)})`]] : []),
+    ...(+b.service ? [["Service charge", N(b.service)]] : []),
+    ...(+b.tax ? [...(incl ? [["Taxable value", N(+b.total - +b.round_off - +b.tax)]] : []), [`CGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, N(b.tax / 2)], [`SGST ${+b.tax_rate / 2}%${incl ? " (incl.)" : ""}`, N(b.tax / 2)]] : []),
+    ...(Math.abs(+b.round_off) >= 0.01 ? [["Round off", N(b.round_off)]] : [])];
+  const pays = [...(b.payments || []).map((p) => [`Paid by ${p.mode.toUpperCase()}`, N(p.amount)]), ...(+b.due > 0 ? [["DUE", N(b.due), true]] : [])];
+  // ---- thermal printer text (columns) ----
+  const pad = (t, n, right) => { t = String(t); return t.length > n ? t.slice(0, n) : right ? t.padStart(n) : t.padEnd(n); };
+  const cq = 4, cp = W >= 48 ? 9 : 7, ca = W >= 48 ? 10 : 8, cn = W - cq - cp - ca;
+  const row = (no, name, q, pr, am) => { const nm = (no ? `${no} ` : "   ") + name, words = nm.split(" "), out = []; let cur = "";
+    for (const w of words) { if ((cur + " " + w).trim().length > cn - 1) { out.push(cur); cur = "   " + w; } else cur = (cur + " " + w).replace(/^ /, ""); } out.push(cur);
+    return out.map((t, k) => k === 0 ? pad(t, cn) + pad(q, cq, 1) + pad(pr, cp, 1) + pad(am, ca, 1) : t).join("\n"); };
+  const lines = [{ text: head, big: true, bold: true, center: true }, ...(BB.length === 1 && BB[0].tagline ? [{ text: BB[0].tagline, center: true }] : []), ...(biz.city ? [{ text: biz.city, center: true }] : []), ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []),
+    { text: (st.bill_header || "WELCOME").toUpperCase(), bold: true, center: true }, { rule: true },
+    { text: `Name: ${b.customer_name || ""}${b.customer_phone ? " " + b.customer_phone.slice(-10) : ""}` }, { rule: true },
+    { left: `Date: ${dt}`, right: `${kind}: ${b.table_label || ""}`, bold: false }, { left: cashier ? `Cashier: ${cashier}` : "", right: `Bill No.: ${b.bill_no}` },
+    ...(b.token ? [{ text: `Token No.: ${b.token}`, bold: true }] : []), ...(b.vehicle_no ? [{ text: `Car No.: ${b.vehicle_no}`, bold: true }] : []), ...(b.nc ? [{ text: "COMPLIMENTARY: " + (b.nc_reason || ""), bold: true }] : []), { rule: true },
+    { raw: pad("No.Item", cn) + pad("Qty.", cq, 1) + pad("Price", cp, 1) + pad("Amount", ca, 1) }, { rule: true },
+    { raw: items.map((l, k) => row(k + 1, l.name, +l.qty, N(l.price ?? l.amount / l.qty), N(l.amount))).join("\n") }, { rule: true },
+    { text: `Total Qty: ${tq}` }, ...money.map(([l, v]) => ({ left: l, right: v })), { rule: true },
+    { left: "Grand Total", right: "Rs." + N(Math.round(b.total)), bold: true }, { rule: true }, ...pays.map(([l, v, bo]) => ({ left: l, right: v, bold: !!bo })),
+    ...(+b.points_earned ? [{ text: `You earned ${b.points_earned} points. Balance ${b.points_after}.`, center: true }] : []), ...(b.channel ? [{ text: `${APPS[b.channel]} order ${b.channel_ref || ""}. GST paid by ${APPS[b.channel]}.`, center: true }] : []), ...(qr ? qr.lines : []),
+    { text: st.bill_footer || "THANK YOU", bold: true, center: true }];
+  // ---- normal print window (HTML) ----
+  const tr = (cells, b2) => `<tr${b2 ? ' style="font-weight:700"' : ""}>${cells.map(([v, r, sp]) => `<td${r ? ' style="text-align:right"' : ""}${sp ? ` colspan="${sp}"` : ""}>${v}</td>`).join("")}</tr>`;
+  const html = `<div class="bl"><style>.bl{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:12.5px;color:#000}.bl .c{text-align:center}.bl hr{border:0;border-top:1.5px solid #000;margin:5px 0}.bl table{width:100%;border-collapse:collapse}.bl td{padding:1px 0;vertical-align:top}.bl .g{display:flex;justify-content:space-between;font-weight:800;font-size:16px}.bl .m{display:grid;grid-template-columns:1fr 1fr;gap:1px 6px}.bl .m span:nth-child(even){text-align:right}</style>
+    <div class="c">${logos.length ? `<div>${logos.map((u) => `<img src="${esc(u)}" alt="" style="max-height:52px;max-width:${logos.length > 1 ? 32 : 56}mm;object-fit:contain;filter:grayscale(1) contrast(1.4)">`).join(" ")}</div>` : ""}
+      <div style="font-weight:800;font-size:16px;margin-top:4px">${esc(head)}</div>${BB.length === 1 && BB[0].tagline ? `<div>${esc(BB[0].tagline)}</div>` : ""}${biz.city ? `<div>${esc(biz.city)}</div>` : ""}${st.gstin ? `<div>GSTIN ${esc(st.gstin)}</div>` : ""}
+      <div style="font-weight:700;margin-top:3px;letter-spacing:.06em">${esc((st.bill_header || "WELCOME").toUpperCase())}</div></div><hr>
+    <div>Name: ${esc(b.customer_name || "")}${b.customer_phone ? " " + esc(b.customer_phone.slice(-10)) : ""}</div><hr>
+    <div class="m"><span>Date: ${dt}</span><span style="font-weight:700;text-align:left">${kind}: ${esc(b.table_label || "")}</span><span>${cashier ? `Cashier: ${esc(cashier)}` : ""}</span><span style="text-align:left">Bill No.: ${b.bill_no}</span>
+      ${b.token ? `<span style="font-weight:700">Token No.: ${b.token}</span><span></span>` : ""}${b.vehicle_no ? `<span style="font-weight:700">Car No.: ${esc(b.vehicle_no)}</span><span></span>` : ""}</div>
+    ${b.nc ? `<div style="font-weight:700">COMPLIMENTARY: ${esc(b.nc_reason || "")}</div>` : ""}<hr>
+    <table><tr style="border-bottom:1.5px solid #000"><td>No.Item</td><td style="text-align:right">Qty.</td><td style="text-align:right">Price</td><td style="text-align:right">Amount</td></tr>
+      ${items.map((l, k) => tr([[`${k + 1}&nbsp; ${esc(l.name)}`], [+l.qty, 1], [N(l.price ?? l.amount / l.qty), 1], [N(l.amount), 1]])).join("")}</table><hr>
+    <table>${tr([[`Total Qty: ${tq}`, 1], ["Sub Total", 1], [N(b.subtotal), 1]])}${money.slice(1).map(([l, v]) => tr([["", 1], [esc(l), 1], [v, 1]])).join("")}</table><hr>
+    <div class="g"><span>Grand Total</span><span>₹ ${N(Math.round(b.total))}</span></div><hr>
+    ${pays.length ? `<table>${pays.map(([l, v, bo]) => tr([[esc(l)], [v, 1]], bo)).join("")}</table>` : ""}
+    ${+b.points_earned ? `<div class="c">You earned ${b.points_earned} points. Balance ${b.points_after}.</div>` : ""}${b.channel ? `<div class="c">${APPS[b.channel]} order ${esc(b.channel_ref || "")}. GST paid by ${APPS[b.channel]}.</div>` : ""}${qr ? qr.html : ""}
+    <div class="c" style="font-weight:800;letter-spacing:.06em;margin-top:4px">${esc(st.bill_footer || "THANK YOU")}</div></div>`;
+  return tryPrint(lines, () => printHTML(html, `Bill ${b.bill_no}`), "bill");
 }
 // ---------- split a table's bill ----------
 function splitForm(x) {

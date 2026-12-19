@@ -30,6 +30,7 @@ export function escpos(lines, width = 32) {
         GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...d, GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30, 0x0a, ESC, 0x61, 0); continue; }
     bytes.push(ESC, 0x61, l.center ? 1 : 0, ESC, 0x45, l.bold ? 1 : 0, GS, 0x21, l.big ? 0x11 : 0x00);
     const w = l.big ? Math.floor(width / 2) : width;
+    if (l.raw != null) { for (const t of String(l.raw).split("\n")) { push(t.slice(0, w)); bytes.push(0x0a); } continue; }   // pre-laid-out columns
     if (l.left != null) { const r = plain(l.right ?? ""), left = wrap(l.left, w - r.length - 1); left.forEach((t, i) => { push(i === left.length - 1 ? t.padEnd(w - r.length) + r : t); bytes.push(0x0a); }); }
     else for (const t of wrap(l.text, w)) { push(t); bytes.push(0x0a); }
   }
