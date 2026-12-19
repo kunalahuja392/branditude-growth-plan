@@ -817,3 +817,5 @@ body.pos-mode{background:#eef0f3}
 .pos-ttw:has(.pos-tact) .pos-tt{padding-bottom:20px}
 .pr-jobs{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:12px 0 0;display:grid;gap:6px}
 .pr-jobs legend{font-weight:700;font-size:14px;padding:0 4px}
+.pos-prbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 16px;background:#fdecea;border-bottom:2px solid #d63b2f;color:#8a1c14;font-size:14px}
+.pos-prbar .btn{margin-left:auto;background:#d63b2f;color:#fff;border-color:#d63b2f}

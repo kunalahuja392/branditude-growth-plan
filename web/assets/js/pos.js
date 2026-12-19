@@ -6,11 +6,13 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
 import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
-import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected } from "./btprint.js";
+import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle } from "./btprint.js";
 
 let A;
 // printer status in the top bar follows the Bluetooth connection (it reconnects by itself)
-addEventListener("bgp-printer", (e) => { const b = document.querySelector('#pos-view [data-p="printer"], [data-p="printer"]'); if (b && printerCfg().mode === "bluetooth") b.textContent = e.detail?.connected ? "🖨️ ✓" : "🖨️ Reconnecting…"; });
+addEventListener("bgp-printer", (e) => { const b = document.querySelector('#pos-view [data-p="printer"], [data-p="printer"]'); if (b && printerCfg().mode === "bluetooth") b.textContent = e.detail?.connected ? "🖨️ ✓" : "🖨️ Reconnecting…";
+  const bar = document.querySelector(".pos-prbar"), top = document.querySelector("#pos-view .pos-top");
+  if (e.detail?.connected) bar?.remove(); else if (!bar && top) top.insertAdjacentHTML("afterend", prBar()); });
 const P = { secF: (() => { try { return localStorage.getItem("bgp_pos_secf") || ""; } catch { return ""; } })(), d: null, view: "tables", cat: "", brand: "", search: "", cart: [], x: null, settle: null, sheet: false, timer: null, rep: null, repFrom: null, repTo: null, pm: "cash" };
 const ctx = () => A.ctx();
 const can = () => ctx().canWrite;
@@ -168,6 +170,8 @@ const groups = () => { const g = new Map();
 
 // ---------- full-screen POS: top bar + tables / order / bills ----------
 const live = () => P.d.bills.filter((b) => b.status !== "void");
+// red bar under the top bar while the Bluetooth printer is not connected: one tap reconnects
+const prBar = () => (printerCfg().mode === "bluetooth" && !bleConnected() ? `<div class="pos-prbar" role="alert"><b>🖨️ Printer not connected</b><span>KOTs and bills won't print until it's back.</span><button type="button" class="btn sm" data-p="prfix">Reconnect printer</button></div>` : "");
 function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
@@ -177,7 +181,7 @@ function topBar() {
     <nav class="pos-tabs">${tab("tables", "Tables")}${tab("takeaway", "+ Takeaway", 'data-kind="takeaway"')}${tab("delivery", "+ Delivery", 'data-kind="delivery"')}${appsOn().map((k) => tab(k, "+ " + APPS[k], `data-kind="${k}"`)).join("")}${tab("bills", `Bills ${L.length}`)}${tab("report", "Day report")}${tab("reports", "Reports")}</nav>
     <button class="pos-open ${isOpen() ? "on" : ""}" data-p="openclose" title="Taking orders from the QR menu and online store" aria-pressed="${isOpen()}"><i></i>${isOpen() ? "Open" : "Closed"}</button>
     <span class="pos-sum"></span>
-    <span id="pos-live" class="pos-livedot" title="Live: orders update instantly" ${P.live ? "" : "hidden"}>● Live</span><span id="pos-sync"></span>${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>`;
+    <span id="pos-live" class="pos-livedot" title="Live: orders update instantly" ${P.live ? "" : "hidden"}>● Live</span><span id="pos-sync"></span>${P.d.inbox?.length ? `<button class="btn sm pos-inbox" data-p="inbox">🔔 ${P.d.inbox.length} online order${P.d.inbox.length === 1 ? "" : "s"}</button>` : ""}<button class="pos-icon" data-p="qrs" title="Payment QR codes" aria-label="Payment QR codes">${ico("qr")}</button><button class="pos-icon" data-p="printer" title="Printer">${pr}</button><button class="pos-icon" data-p="settings" title="Bill settings">${ico("cog")}</button></header>${prBar()}`;
 }
 function draw() { drawMain(); drawSync(); }
 function drawMain() {
@@ -969,6 +973,10 @@ document.addEventListener("click", async (e) => {
     if (a === "favm") { P.favm = !P.favm; P.stock = false; if (P.favm) P.cat = ""; toast(P.favm ? "Tap dishes to add them to ⭐ Favourites" : "Favourites saved"); return drawOrder(); }
     if (a === "stock") { P.favm = false; P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
+    if (a === "prfix") { el.disabled = true; el.textContent = "Connecting…";
+      try { if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(); toast(`🖨️ Connected to ${printerName()}`); document.querySelector(".pos-prbar")?.remove(); draw(); }
+      catch (err) { el.disabled = false; el.textContent = "Reconnect printer"; if (err.name !== "NotFoundError") toast(err.message || "Couldn't connect. Turn the printer on and try again.", "error"); }
+      return; }
     if (a === "qrpaid") return guardBtn(el, () => qrPaid(id));
     if (a === "qrcancel") { if (!(await confirmBox("Cancel this order?", "Do this only if the customer didn't pay and left. The order is removed.", "Cancel order", { danger: true }))) return;
       await q(sb.rpc("pos_qr_cancel", { p_order: id })); toast("Order cancelled"); return reload(); }
