@@ -58,6 +58,10 @@ Deno.serve(async (req: Request) => {
       await reply(phoneId, from, "Done. You won't get offers or updates from businesses on this number any more. Reply START if you change your mind.");
       continue;
     }
+    // intern-portal meetings: buttons on reminders / time-change requests, and a guest typing another time
+    { const payload = String(m.button?.payload ?? m.interactive?.button_reply?.id ?? "");
+      const { data: mt } = await admin.rpc("in_wa_inbound", { p_from: from, p_payload: payload || null, p_text: text || null });
+      if (mt?.reply) { await reply(phoneId, from, mt.reply); continue; } }
     if (/^start\b/i.test(text)) { await admin.from("wa_optout").delete().eq("phone", from); await reply(phoneId, from, "Welcome back! You'll get updates from the businesses you visit again."); continue; }
     const { data: who } = await admin.rpc("wa_member_by_phone", { p_phone: from });
     const mem = Array.isArray(who) ? who[0] : who;
