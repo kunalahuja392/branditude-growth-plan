@@ -819,3 +819,34 @@ body.pos-mode{background:#eef0f3}
 .pr-jobs legend{font-weight:700;font-size:14px;padding:0 4px}
 .pos-prbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 16px;background:#fdecea;border-bottom:2px solid #d63b2f;color:#8a1c14;font-size:14px}
 .pos-prbar .btn{margin-left:auto;background:#d63b2f;color:#fff;border-color:#d63b2f}
+/* POS order panel, Petpooja-style: order-type tabs, payment row, It's paid, Save / Print & eBill / KOT & Print / Hold */
+.pos-ch.pp2{padding:0;background:var(--card);align-items:stretch}
+.pos-kind2{display:flex;flex:1;align-items:stretch}
+.pos-kind2 button{flex:1;border:0;border-right:1px solid var(--line);background:#eef0f4;font:700 14px var(--body);color:var(--ink-2);padding:12px 6px;cursor:pointer}
+.pos-kind2 button[aria-selected="true"]{background:var(--pp);color:#fff}
+.pos-kind2 button:disabled:not([aria-selected="true"]){color:var(--ink-3);cursor:default;opacity:.75}
+.pos-kind2 button:focus-visible{outline:2px solid var(--pp);outline-offset:-3px}
+.pos-kind2 .pos-app{align-self:center;margin:0 8px}
+.pp2 .pos-close{align-self:center;margin-right:6px}
+:root[data-theme="dark"] .pos-kind2 button:not([aria-selected="true"]){background:var(--soft)}
+.pos-emptycart{gap:6px;padding:48px 12px;color:#9aa3b2;text-align:center}
+.pos-emptycart b{font:700 17px var(--body);color:var(--ink)}
+.pos-emptycart span{font:500 13.5px var(--body);color:var(--ink-2)}
+.pos-pm2{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.pos-pm2>button,.pos-morew>button{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:100%;min-height:46px;border:0;border-right:1px solid var(--line);background:var(--card);font:600 14.5px var(--body);color:var(--ink-2);cursor:pointer}
+.pos-pm2 [aria-checked]::after{content:"";width:15px;height:15px;border-radius:50%;background:#c9ced8;flex:none}
+.pos-pm2 [aria-checked="true"]{background:#effaf3;color:var(--ink)}
+.pos-pm2 [aria-checked="true"]::after{background:#16a34a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% no-repeat}
+.pos-pm2 button:focus-visible{outline:2px solid var(--pp);outline-offset:-3px}
+.pos-morew{position:relative}.pos-morew>button{border-right:0}
+.pos-moremenu{position:absolute;right:0;bottom:100%;z-index:5;display:flex;flex-direction:column;min-width:170px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-lg);overflow:hidden}
+.pos-moremenu button{border:0;background:none;text-align:left;padding:10px 12px;font:600 13.5px var(--body);color:var(--ink);cursor:pointer}.pos-moremenu button:hover{background:var(--soft)}
+.pos-paid{justify-content:center;margin:0;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:600}
+.pos-act2{display:grid;grid-template-columns:1fr 1.3fr 1.3fr 1fr;gap:8px;padding:10px 12px 6px}
+.pos-act2 .btn{justify-content:center;min-height:50px;border-radius:8px;font:700 15px var(--body);padding:6px 8px}
+.pos-act2 .pp-red{background:#c8102e;border-color:#c8102e;color:#fff}.pos-act2 .pp-red:hover:not(:disabled){background:#a50d26}
+.pos-act2 .pp-navy{background:#2f3a52;border-color:#2f3a52;color:#fff}.pos-act2 .pp-navy:hover:not(:disabled){background:#222b3d}
+.pos-act2 .pp-out{background:var(--card);border:1.5px solid #9aa3b2;color:var(--ink)}
+.pos-act2 #pos-bill:only-of-type{grid-column:span 2}
+.pos-act2+.pos-more{padding:0 12px 12px}
+@media (max-width:900px){.pos-act2{grid-template-columns:1fr 1fr}}
