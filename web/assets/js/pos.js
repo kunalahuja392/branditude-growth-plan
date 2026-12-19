@@ -619,7 +619,7 @@ async function cashierName() {
   return P.cashier;
 }
 async function printBill(b) {
-  const qr = !b.channel && !b.nc && +b.due > 0 ? await billQr(b.due, "Bill " + b.bill_no) : null;
+  const qr = "__qr" in b ? b.__qr : !b.channel && !b.nc && +b.due > 0 ? await billQr(b.due, "Bill " + b.bill_no) : null;
   const st = P.d.settings, biz = ctx().D.biz, W = +printerCfg().width || 32, cashier = await cashierName();
   const BB = billBrands(b.items), incl = !!st.gst_inclusive && Math.abs(+b.subtotal - +b.discount + +b.service + +b.round_off - +b.total) < 0.05;
   const head = BB.length ? BB.map((x) => x.name).join(" | ") : biz.name, logos = BB.filter((x) => x.logo_url).map((x) => x.logo_url);
@@ -656,7 +656,7 @@ async function printBill(b) {
     { text: st.bill_footer || "THANK YOU", bold: true, center: true }];
   // ---- normal print window (HTML) ----
   const tr = (cells, b2) => `<tr${b2 ? ' style="font-weight:700"' : ""}>${cells.map(([v, r, sp]) => `<td${r ? ' style="text-align:right"' : ""}${sp ? ` colspan="${sp}"` : ""}>${v}</td>`).join("")}</tr>`;
-  const html = `<div class="bl"><style>.bl{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:12.5px;color:#000}.bl .c{text-align:center}.bl hr{border:0;border-top:1.5px solid #000;margin:5px 0}.bl table{width:100%;border-collapse:collapse}.bl td{padding:1px 0;vertical-align:top}.bl .g{display:flex;justify-content:space-between;font-weight:800;font-size:16px}.bl .m{display:grid;grid-template-columns:1fr 1fr;gap:1px 6px}.bl .m span:nth-child(even){text-align:right}</style>
+  const html = `<div class="bl"><style>.bl{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:12.5px;color:#000}.bl .c{text-align:center}.bl hr{border:0;border-top:1.5px solid #000;margin:5px 0}.bl table{width:100%;border-collapse:collapse}.bl td{padding:1px 0;vertical-align:top}.bl td+td{padding-left:7px;white-space:nowrap}.bl .g{display:flex;justify-content:space-between;font-weight:800;font-size:16px}.bl .m{display:grid;grid-template-columns:1fr 1fr;gap:1px 6px}.bl .m span:nth-child(even){text-align:right}</style>
     <div class="c">${logos.length ? `<div>${logos.map((u) => `<img src="${esc(u)}" alt="" style="max-height:52px;max-width:${logos.length > 1 ? 32 : 56}mm;object-fit:contain;filter:grayscale(1) contrast(1.4)">`).join(" ")}</div>` : ""}
       <div style="font-weight:800;font-size:16px;margin-top:4px">${esc(head)}</div>${BB.length === 1 && BB[0].tagline ? `<div>${esc(BB[0].tagline)}</div>` : ""}${biz.city ? `<div>${esc(biz.city)}</div>` : ""}${st.gstin ? `<div>GSTIN ${esc(st.gstin)}</div>` : ""}
       <div style="font-weight:700;margin-top:3px;letter-spacing:.06em">${esc((st.bill_header || "WELCOME").toUpperCase())}</div></div><hr>
@@ -706,16 +706,16 @@ async function billQr(amount, note) {
     html: `<hr><div style="text-align:center"><b>Scan to pay ${inr2(amount)}</b><br>${img ? `<img src="${img}" width="150" height="150" alt="UPI QR">` : ""}<br>${esc(qr.payee || qr.vpa)}</div>` };
 }
 // pre-bill for the customer to check (not paid yet)
+// bill for a running table before payment (table turns green): same layout as the final bill, marked not paid
 async function printCheck(x) {
-  const st = P.d.settings, biz = ctx().D.biz, lines = sentLines(x), c = calc(lines), R = (n) => "Rs." + (+n).toFixed(2), when = new Date().toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const st = P.d.settings, lines = sentLines(x), c = calc(lines);
   const merged = Object.values(lines.reduce((m, l) => { const k = l.name + "|" + l.price; m[k] = m[k] ? { ...m[k], qty: m[k].qty + l.qty } : { ...l }; return m; }, {}));
   const qr = await billQr(c.total, "Bill " + x.label); if (qr) x.qr = qr.id;
-  return tryPrint([{ text: biz.name, big: true, bold: true, center: true }, ...(st.gstin ? [{ text: "GSTIN " + st.gstin, center: true }] : []), { rule: true }, { left: "BILL (not paid)", right: x.label, bold: true }, { text: when }, { rule: true },
-    ...merged.map((l) => ({ left: `${l.qty} x ${l.name}`, right: R(l.qty * l.price) })), { rule: true }, { left: "Subtotal", right: R(c.sub) }, ...(c.serv ? [{ left: "Service charge", right: R(c.serv) }] : []),
-    ...(c.tax ? [{ left: `CGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }, { left: `SGST ${+st.gst_rate / 2}%`, right: R(c.tax / 2) }] : []), { left: "TOTAL", right: "Rs." + c.total, bold: true }, { rule: true }, ...(qr ? qr.lines : []), { rule: true }, { text: st.bill_footer || "Thank you! Visit again.", center: true }],
-    () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:13px"><div style="text-align:center">${BB.some((x) => x.logo_url) ? `<div style="display:flex;justify-content:center;gap:10px;margin-bottom:4px">${BB.filter((x) => x.logo_url).map((x) => `<img src="${esc(x.logo_url)}" alt="" style="height:48px;max-width:${BB.length > 1 ? 32 : 60}mm;object-fit:contain;filter:grayscale(1)">`).join("")}</div>` : ""}<b style="font-size:17px">${esc(head)}</b>${BB.length === 1 && BB[0].tagline ? `<br>${esc(BB[0].tagline)}` : ""}${sub ? `<br><small>by ${esc(biz.name)}</small>` : ""}</div><hr><b>BILL (not paid) · ${esc(x.label)}</b><br>${when}<hr>
-      ${merged.map((l) => `<div style="display:flex;justify-content:space-between"><span>${l.qty} × ${esc(l.name)}</span><span>${inr2(l.qty * l.price)}</span></div>`).join("")}<hr>
-      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:17px"><span>TOTAL</span><span>${inr(c.total)}</span></div>${qr ? qr.html : ""}</div>`, `Bill ${x.label}`), "bill");
+  const cu = x.orders.find((o) => o.customer_name || o.customer_phone) || {};
+  return printBill({ __qr: qr, bill_no: "Not paid", table_label: x.label, kind: x.kind, channel: null, created_at: new Date().toISOString(),
+    customer_name: cu.customer_name || custGet().name || "", customer_phone: cu.customer_phone || "", vehicle_no: carOf(x) || x.orders.find((o) => o.vehicle_no)?.vehicle_no || "", token: x.orders[0]?.order_no,
+    items: merged.map((l) => ({ name: l.name, qty: l.qty, price: l.price, amount: l.qty * l.price })), subtotal: c.sub, discount: c.disc || 0, service: c.serv, tax: c.tax, tax_rate: +st.gst_rate || 0,
+    round_off: c.round, total: c.total, payments: [], due: c.total });
 }
 
 // ---------- restaurant open / closed (QR menu ordering + online store) ----------
