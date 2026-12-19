@@ -297,10 +297,12 @@ function bookingView(k, after) {
       <div class="item"><span class="grow">Status</span><span class="pill ${BK[k.status]}">${k.status.replace("_", "-")}</span>${k.source === "online" ? ' <span class="pill">🌐 online</span>' : ""}</div>
       ${k.notes ? `<div class="item"><span class="grow">Notes</span><span>${esc(k.notes)}</span></div>` : ""}
       ${["pending", "confirmed"].includes(k.status) ? `<div class="item"><span class="grow">🍿 Snacks before the game<div class="muted small" id="bk-sn">…</div></span>${w ? `<button class="btn sm" id="bk-snack">＋ Snacks</button>` : ""}</div>` : ""}</div>
-    <div class="modal-foot">${w && ["pending", "confirmed"].includes(k.status) ? `${k.status === "pending" ? `<button class="btn" data-bka="confirmed">✓ Approve</button>` : ""}<button class="btn ghost" data-bka="no_show">No-show</button><button class="btn ghost" data-bka="cancelled">Cancel booking</button><button class="btn primary" id="bk-start">▶ Start</button>` : `<button class="btn primary" data-close>Done</button>`}</div>`);
+    <div class="modal-foot">${w && ["pending", "confirmed"].includes(k.status) ? `${k.status === "pending" ? `<button class="btn" data-bka="confirmed">✓ Approve</button>` : ""}<button class="btn ghost" data-bka="no_show">No-show</button><button class="btn ghost" data-bka="cancelled">Cancel booking</button><button class="btn" id="bk-edit">✎ Edit time</button><button class="btn primary" id="bk-start">▶ Start</button>` : `<button class="btn primary" data-close>Done</button>`}</div>`);
   $$("[data-bka]", m).forEach((b) => (b.onclick = () => guard(b, async () => { await rpc("gc_booking_save", { p_business: BID(), p: { id: k.id, status: b.dataset.bka } });
     const r = ["confirmed", "cancelled"].includes(b.dataset.bka) ? await viaAddon("booking", k.id) : {}; closeModal(); toast(r.ok ? "Updated · customer told on WhatsApp" : "Updated"); after ? after() : refresh(); })));
   const sb2 = $("#bk-start", m); if (sb2) sb2.onclick = () => startBooking(k);
+  const ed = $("#bk-edit", m); if (ed) ed.onclick = () => { const t = ist16(k.start_at);
+    bookingModal(after, { __start: k.start_at, __type: k.station_type || null, id: k.id, customer_name: k.customer_name, customer_phone: k.customer_phone || "", date: t.slice(0, 10), time: t.slice(11, 16), station_id: k.station_id || "", minutes: k.minutes, players: k.players, notes: k.notes || "" }); };
   const sn = $("#bk-sn", m);
   if (sn) rpc("gc_booking_items", { p_booking: k.id }).then((v) => { const g = {}; v.calc.items.forEach((i) => (g[i.name] = (g[i.name] || 0) + +i.qty)); const it = Object.entries(g); sn.innerHTML = it.length ? `${it.map(([n, q]) => `${q}× ${esc(n)}`).join(", ")} · <b>${inr(v.calc.items_total)}</b>` : "None yet. Add what they take while waiting."; }).catch(() => (sn.textContent = ""));
   const sa = $("#bk-snack", m); if (sa) sa.onclick = () => snackModal(null, k, () => bookingView(k, after));
@@ -1039,7 +1041,7 @@ async function drawBookings() {
     ${rows.map((k, i) => `${i === 0 || new Date(rows[i - 1].start_at).toDateString() !== new Date(k.start_at).toDateString() ? `<tr><td colspan="6" style="background:var(--soft,#f5f3ef);font-weight:700">${new Date(k.start_at).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })} · ${rows.filter((x) => new Date(x.start_at).toDateString() === new Date(k.start_at).toDateString() && !["cancelled", "no_show"].includes(x.status)).length} booking(s)</td></tr>` : ""}<tr><td><b>${tm(k.start_at)}</b><div class="muted small">to ${tm(new Date(Date.parse(k.start_at) + k.minutes * 60000).toISOString())}</div></td><td><a href="javascript:void 0" data-kv="${k.id}"><b>${esc(k.customer_name)}</b></a><div class="muted small">${esc(prettyPhone(k.customer_phone || ""))}${k.source === "online" ? " · 🌐 online" : ""}${k.notes ? " · " + esc(k.notes) : ""}</div></td>
       <td>${esc(k.gc_stations?.name || k.station_type || "Any")}</td><td>${mins(k.minutes)} · ${k.players}p</td><td><span class="pill ${BK[k.status]}">${k.status.replace("_", "-")}</span></td>
       <td style="text-align:right;white-space:nowrap">${ctx().canWrite && ["pending", "confirmed"].includes(k.status) ? `${k.status === "pending" ? `<button class="btn sm primary" data-k="confirmed" data-id="${k.id}">✓ Approve</button>` : ""}
-        <button class="btn sm" data-ks="${k.id}">▶ Start</button><button class="btn sm" data-k="cancelled" data-id="${k.id}">Cancel</button><button class="btn sm" data-k="no_show" data-id="${k.id}">No-show</button>` : ""}
+        <button class="btn sm" data-ks="${k.id}">▶ Start</button><button class="btn sm" data-k="cancelled" data-id="${k.id}">Cancel</button><button class="btn sm" data-k="no_show" data-id="${k.id}">No-show</button><button class="btn sm" data-ke="${k.id}" title="Change date, time, station or minutes">✎ Edit</button>` : ""}
         ${k.customer_phone ? `<a class="btn sm wa" target="_blank" href="https://wa.me/${k.customer_phone}?text=${encodeURIComponent(`Hi ${k.customer_name.split(" ")[0]}, your booking at ${biz().name} on ${fmtDT(k.start_at)} is ${k.status === "pending" ? "received" : k.status}.`)}">💬</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`
       : `<div class="card empty">No bookings in these dates. Share your online booking link so customers can ask for a slot.</div>`}`;
   $("#gk-f").onchange = drawBookings; $("#gk-t").onchange = drawBookings;
@@ -1051,20 +1053,24 @@ async function drawBookings() {
     if (a) guard(a, async () => { await rpc("gc_booking_save", { p_business: BID(), p: { id: a.dataset.id, status: a.dataset.k } });
       const r = ["confirmed", "cancelled"].includes(a.dataset.k) ? await viaAddon("booking", a.dataset.id) : {}; toast(r.ok ? "Updated · customer told on WhatsApp" : "Updated"); drawBookings(); });
     if (st) startBooking(rows.find((x) => x.id === st.dataset.ks));
+    const ke = e.target.closest("[data-ke]"); if (ke) { const k = rows.find((x) => x.id === ke.dataset.ke), t = ist16(k.start_at);
+      return bookingModal(drawBookings, { __start: k.start_at, __type: k.station_type || null, id: k.id, customer_name: k.customer_name, customer_phone: k.customer_phone || "", date: t.slice(0, 10), time: t.slice(11, 16), station_id: k.station_id || "", minutes: k.minutes, players: k.players, notes: k.notes || "" }); }
     const vw = e.target.closest("[data-kv]"); if (vw) { const k = rows.find((x) => x.id === vw.dataset.kv); bookingView({ ...k, station_name: k.gc_stations?.name }, drawBookings); }
   };
 }
 async function bookingModal(after, pre = {}) {
   const st = await q(sb.from("gc_stations").select("id,name,type").eq("business_id", BID()).eq("active", true).order("sort")).catch(() => []);
-  formModal({ title: "📅 New booking", submitLabel: "Save booking",
+  const edit = !!pre.id;
+  formModal({ title: edit ? `✎ Edit booking · ${pre.customer_name}` : "📅 New booking", submitLabel: edit ? "Save changes" : "Save booking",
     fields: [{ key: "customer_name", label: "Customer name", required: true }, { key: "customer_phone", label: "WhatsApp number", type: "phone" },
       { key: "date", label: "Date", type: "date", required: true }, { key: "time", label: "Time", type: "time", required: true },
       { key: "station_id", label: "Station", type: "select", options: [["", "Any"], ...st.map((x) => [x.id, `${x.name} (${x.type})`])] },
       { key: "minutes", label: "Minutes", type: "number", min: 15 }, { key: "players", label: "Players", type: "number", min: 1 }, { key: "notes", label: "Notes" }],
     values: { date: todayISO(), minutes: 60, players: 1, ...pre },
     onSave: async (v) => { const s = st.find((x) => x.id === v.station_id);
-      const k = await rpc("gc_booking_save", { p_business: BID(), p: { ...v, station_type: s?.type || null, start_at: new Date(`${v.date}T${v.time}:00+05:30`).toISOString() } });
-      const r = k.customer_phone ? await viaAddon("booking", k.id) : {}; toast(r.ok ? "Booking saved · confirmation sent on WhatsApp" : "Booking saved"); after ? after() : A.isRoute("gboard") && refresh(); } });
+      const k = await rpc("gc_booking_save", { p_business: BID(), p: { ...v, ...(edit ? { id: pre.id } : {}), station_type: s?.type || (edit ? pre.__type : null), start_at: new Date(`${v.date}T${v.time}:00+05:30`).toISOString() } });
+      const moved = !edit || Date.parse(k.start_at) !== Date.parse(pre.__start) || +k.minutes !== +pre.minutes;
+      const r = k.customer_phone && moved ? await viaAddon("booking", k.id) : {}; toast(r.ok ? `Booking ${edit ? "updated" : "saved"} · ${edit ? "new time" : "confirmation"} sent on WhatsApp` : `Booking ${edit ? "updated" : "saved"}`); after ? after() : A.isRoute("gboard") && refresh(); } });
 }
 
 // =====================================================================================
