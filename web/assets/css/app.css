@@ -809,3 +809,9 @@ body.pos-mode{background:#eef0f3}
 :root[data-theme="dark"] .pos-tt.st-busy{background:#3a2c12}:root[data-theme="dark"] .pos-tt.st-printed{background:#173326}:root[data-theme="dark"] .pos-tt.st-late{background:#3a1714}
 @media (max-width:600px){.pos-grid2{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}.pos-tt{min-height:84px}.pos-tl{font-size:19px}.pos-leg{display:none}}
 @media (prefers-reduced-motion:reduce){.pos-tt:hover{transform:none}}
+.pos-ttw{position:relative;display:flex;flex-direction:column}
+.pos-ttw .pos-tt{flex:1}
+.pos-tact{display:flex;justify-content:center;gap:6px;margin-top:-16px;position:relative;z-index:1}
+.pos-tact button{width:34px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--card,#fff);cursor:pointer;font-size:15px;box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.pos-tact button:hover{background:var(--paper,#f3f1ec)}
+.pos-ttw:has(.pos-tact) .pos-tt{padding-bottom:20px}

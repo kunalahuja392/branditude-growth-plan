@@ -203,15 +203,18 @@ async function qrPaid(id) {
   if (b.customer_id && ctx().D.biz?.wa_enabled) sb.functions.invoke("wa-notify", { body: { business_id: BID(), customer_id: b.customer_id } }).catch(() => {});
   await reload();
 }
+async function refreshTables() { await load(); if (P.view === "tables") draw(); }
 const SEC_ICON = (s) => (/car/i.test(s) ? "🚗" : /take|parcel/i.test(s) ? "🥡" : /out|garden|terrace|lawn/i.test(s) ? "🌳" : /inside|indoor|hall|ac/i.test(s) ? "🪑" : /bar/i.test(s) ? "🍸" : /deliver/i.test(s) ? "🛵" : "🍽️");
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
   const tile = (x, t) => { const run = x && x.total > 0, mins = run ? (Date.now() - Date.parse(x.first)) / 6e4 : 0, n = run ? x.orders.reduce((a, o) => a + o.order_items.reduce((b, i) => b + +i.qty, 0), 0) : 0;
     const st = run ? (x.printed ? "printed" : mins > 90 ? "late" : "busy") : "free", car = run ? (x.orders.find((o) => o.vehicle_no)?.vehicle_no || "") : "", qr = run && x.orders.some((o) => o.source === "qr");
     const label = x ? (x.channel ? x.label.replace(/^\w+ /, "") : x.label) : t.label;
-    return `<button class="pos-tt st-${st}" data-p="open" data-id="${x ? x.key : "t:" + t.id}" aria-label="${esc(label)}: ${run ? inr(x.total) : "free"}">
+    const key = x ? x.key : "t:" + t.id;
+    return `<div class="pos-ttw"><button class="pos-tt st-${st}" data-p="open" data-id="${key}" aria-label="${esc(label)}: ${run ? inr(x.total) : "free"}">
       ${x?.channel ? `<i class="pos-app app-${x.channel}">${APPS[x.channel]}</i>` : ""}<b class="pos-tl">${esc(label)}</b>
-      ${run ? `<span class="pos-ta num">${inr(x.total)}</span><span class="pos-tm">${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${qr ? " · QR" : ""}</span>${car ? `<span class="pos-tcar">🚗 ${esc(car)}</span>` : ""}${x.printed ? `<span class="pos-tbadge">Bill printed</span>` : ""}` : `<span class="pos-tm">Free</span>`}</button>`; };
+      ${run ? `<span class="pos-ta num">${inr(x.channel ? x.total : calc(sentLines(x)).total)}</span><span class="pos-tm">${since(x.first)} · ${n} item${n === 1 ? "" : "s"}${qr ? " · QR" : ""}</span>${car ? `<span class="pos-tcar">🚗 ${esc(car)}</span>` : ""}${x.printed ? `<span class="pos-tm"><b>Bill printed</b></span>` : ""}` : `<span class="pos-tm">Free</span>`}</button>
+      ${run && !x.channel ? `<div class="pos-tact"><button type="button" data-p="tprint" data-id="${key}" title="Print bill" aria-label="Print bill for ${esc(label)}">🖨️</button><button type="button" data-p="tview" data-id="${key}" title="View order" aria-label="View order of ${esc(label)}">👁️</button></div>` : ""}</div>`; };
   if (!P.d.tables.length && !others.length) return `<div class="card empty">No tables yet. Add them under <a href="#menu">QR menu → Tables</a>, or tap <b>+ Takeaway</b>.</div>`;
   const secs = [...new Set(P.d.tables.map((t) => t.section || ""))], free = P.d.tables.filter((t) => !g.get("t:" + t.id)).length, sf = secs.includes(P.secF) ? P.secF : "";
   const stats = (list) => { const r = list.filter((t) => g.get("t:" + t.id)).length; return `${r ? `<b>${r} running</b> · ` : ""}${list.length - r} free`; };
@@ -866,6 +869,17 @@ document.addEventListener("click", async (e) => {
     if (a === "view") { if (P.view === "order" && P.cart.length && !el.dataset.sure) { el.dataset.sure = 1; return toast(`${P.cart.length} new item(s) not sent. Tap again to leave without them.`, "error"); } P.view = id; P.x = null; P.cart = []; P.settle = null; return draw(); }
     if (a === "sheet") { P.sheet = !P.sheet; $(".pos-ord")?.classList.toggle("sheet-open", P.sheet); return; }
     if (a === "open") return openOrder(id);
+    if (a === "tprint" || a === "tview") { const x = groups().get(id); if (!x) return toast("This table was just billed", "error");
+      if (a === "tprint") { if (!can()) return toast("Not allowed", "error"); printCheck(x); await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: x.table_id || null, p_ref: x.table_id ? null : x.ref })).catch(() => {}); await refreshTables(); return toast(`Bill printed for ${x.label}. It shows green until paid.`); }
+      const lines = sentLines(x), c = calc(lines), car = x.orders.find((o) => o.vehicle_no)?.vehicle_no, cu = x.orders.find((o) => o.customer_name || o.customer_phone);
+      const m = openModal(`<div class="modal-head"><h2>${esc(x.label)} · ${inr(c.total)}</h2><button class="btn ghost" data-close>Close</button></div>
+        <p class="small muted" style="margin-top:-6px">${since(x.first)} · ${x.orders.length} KOT${x.orders.length > 1 ? "s" : ""}${car ? ` · 🚗 ${esc(car)}` : ""}${cu ? ` · ${esc(cu.customer_name || "")} ${esc(cu.customer_phone || "")}` : ""}${x.printed ? " · bill printed" : ""}</p>
+        <div class="table-wrap"><table style="min-width:0"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${esc(l.name)}${l.note ? ` <span class="small muted">(${esc(l.note)})</span>` : ""}</td><td class="num">${l.qty}</td><td class="num">${inr2(l.qty * l.price)}</td></tr>`).join("")}</tbody></table></div>
+        <div class="pos-tot" style="margin-top:8px">${c.tax ? `<div><span>GST</span><span class="num">${inr2(c.tax)}</span></div>` : ""}<div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
+        <div class="modal-foot"><button class="btn" data-v="print">🖨️ Print bill</button><button class="btn primary" data-v="open">Open order</button></div>`);
+      m.querySelector('[data-v="open"]').onclick = () => { closeModal(); openOrder(id); };
+      m.querySelector('[data-v="print"]').onclick = async () => { closeModal(); printCheck(x); await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: x.table_id || null, p_ref: x.table_id ? null : x.ref })).catch(() => {}); await refreshTables(); toast(`Bill printed for ${x.label}`); };
+      return; }
     if (a === "new" && APPS[el.dataset.kind]) { const ch = el.dataset.kind;
       return formModal({ title: `New ${APPS[ch]} order`, submitLabel: "Start order", fields: [{ key: "ref", label: `${APPS[ch]} order number`, required: true, placeholder: "e.g. 5678 (from the order on the tablet)", help: "Shown on the KOT and bill. Stops the same order being entered twice." }],
         onSave: async (v) => { const r = String(v.ref || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 24); if (r.length < 3) throw new Error(`Enter the ${APPS[ch]} order number`);
