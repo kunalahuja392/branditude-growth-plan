@@ -209,6 +209,7 @@ async function qrPaid(id) {
   await reload();
 }
 async function refreshTables() { await load(); if (P.view === "tables") draw(); }
+setTimeout(() => cashierName().catch(() => {}), 500);
 const SEC_ICON = (s) => (/car/i.test(s) ? "🚗" : /take|parcel/i.test(s) ? "🥡" : /out|garden|terrace|lawn/i.test(s) ? "🌳" : /inside|indoor|hall|ac/i.test(s) ? "🪑" : /bar/i.test(s) ? "🍸" : /deliver/i.test(s) ? "🛵" : "🍽️");
 function tablesView() {
   const g = groups(), others = [...g.values()].filter((x) => !x.table_id), unpaid = [...P.d.unpaid, ...P.d.bills.filter((b) => b.status === "unpaid" || b.status === "partial")];
@@ -544,20 +545,37 @@ function shiftTable(x) {
     onSave: async (v) => { const from = x.label, kots = x.orders.map((o) => o.order_no).filter(Boolean), car = carOf(x);
       const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to }));
       custMove("t:" + x.table_id, "t:" + v.to);
-      if (v.slip && kots.length) printShiftSlips(kots, r.to, from, car);
+      if (v.slip && kots.length) printShiftSlips(kots, r.to, from, car, x);
       toast(`⇄ ${from} shifted to ${r.to}${v.slip && kots.length ? ` · ${kots.length} slip${kots.length > 1 ? "s" : ""} printed` : ""}`); P.view = "tables"; P.x = null; await reload(); } });
 }
-function printShiftSlips(kots, to, from, car) {
-  const when = new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
-  const lines = kots.flatMap((no, i) => [{ text: `KOT ${no}`, big: true, bold: true }, { text: to, bold: true, big: true }, ...(car ? [{ text: "CAR " + car, bold: true, big: true }] : []), { text: `${when} · from ${from}` }, { rule: true }, ...(i < kots.length - 1 ? [{ text: " " }, { text: " " }] : [])]);
-  return tryPrint(lines, () => printHTML(kots.map((no, i) => `<div style="font-family:ui-monospace,monospace;width:72mm;font-size:15px;${i ? "page-break-before:always;margin-top:6mm" : ""}"><b style="font-size:20px">KOT ${no}</b><br><b style="font-size:18px">${esc(to)}</b>${car ? `<br><b style="font-size:18px">🚗 ${esc(car)}</b>` : ""}<br>${when} · from ${esc(from)}<hr></div>`).join(""), `Table ${from} → ${to}`), "kot");
+function printShiftSlips(kots, to, from, car, x) {
+  const heads = kots.map((no) => kotHead(no, to, x || { kind: "dine_in" }, car, `Shifted from ${from}`));
+  const lines = heads.flatMap((h, i) => [...h.lines, ...(i < heads.length - 1 ? [{ text: " " }, { text: " " }] : [])]);
+  return tryPrint(lines, () => printHTML(`<div class="k">${KOT_CSS}${heads.map((h, i) => `<div style="${i ? "page-break-before:always;margin-top:6mm" : ""}">${h.html}</div>`).join("")}</div>`, `Table ${from} → ${to}`), "kot");
 }
+// KOT layout (like the outlet's Petpooja KOT): date, KOT - n, Dine In, Table No, Biller, No. | Qty. | Item | Special Note, total qty
+const kotDate = (d = new Date()) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const kotKind = (x) => (x?.channel ? APPS[x.channel] : x?.kind === "takeaway" ? "Takeaway" : x?.kind === "delivery" ? "Delivery" : "Dine In");
+function kotHead(no, label, x, car, extra) {
+  const tbl = x?.kind === "dine_in" || !x?.kind ? `Table No: ${label}` : label;
+  return { lines: [{ text: kotDate(), center: true }, { text: `KOT - ${no}`, center: true }, { text: kotKind(x), bold: true, center: true }, { text: tbl, bold: true, big: true, center: true },
+      ...(car ? [{ text: `Car No: ${car}`, bold: true, center: true }] : []), ...(extra ? [{ text: extra, center: true }] : []), { rule: true }],
+    html: `<div class="c" style="font-size:15px">${kotDate()}</div><div class="c" style="font-size:15px">KOT - ${esc(String(no))}</div><div class="c b" style="font-size:16px">${kotKind(x)}</div><div class="c b" style="font-size:20px">${esc(tbl)}</div>${car ? `<div class="c b">Car No: ${esc(car)}</div>` : ""}${extra ? `<div class="c">${esc(extra)}</div>` : ""}<hr>` };
+}
+const KOT_CSS = `<style>.k{font-family:Arial,Helvetica,sans-serif;width:72mm;font-size:13px;color:#000}.k .c{text-align:center}.k .b{font-weight:700}.k hr{border:0;border-top:2px dotted #000;margin:5px 0}.k table{width:100%;border-collapse:collapse}.k td{vertical-align:top;padding:2px 0}.k td+td{padding-left:6px}</style>`;
 function printKot(r, cart, x) {
-  const when = new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
-  const car = carOf(x);
-  return tryPrint([{ text: `KOT ${r.order_no}`, big: true, bold: true }, { text: `${r.label}${x.kind !== "dine_in" ? " - " + x.kind : ""}`, bold: true, big: true }, ...(car ? [{ text: "CAR " + car, bold: true, big: true }] : []), { text: when }, { rule: true },
-    ...cart.flatMap((c) => [{ text: `${c.qty} x ${c.name}`, bold: true, big: true }, ...(c.note ? [{ text: `  -> ${c.note}` }] : [])]), { rule: true }], () => printHTML(`<div style="font-family:ui-monospace,monospace;width:72mm;font-size:15px"><b style="font-size:20px">KOT ${r.order_no}</b><br><b style="font-size:18px">${esc(r.label)}</b>${x.kind !== "dine_in" ? ` · ${x.kind}` : ""}${car ? `<br><b style="font-size:18px">🚗 ${esc(car)}</b>` : ""}<br>${new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}<hr>
-    ${cart.map((c) => `<div><b>${c.qty} × ${esc(c.name)}</b>${c.note ? `<br>&nbsp;&nbsp;→ ${esc(c.note)}` : ""}</div>`).join("")}<hr></div>`, `KOT ${r.order_no}`), "kot");
+  const car = carOf(x), W = +printerCfg().width || 32, biller = P.cashier || "", h = kotHead(r.order_no, r.label, x, car), tq = cart.reduce((t, c) => t + +c.qty, 0);
+  const cn = 4, cq = 5, cs = W >= 48 ? 12 : 8, ci = W - cn - cq - cs;
+  const pad = (t, n, right) => { t = String(t); return t.length > n ? t.slice(0, n) : right ? t.padStart(n) : t.padEnd(n); };
+  const wrapI = (t) => { const out = []; let cur = ""; for (const w of String(t).split(" ")) { if ((cur + " " + w).trim().length > ci - 1) { if (cur) out.push(cur); cur = w; } else cur = (cur + " " + w).trim(); } out.push(cur); return out; };
+  const rows = cart.map((c, k) => { const it = wrapI(c.name), nt = c.note ? String(c.note) : "--";
+    return it.map((t, n) => (n === 0 ? pad(k + 1, cn) + pad(c.qty, cq) + pad(t, ci) + pad(nt, cs) : " ".repeat(cn + cq) + pad(t, ci) + (n === 1 && nt.length > cs ? pad(nt.slice(cs), cs) : ""))).join("\n"); });
+  const lines = [...h.lines, { text: `Biller: ${biller}` }, { rule: true }, { raw: pad("No.", cn) + pad("Qty.", cq) + pad("Item", ci) + pad("Special Note", cs) },
+    ...rows.map((t) => ({ raw: t, bold: true })), { rule: true }, { raw: " ".repeat(cn) + pad(tq, cq) }];
+  const html = `<div class="k">${KOT_CSS}${h.html}<div>Biller: ${esc(biller)}</div><hr>
+    <table><tr><td>No.</td><td>Qty.</td><td>Item</td><td>Special Note</td></tr>${cart.map((c, k) => `<tr><td>${k + 1}</td><td>${c.qty}</td><td><b style="font-size:14px">${esc(c.name)}</b></td><td>${c.note ? esc(c.note) : "--"}</td></tr>`).join("")}</table><hr>
+    <table><tr><td style="width:4ch"></td><td>${tq}</td><td></td></tr></table></div>`;
+  return tryPrint(lines, () => printHTML(html, `KOT ${r.order_no}`), "kot");
 }
 
 // ---------- sizes & add-ons ----------
