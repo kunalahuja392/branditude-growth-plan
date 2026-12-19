@@ -299,7 +299,7 @@ function drawCart() {
       <button class="btn primary pos-cash" id="pos-save" ${can() && items ? "" : "disabled"}>Save${PR(" &amp; Print")} · ${inr(c.total)}</button>`}
       <div class="pos-more">${x.channel ? "" : `<button class="btn ghost sm" id="pos-bill" ${can() && items ? "" : "disabled"}>Discount / customer / split…</button>`}
       ${x.table_id && sent.reduce((t, l) => t + l.qty, 0) > 1 ? `<button class="btn ghost sm" id="pos-split" ${can() ? "" : "disabled"}>Split bill</button>` : ""}
-      ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>Move / merge</button>` : ""}</div></div>`;
+      ${x.table_id && x.orders.length ? `<button class="btn ghost sm" id="pos-move" ${can() ? "" : "disabled"}>⇄ Shift table</button>` : ""}</div></div>`;
   wireCart(el); wireCust(el);
 }
 // Customer on the running order (dine in, takeaway, delivery): mobile, name and the "Give loyalty card" tick.
@@ -368,8 +368,7 @@ function wireCart(el) {
   const bill = $("#pos-bill", el); if (bill) bill.onclick = () => guardBtn(bill, async () => { if (P.cart.length) await sendKot(true); P.settle = { ...newSettle(), mode: ["cash", "card", "upi"].includes(P.pm) ? P.pm : P.pm === "due" ? "unpaid" : "split" }; if (P.settle.mode === "split") P.settle.split.cash = calc(sentLines(P.x)).total; drawCart(); });
   const ck = $("#pos-check", el); if (ck) ck.onclick = () => guardBtn(ck, async () => { if (P.cart.length) await sendKot(true); printCheck(P.x); await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: P.x.table_id || null, p_ref: P.x.table_id ? null : P.x.ref })); await refreshOpen(); toast("Bill printed. The table shows blue until it's paid."); });
   const sp = $("#pos-split", el); if (sp) sp.onclick = () => splitForm(P.x);
-  const mv = $("#pos-move", el); if (mv) mv.onclick = () => formModal({ title: `Move ${x.label} to`, submitLabel: "Move / merge", fields: [{ key: "to", label: "Table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, t.label + (groups().get("t:" + t.id) ? " (running: joins it)" : "")]) }],
-    onSave: async (v) => { const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to })); toast(`Moved to ${r.to}`); P.view = "tables"; P.x = null; await reload(); } });
+  const mv = $("#pos-move", el); if (mv) mv.onclick = () => shiftTable(x);
 }
 const typing = () => !!document.activeElement?.closest?.("#pos-cart") && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
 const guardBtn = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message, "error"); } if (btn.isConnected) btn.disabled = false; };
@@ -530,6 +529,24 @@ let lastSkipJob = 0;
 const tryPrint = (lines, html, job) => (!jobOn(job) ? Promise.resolve(Date.now() - lastSkipJob > 600000 && hasPrinter() ? (lastSkipJob = Date.now(), toast(`Saved ✓ · ${job === "kot" ? "KOTs" : job === "bill" ? "bills" : "reports"} don't print on this device (🖨️ Printer → Use this printer for)`)) : 0) : printReceipt(lines, html))
   .then((r) => { if (r?.skipped && Date.now() - lastNoPrint > 600000) { lastNoPrint = Date.now(); toast(`Not printed: ${r.skipped.toLowerCase()}. Tap 🖨️ at the top to add one.`); } })
   .catch((err) => toast(`Saved ✓ · not printed: ${err.message}. Tap 🖨️ Printer to reconnect.`, "error"));
+// Shift a running table to another table (onto a running table = merge). Prints a header-only KOT slip for each KOT
+// with the new table number, the same size as the KOT top, to stick over the old KOT; the items on it stay as they are.
+function shiftTable(x) {
+  const running = (t) => groups().get("t:" + t.id);
+  formModal({ title: `Shift ${x.label} to`, submitLabel: "⇄ Shift table", values: { slip: true },
+    fields: [{ key: "to", label: "New table", type: "select", options: P.d.tables.filter((t) => t.id !== x.table_id).map((t) => [t.id, `${t.section ? t.section + " · " : ""}${t.label}${running(t) ? " (running: orders join it)" : ""}`]) },
+      { key: "slip", label: "Print table-change slip for each KOT (stick it over the old KOT's top)", type: "checkbox", full: true }],
+    onSave: async (v) => { const from = x.label, kots = x.orders.map((o) => o.order_no).filter(Boolean), car = carOf(x);
+      const r = await q(sb.rpc("pos_move", { p_business: BID(), p_from: x.table_id, p_to: v.to }));
+      custMove("t:" + x.table_id, "t:" + v.to);
+      if (v.slip && kots.length) printShiftSlips(kots, r.to, from, car);
+      toast(`⇄ ${from} shifted to ${r.to}${v.slip && kots.length ? ` · ${kots.length} slip${kots.length > 1 ? "s" : ""} printed` : ""}`); P.view = "tables"; P.x = null; await reload(); } });
+}
+function printShiftSlips(kots, to, from, car) {
+  const when = new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
+  const lines = kots.flatMap((no, i) => [{ text: `KOT ${no}`, big: true, bold: true }, { text: to, bold: true, big: true }, ...(car ? [{ text: "CAR " + car, bold: true, big: true }] : []), { text: `${when} · from ${from}` }, { rule: true }, ...(i < kots.length - 1 ? [{ text: " " }, { text: " " }] : [])]);
+  return tryPrint(lines, () => printHTML(kots.map((no, i) => `<div style="font-family:ui-monospace,monospace;width:72mm;font-size:15px;${i ? "page-break-before:always;margin-top:6mm" : ""}"><b style="font-size:20px">KOT ${no}</b><br><b style="font-size:18px">${esc(to)}</b>${car ? `<br><b style="font-size:18px">🚗 ${esc(car)}</b>` : ""}<br>${when} · from ${esc(from)}<hr></div>`).join(""), `Table ${from} → ${to}`), "kot");
+}
 function printKot(r, cart, x) {
   const when = new Date().toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
   const car = carOf(x);
@@ -925,7 +942,8 @@ document.addEventListener("click", async (e) => {
         <p class="small muted" style="margin-top:-6px">${since(x.first)} · ${x.orders.length} KOT${x.orders.length > 1 ? "s" : ""}${car ? ` · 🚗 ${esc(car)}` : ""}${cu ? ` · ${esc(cu.customer_name || "")} ${esc(cu.customer_phone || "")}` : ""}${x.printed ? " · bill printed" : ""}</p>
         <div class="table-wrap"><table style="min-width:0"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${esc(l.name)}${l.note ? ` <span class="small muted">(${esc(l.note)})</span>` : ""}</td><td class="num">${l.qty}</td><td class="num">${inr2(l.qty * l.price)}</td></tr>`).join("")}</tbody></table></div>
         <div class="pos-tot" style="margin-top:8px">${c.tax ? `<div><span>GST</span><span class="num">${inr2(c.tax)}</span></div>` : ""}<div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
-        <div class="modal-foot"><button class="btn" data-v="print">🖨️ Print bill</button><button class="btn primary" data-v="open">Open order</button></div>`);
+        <div class="modal-foot">${x.table_id ? `<button class="btn" data-v="shift">⇄ Shift table</button>` : ""}<button class="btn" data-v="print">🖨️ Print bill</button><button class="btn primary" data-v="open">Open order</button></div>`);
+      const sh = m.querySelector('[data-v="shift"]'); if (sh) sh.onclick = () => { closeModal(); setTimeout(() => shiftTable(x), 50); };
       m.querySelector('[data-v="open"]').onclick = () => { closeModal(); openOrder(id); };
       m.querySelector('[data-v="print"]').onclick = async () => { closeModal(); printCheck(x); await q(sb.rpc("pos_mark_printed", { p_business: BID(), p_table: x.table_id || null, p_ref: x.table_id ? null : x.ref })).catch(() => {}); await refreshTables(); toast(`Bill printed for ${x.label}`); };
       return; }
