@@ -461,3 +461,16 @@ footer .wrap{grid-template-columns:1.4fr repeat(4,1fr)}
 #qr-box{display:inline-block;padding:14px;background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 #qr-box img,#qr-box canvas{width:240px!important;height:240px!important}
 .qr-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px}
+/* Contact us form on every page */
+.enq{background:linear-gradient(135deg,#101935 0%,#1b2b63 60%,#2f4fb8 100%);color:#fff;padding:72px 0}
+.enq-in{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:center}
+.enq h2{color:#fff;font-size:clamp(30px,4vw,44px)}.enq-copy p{color:#d6def7;margin-top:12px;font-size:18px;max-width:38ch}
+.enq-copy ul{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:10px}.enq-copy li{padding-left:30px;position:relative;color:#eef2ff}
+.enq-copy li:before{content:"";position:absolute;left:0;top:3px;width:18px;height:18px;border-radius:50%;background:#2dd4a0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12l4 4 8-8' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center/12px no-repeat}
+.enq-form{background:#fff;color:var(--ink,#141a2e);border-radius:22px;padding:26px;box-shadow:0 30px 60px -20px rgba(0,0,0,.45);display:grid;gap:14px}
+.enq-form label{display:grid;gap:6px;font-weight:600;font-size:14px}
+.enq-form input,.enq-form select,.enq-form textarea{font:inherit;font-weight:400;border:1.5px solid #d9deea;border-radius:12px;padding:12px 14px;background:#fbfcff;width:100%;transition:border-color .15s,box-shadow .15s}
+.enq-form input:focus,.enq-form select:focus,.enq-form textarea:focus{outline:none;border-color:#2f4fb8;box-shadow:0 0 0 4px rgba(47,79,184,.15)}
+.enq-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.enq-msg{margin:0;font-size:14px;min-height:1em}.enq-msg.ok{color:#137a4b;font-weight:600}.enq-msg.bad{color:#c0262d}
+@media(max-width:820px){.enq{padding:52px 0}.enq-in{grid-template-columns:1fr;gap:26px}.enq-row{grid-template-columns:1fr}}

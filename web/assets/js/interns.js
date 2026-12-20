@@ -75,16 +75,16 @@ async function boot() {
       <button class="btn" id="so">Sign out</button></div></div>`;
     return ($("#so").onclick = () => logout().then(() => signIn()));
   }
-  [S.people, S.groups] = await Promise.all([rpc("in_people_public").catch(() => []), q(sb.from("in_groups").select("*").order("no")).catch(() => [])]);
+  [S.people, S.groups, S.leadsOk] = await Promise.all([rpc("in_people_public").catch(() => []), q(sb.from("in_groups").select("*").order("no")).catch(() => []), rpc("in_on_sales_team").catch(() => false)]);
   const want = (location.hash || "").slice(1).split("?")[0]; S.tab = want || (isMgr() ? "dash" : "today");
   draw();
   if (S.me.person?.must_change_pw) forcePw();
 }
 const TABS = () => isMgr()
-  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["interns", "Interns", "users"],
+  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["leads", "Website leads", "bell"], ["interns", "Interns", "users"],
      ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
-  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
-const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt });
+  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ...(S.leadsOk ? [["leads", "Website leads", "bell"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
+const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt, leads: vLeads });
 function draw() {
   const p = S.me.person;
   if (!TABS().some((t) => t[0] === S.tab) && S.tab !== "college") S.tab = TABS()[0][0];
@@ -491,7 +491,9 @@ function clientForm(c) {
 /* ---------------------------------------------------------------- Quotation (live prices from scale.branditudeglobal.com) on the Branditude letterhead */
 async function quoteForm(client) {
   const pl = await rpc("in_price_list"), sel = new Map(); let bill = "monthly", cp = null;
-  const items = [...pl.packages.map((p) => ({ kind: "package", id: p.id, name: p.name, blurb: p.tagline, price: () => (bill === "yearly" ? +p.yearly : +p.monthly), per: () => (bill === "yearly" ? "/year" : "/month"), grp: "Growth Plan packages" })),
+  // plans grouped the way the website sells them; one-time setup fees (website, app) are added to the total
+  const famOf = (n) => /^FoodieWoodie/.test(n) ? "FoodieWoodie: restaurants & cafés" : /^Online Ordering/.test(n) ? "Online ordering (restaurants)" : /^School/.test(n) ? "Schools & colleges" : /^Coaching/.test(n) ? "Coaching classes" : /^Game Club/.test(n) ? "Gaming zones" : "Single products (any business)";
+  const items = [...pl.packages.map((p) => ({ kind: "package", id: p.id, name: p.name, blurb: (+p.setup ? `+ ${inr(p.setup)} one-time setup · ` : "") + (p.tagline || ""), setup: +p.setup || 0, price: () => (bill === "yearly" ? +p.yearly : +p.monthly), per: () => (bill === "yearly" ? "/year" : "/month"), grp: famOf(p.name) })),
     ...pl.modules.map((p) => ({ kind: "module", id: p.id, name: p.name, blurb: p.blurb, price: () => +p.monthly * (bill === "yearly" ? 10 : 1), per: () => (bill === "yearly" ? "/year" : "/month"), grp: "Add-on modules" })),
     ...pl.products.map((p) => ({ kind: "product", id: p.id, name: p.name, blurb: p.blurb, price: () => +p.price, per: () => (p.billing === "monthly" ? "/month" : " one time"), grp: "Services" }))];
   const groups = [...new Set(items.map((i) => i.grp))];
@@ -506,13 +508,13 @@ async function quoteForm(client) {
     <div class="in-qtot" id="qt-tot"></div><p class="err" id="qt-err"></p>
     <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="qt-go">${ico("receipt")} Save & download</button></div>`, { wide: true });
   const g = (s) => m.querySelector(s);
-  const calc = () => { const lines = [...sel.entries()].map(([k, qty]) => { const it = items.find((i) => i.kind + i.id === k); return { it, qty, amt: it.price() * qty }; });
+  const calc = () => { const lines = [...sel.entries()].map(([k, qty]) => { const it = items.find((i) => i.kind + i.id === k); return { it, qty, amt: (it.price() + (it.setup || 0)) * qty }; });
     const sub = lines.reduce((t, l) => t + l.amt, 0);
-    const base = cp ? lines.filter((l) => l.it.kind !== "package" || !cp.package_ids || cp.package_ids.includes(l.it.id)).reduce((t, l) => t + l.amt, 0) : 0;
+    const base = cp ? lines.filter((l) => l.it.kind !== "package" || !cp.package_ids || cp.package_ids.includes(l.it.id)).reduce((t, l) => t + l.it.price() * l.qty, 0) : 0;
     const disc = cp ? Math.min(base, cp.type === "percent" ? Math.round(base * cp.value) / 100 : +cp.value) : 0, gst = Math.round((sub - disc) * (+pl.gst || 0) * 100) / 100;
     return { lines, sub, disc, gst, total: Math.round(sub - disc + gst) }; };
   const paint = () => { g("#qt-items").innerHTML = groups.map((gr) => `<h4>${gr}</h4>${items.filter((i) => i.grp === gr).map((i) => { const k = i.kind + i.id;
-      return `<label class="in-qi ${sel.has(k) ? "on" : ""}"><input type="checkbox" data-qi="${k}" ${sel.has(k) ? "checked" : ""}><span class="grow"><b>${esc(i.name)}</b>${i.blurb ? `<span class="small muted"> · ${esc(String(i.blurb).slice(0, 80))}</span>` : ""}</span>${sel.has(k) && i.kind === "product" ? `<input type="number" min="1" max="100" value="${sel.get(k)}" data-qq="${k}" style="width:60px" aria-label="Quantity">` : ""}<b class="num">${inr(i.price())}<span class="small muted">${i.per()}</span></b></label>`; }).join("")}`).join("");
+      return `<label class="in-qi ${sel.has(k) ? "on" : ""}"><input type="checkbox" data-qi="${k}" ${sel.has(k) ? "checked" : ""}><span class="grow"><b>${esc(i.name)}</b>${i.blurb ? `<span class="small muted"> · ${esc(String(i.blurb).slice(0, 110))}</span>` : ""}</span>${sel.has(k) && i.kind === "product" ? `<input type="number" min="1" max="100" value="${sel.get(k)}" data-qq="${k}" style="width:60px" aria-label="Quantity">` : ""}<b class="num">${inr(i.price())}<span class="small muted">${i.per()}</span></b></label>`; }).join("")}`).join("");
     const c = calc(); g("#qt-tot").innerHTML = `<div><span>Subtotal</span><b class="num">${inr(c.sub)}</b></div>${c.disc ? `<div><span>Coupon ${esc(cp.code)}</span><b class="num">−${inr(c.disc)}</b></div>` : ""}${c.gst ? `<div><span>GST</span><b class="num">${inr(c.gst)}</b></div>` : ""}<div class="g"><span>Total</span><b class="num">${inr(c.total)}</b></div>`;
     $$("[data-qi]", m).forEach((x) => (x.onchange = () => { x.checked ? sel.set(x.dataset.qi, 1) : sel.delete(x.dataset.qi); paint(); }));
     $$("[data-qq]", m).forEach((x) => (x.onchange = () => { sel.set(x.dataset.qq, Math.max(1, Math.min(100, +x.value || 1))); paint(); })); };
@@ -820,6 +822,27 @@ async function vAlerts() {
 /* ---------------------------------------------------------------- Feedback */
 const FBK = { praise: ["👏 Well done", "good"], improve: ["🛠 To improve", "warn"], note: ["📌 Note", "info"] };
 const fbWhen = (t) => new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+/* ---------------------------------------------------------------- Website leads: the contact form on every sales page.
+   Interns on the sales challenge pick a lead (first come, first served); it becomes their client and counts in the challenge. */
+async function vLeads() {
+  const el = view(), r = await rpc("in_leads");
+  if (!r.allowed) { el.innerHTML = `<div class="card"><p>Website leads are open to the sales challenge team.</p></div>`; return; }
+  const ago = (t) => { const m = Math.round((Date.now() - new Date(t)) / 6e4); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
+  const open = r.leads.filter((l) => l.status === "new"), mine = r.leads.filter((l) => l.status !== "new" && (r.mgr || l.taken_by === myId()));
+  const card = (l) => `<article class="card" style="padding:12px 14px;margin-bottom:8px">
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>#${l.no} · ${esc(l.name)}${l.business ? " · " + esc(l.business) : ""}</b><span class="small muted">${ago(l.created_at)}</span></div>
+    <p class="small" style="margin:4px 0">${l.need ? `<span class="pill info">${esc(l.need)}</span> ` : ""}${l.city ? esc(l.city) + " · " : ""}<span class="num">${esc(l.phone)}</span></p>
+    ${l.message ? `<p class="small muted" style="white-space:pre-wrap;margin:4px 0">${esc(l.message)}</p>` : ""}
+    ${l.status === "new" ? `<button class="btn primary sm" data-take="${l.id}">Take this lead</button>`
+      : `<p class="small" style="margin:6px 0 0">${l.taken_name ? `Taken by <b>${esc(l.taken_name)}</b> · ` : ""}${l.taken_at ? ago(l.taken_at) : ""}
+         ${l.taken_by === myId() ? ` · <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${l.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${l.name}, this is ${S.me.person?.name || "the Branditude team"} from Branditude. You asked about ${l.need || "our software"} on our website. When is a good time for a quick 10-minute demo?`)}">WhatsApp</a> <a class="btn sm" href="tel:${esc(l.phone)}">Call</a>` : ""}</p>`}
+  </article>`;
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><h2 style="margin:0 0 4px">Website leads</h2><p class="small muted" style="margin:0">People who filled "Contact us" on our website. Take one and it becomes your client, so it counts in your sales challenge. First come, first served: call or WhatsApp within 15 minutes.</p></div>
+    <h3>Open leads (${open.length})</h3>${open.length ? open.map(card).join("") : `<p class="muted">No open leads right now. New ones appear here as soon as someone fills the form.</p>`}
+    <h3 style="margin-top:18px">${r.mgr ? "Taken leads" : "My leads"} (${mine.length})</h3>${mine.map(card).join("") || `<p class="muted">None yet.</p>`}`;
+  $$("[data-take]", el).forEach((b) => (b.onclick = async () => { b.disabled = true;
+    try { await rpc("in_lead_take", { p_lead: b.dataset.take }); toast("Lead is yours. It's in your Clients too."); vLeads(); } catch (x) { toast(x.message, "error"); vLeads(); } }));
+}
 async function vFeedback() {
   const el = view(), mgr = isMgr(), me = myId();
   const rows = await q(sb.from("in_feedback").select("*").order("created_at", { ascending: false }).limit(300));

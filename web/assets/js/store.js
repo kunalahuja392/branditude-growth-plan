@@ -25,6 +25,7 @@ const gamingPlans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && (p
 const coachingPlans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && (p.categories || []).includes("coaching-education"));
 const schoolPlans = () => PKGS.filter((p) => (p.kind || "plan") === "plan" && (p.categories || []).includes("school"));
 const foodPlans = () => PKGS.filter((p) => /^food-/.test(p.slug));
+const fwPlans = () => PKGS.filter((p) => /^fw-/.test(p.slug) || p.slug === "food-app");
 const bySlug = (s) => PKGS.find((p) => p.slug === s);
 const mod = (k) => MODS.find((m) => m.key === k);
 const worth = (p) => (p.modules || []).reduce((t, k) => t + (mod(k) && !mod(k).core ? +mod(k).addon_price || 0 : 0), 0) * (billing === "yearly" ? 10 : 1);
@@ -39,7 +40,7 @@ async function load() {
     sb.from("settings").select("key,value"), sb.from("modules").select("*").eq("active", true).order("sort"),
   ]);
   if (c.error || p.error) { $$("[data-plans]").forEach((el) => (el.innerHTML = `<p class="muted">Couldn't load prices. ${esc(friendly(c.error || p.error))}</p>`)); return; }
-  CATS = c.data || []; PKGS = (p.data || []).filter((x) => x.active !== false); MODS = md.data || [];
+  CATS = c.data || []; PKGS = (p.data || []).filter((x) => x.active !== false && x.listed !== false); MODS = md.data || [];
   SET = Object.fromEntries((s.data || []).map((x) => [x.key, x.value]));
   TRIAL = Math.max(0, parseInt(SET.trial?.days ?? 0, 10) || 0);
   $$("[data-wa]").forEach((a) => (a.href = waLink(a.dataset.wa)));
@@ -54,7 +55,7 @@ function drawAll() {
   $$("[data-gst]").forEach((el) => (el.textContent = gr > 0 ? `Prices exclude ${Math.round(gr * 100)}% GST, added at checkout.` : "Prices are in Indian rupees. No GST is charged."));
   if (TRIAL) $$("[data-trial]").forEach((el) => { el.hidden = false; el.textContent = `${TRIAL}-day free trial`; });
   if (TRIAL) $$("[data-trialnote]").forEach((el) => { el.hidden = false; el.innerHTML = `<b>Try it free for ${TRIAL} days.</b> Sign up and use everything now, no payment needed to start.`; });
-  drawPlans(); drawGaming(); drawCoaching(); drawSchool(); drawFood(); drawAddons(); drawTables();
+  drawPlans(); drawFw(); drawGaming(); drawCoaching(); drawSchool(); drawFood(); drawAddons(); drawTables();
 }
 function planCard(p, dark) {
   const w = worth(p), pr = price(p), chips = (p.modules || []).filter((k) => PROD[k]).map((k) => `<span class="${PROD[k][0]}">${PROD[k][1]}</span>`).join("");
@@ -67,6 +68,7 @@ function planCard(p, dark) {
     <button class="btn ${p.is_popular ? "primary" : dark ? "line" : "dark"} block" data-buy="${p.slug}">Get ${esc(p.name)}</button></article>`;
 }
 function drawPlans() { const el = $("[data-plans=main]"); if (el) el.innerHTML = plans().map((p) => planCard(p)).join(""); }
+function drawFw() { const el = $("[data-plans=fw]"); if (el) el.innerHTML = fwPlans().map((p) => planCard(p)).join(""); }
 function drawFood() { const el = $("[data-plans=food]"); if (el) el.innerHTML = foodPlans().map((p) => planCard(p)).join(""); }
 function drawSchool() { const el = $("[data-plans=school]"); if (el) el.innerHTML = schoolPlans().map((p) => planCard(p)).join(""); }
 function drawCoaching() { const el = $("[data-plans=coaching]"); if (el) el.innerHTML = coachingPlans().map((p) => planCard(p)).join(""); }
@@ -278,3 +280,24 @@ document.addEventListener("click", (e) => { const y = e.target.closest("button.y
     $(".demo-done")?.scrollIntoView({ behavior: "smooth", block: "center" }); });
 })();
 load();
+
+// "Contact us" form at the bottom of every page → site_leads (picked by our sales team in the intern portal)
+const NEED_BY_PAGE = { restaurant: "FoodieWoodie: restaurant POS", gaming: "Gaming zone software", school: "School / college software", coaching: "Coaching class software", "loyalty-card": "Loyalty card", reviews: "Google reviews", "staff-attendance": "Staff attendance & salary", "qr-menu": "QR menu" };
+$$("form[data-enquiry]").forEach((f) => {
+  const pre = NEED_BY_PAGE[PAGE] || NEED_BY_PAGE[location.pathname.replace(/^\/|\.html$/g, "")] || (/restaurant/.test(location.pathname) ? "Restaurant app + delivery" : "");
+  if (pre) f.need.value = pre;
+  const msg = f.querySelector(".enq-msg");
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault(); msg.className = "enq-msg"; const btn = f.querySelector("button[type=submit]");
+    const v = Object.fromEntries(new FormData(f)); const digits = String(v.phone || "").replace(/\D/g, "");
+    if (!String(v.name || "").trim()) { msg.textContent = "Please enter your name."; msg.classList.add("bad"); f.name.focus(); return; }
+    if (digits.length < 10 || digits.length > 13) { msg.textContent = "Please enter a 10-digit mobile number."; msg.classList.add("bad"); f.phone.focus(); return; }
+    btn.disabled = true; btn.textContent = "Sending…";
+    const { error } = await sb.rpc("site_lead_submit", { p: { ...v, page: location.pathname } });
+    btn.disabled = false; btn.textContent = "Request a call back";
+    if (error) { msg.textContent = friendly(error); msg.classList.add("bad"); return; }
+    f.reset(); if (pre) f.need.value = pre;
+    msg.textContent = "Thank you! Our team will call you shortly. For a faster reply, WhatsApp us on +91 88558 37148."; msg.classList.add("ok");
+    try { window.gtag && gtag("event", "generate_lead"); } catch {}
+  });
+});
