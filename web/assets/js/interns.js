@@ -162,12 +162,12 @@ function wireMyTasks(box, d, again) {
 /* ---------------------------------------------------------------- Admin dashboard */
 async function vDash() {
   const el = view(), d = todayIST();
-  const [sum, board, att, meets, agenda, interns] = await Promise.all([rpc("in_task_summary"), rpc("in_client_board", { p_month: d.slice(0, 7) + "-01" }),
+  const [sum, board, att, meets, agenda, interns, chBoard] = await Promise.all([rpc("in_task_summary"), rpc("in_client_board", { p_month: d.slice(0, 7) + "-01" }),
     q(sb.from("in_attendance").select("person_id,check_in,late,late_min,mode").eq("day", d)),
     q(sb.from("in_meetings").select("*").gte("starts_at", d + "T00:00:00+05:30").lte("starts_at", d + "T23:59:59+05:30").neq("status", "cancelled").order("starts_at")),
-    rpc("in_agenda_carry").then(() => myTasksQ(d)), q(sb.from("in_people").select("id").eq("status", "active").eq("role", "intern"))]);
+    rpc("in_agenda_carry").then(() => myTasksQ(d)), q(sb.from("in_people").select("id").eq("status", "active").eq("role", "intern")), rpc("in_week_board").catch(() => [])]);
   const box = (k, l, n, cls = "") => `<button class="card in-kpi ${cls}" data-go-kind="${k}"><span class="small muted">${l}</span><b>${n}</b></button>`;
-  el.innerHTML = `<div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
+  el.innerHTML = `${chTeam(chBoard)}<div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
     <div class="in-dash">
       <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Top interns this month</h3><button class="btn sm ghost" data-go="interns?board">Full leaderboard</button></div>
         <p class="small muted" style="margin:2px 0 8px">Ranked by clients who continued with Branditude</p>
@@ -192,11 +192,11 @@ const where = () => new Promise((ok) => { if (!navigator.geolocation) return ok(
 async function vToday() {
   const el = view(), p = S.me.person;
   if (!p) { el.innerHTML = empty("Team logins don't check in. Add yourself in Interns as a mentor if you want to."); return; }
-  const [me, rules, tasks] = await Promise.all([rpc("in_me"), rpc("in_rules"), q(sb.from("in_tasks").select("*").eq("person_id", p.id).neq("status", "done").order("due_date", { ascending: true, nullsFirst: false }).limit(20))]);
+  const [me, rules, ch, tasks] = await Promise.all([rpc("in_me"), rpc("in_rules"), chLoad(), q(sb.from("in_tasks").select("*").eq("person_id", p.id).neq("status", "done").order("due_date", { ascending: true, nullsFirst: false }).limit(20))]);
   S.me = me; const a = me.today, r = me.report || {};
   const by = rules.shift_start ? (() => { const [h, m] = rules.shift_start.split(":").map(Number), t = h * 60 + m + (+rules.grace || 0); return `${((Math.floor(t / 60) + 11) % 12) + 1}:${String(t % 60).padStart(2, "0")} ${t >= 720 ? "PM" : "AM"}`; })() : "";
   const state = !a ? "in" : !a.check_out ? "out" : "done";
-  el.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+  el.innerHTML = `${chHero(ch)}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
     <div class="card in-check ${state}"><div class="small muted">${new Date().toLocaleDateString("en-IN", { timeZone: IST, weekday: "long", day: "numeric", month: "long" })}</div>
       <h2 style="margin:6px 0">${state === "in" ? `Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(p.name.split(" ")[0])}` : state === "out" ? `Checked in at ${tIST(a.check_in)}` : `Done for today · ${hrs(a).toFixed(1)} h`}</h2>
       ${a ? `<p style="margin:0"><span class="pill ${a.late ? "bad" : "good"}">${a.late ? `Late by ${a.late_min} min` : "On time ✓"}</span></p>` : by ? `<p class="muted" style="margin:0">Check in by <b>${by}</b> to be on time${rules.geo_on ? " · office check-in uses your location" : ""}.</p>` : ""}
@@ -218,9 +218,50 @@ async function vToday() {
       const r2 = await rpc("in_check", { p_mode: mode, p_note: "", p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null });
       toast(r2.check_out ? "Checked out. See you tomorrow!" : r2.late ? `Checked in · ${r2.late_min} min late` : "Checked in on time. Have a great day!"); vToday();
     } catch (x) { toast(x.message, "error"); b.disabled = false; b.textContent = state === "in" ? "Check in" : "Check out"; } });
+  chWire(el);
   $("#rep").onsubmit = async (e) => { e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true;
     try { await rpc("in_report_save", { p: { done: $("#rp-d").value, next: $("#rp-n").value, blockers: $("#rp-b").value, hours: $("#rp-h").value } }); toast("Report sent for approval"); vToday(); } catch (x) { toast(x.message, "error"); b.disabled = false; } };
   hydrateFiles(el);
+}
+
+/* ---------------------------------------------------------------- Weekly sales challenge: big live bar for the chosen interns */
+const chLoad = () => (myId() ? rpc("in_week_status").catch(() => null) : Promise.resolve(null));
+const chPct = (n, t) => Math.max(0, Math.min(100, t ? Math.round((n / t) * 100) : 0));
+function chHero(c) {
+  if (!c?.active) return "";
+  const weeks = c.weeks || [], idx = Math.max(0, weeks.findIndex((w) => w.week_start === c.week_start)), won = c.done >= c.target, left = Math.max(0, c.target - c.done);
+  // the 3-week promotion run starts after the last missed week
+  let from = 0; weeks.forEach((w, i) => { if (w.state === "missed" && i < idx) from = i + 1; });
+  const slots = Array.from({ length: 3 }, (_, k) => { const w = weeks[from + k], n = from + k + 1;
+    return w ? `<span class="${w.state}" title="${fmtShort(w.week_start)}: ${w.done}/${w.target}">${w.state === "hit" ? "✓ " : w.state === "missed" ? "✗ " : ""}Week ${n}</span>` : `<span>Week ${n}</span>`; }).join("");
+  const missedRow = (() => { let m = 0; for (let i = idx - 1; i >= 0 && weeks[i].state === "missed"; i--) m++; return m; })();
+  const tg = c.today_goal, td = c.today_done;
+  return `<section class="card in-ch ${won ? "won" : ""}" aria-label="Weekly sales challenge">
+    <span class="in-ch-k">🏆 Sales challenge · Week ${idx + 1}${weeks.length > 1 ? ` of ${weeks.length}` : ""}</span>
+    <h2>${won ? `Target smashed! 🎉 ${c.done > c.target ? `${c.done - c.target} extra, ` : ""}keep going` : c.done ? `${left} more to go. You've got this 💪` : `Your week starts now. ${c.target} clients, let's go 🚀`}</h2>
+    <div class="small">${fmtShort(c.week_start)} – ${fmtShort(c.week_end)} · ${c.days_left} working day${c.days_left === 1 ? "" : "s"} left · a client counts when you mark them <b>Continued</b> in Clients</div>
+    <div class="in-ch-big"><b>${c.done}<small> / ${c.target}</small></b><span>clients closed this week</span></div>
+    <div class="in-ch-bar" role="progressbar" aria-label="Clients closed this week" aria-valuemin="0" aria-valuemax="${c.target}" aria-valuenow="${c.done}"><span style="width:${chPct(c.done, c.target)}%"></span></div>
+    <div class="in-ch-row">
+      <div class="in-ch-box"><h4>📅 Today</h4>${tg ? `<div><b style="font-size:26px">${td} / ${tg}</b> <span class="small">closed today</span></div>
+        <div class="in-ch-bar sm" role="progressbar" aria-label="Clients closed today" aria-valuemin="0" aria-valuemax="${tg}" aria-valuenow="${td}"><span style="width:${chPct(td, tg)}%"></span></div>
+        <div class="small" style="margin-top:6px">${td >= tg ? "Today's goal done ✓ Every extra one makes tomorrow lighter." : `Close ${tg - td} more today to stay on pace.`}</div>`
+        : `<div><b style="font-size:26px">${td}</b> <span class="small">closed today</span></div><div class="small">Weekly target done. Every extra client is a bonus 🌟</div>`}</div>
+      <div class="in-ch-box"><h4>🚀 Fast-track to ₹4,000 stipend</h4><div class="in-ch-streak">${slots}</div>
+        <div class="small">Hit your target 3 weeks in a row and your stipend goes up to ₹4,000 in your <b>first month</b>, not after two. Guaranteed.</div></div>
+      <div class="in-ch-box"><h4>🗂️ Added to CRM this week</h4><div><b style="font-size:26px">${c.added}</b> <span class="small">client${c.added === 1 ? "" : "s"}</span></div>
+        <div class="small" style="margin:4px 0 8px">Tag every lead you pick from WhatsApp with your label, then add it here.</div><button type="button" class="btn primary sm" data-ch-add>${ico("plus")} Add client</button></div></div>
+    ${missedRow ? `<p class="small" style="margin:12px 0 0;color:#ffd666">Last week's target was missed. Hit this week's to stay in the challenge. Need help with leads or pitching? Ask Kunal today.</p>` : ""}
+  </section>`;
+}
+const chWire = (el) => $$("[data-ch-add]", el).forEach((b) => (b.onclick = () => clientForm()));
+// admin: everyone in this week's challenge
+function chTeam(rows) {
+  if (!rows?.length) return "";
+  return `<div class="card in-ch-team" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">🏆 Sales challenge this week</h3><span class="small muted">${fmtShort(rows[0].week_start)} – ${fmtShort(rows[0].week_end)} · clients marked Continued</span></div>
+    ${rows.map((r) => `<div class="in-ch-p"><div><b>${esc(r.name)}</b><div class="small muted">today ${r.today_done}/${r.today_goal || "✓"} · ${r.added} added</div></div>
+      <div class="in-ch-bar sm" role="progressbar" aria-label="${esc(r.name)}" aria-valuemin="0" aria-valuemax="${r.target}" aria-valuenow="${r.done}"><span style="width:${chPct(r.done, r.target)}%;background:${r.done >= r.target ? "#2e9a5f" : "#3d6fe0"}"></span></div>
+      <b style="text-align:right">${r.done} / ${r.target}</b></div>`).join("")}</div>`;
 }
 
 /* ---------------------------------------------------------------- Tasks */
@@ -284,9 +325,9 @@ async function vTasks() {
   if (v === "sent") qy = qy.eq("created_by", S.uid);
   if (v === "review") qy = qy.eq("status", "review");
   if (gf) qy = qy.eq("group_id", gf);
-  const list = await q(qy), shown = kf ? list.filter((t) => kindOf(t) === kf) : list.filter((t) => t.status !== "done"), done = kf ? [] : list.filter((t) => t.status === "done");
+  const [list, ch] = await Promise.all([q(qy), v === "mine" ? chLoad() : null]), shown = kf ? list.filter((t) => kindOf(t) === kf) : list.filter((t) => t.status !== "done"), done = kf ? [] : list.filter((t) => t.status === "done");
   const cnt = (k) => list.filter((t) => kindOf(t) === k).length;
-  el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+  el.innerHTML = `${chHero(ch)}<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
       <div class="seg" role="group" aria-label="Which tasks">${[["mine", "For me"], ...(isMgr() ? [["my", "My own tasks"], ["all", "All tasks"], ["board", "By intern & day"], ["review", "To review"]] : []), ["sent", "Sent by me"]].filter(([k]) => k !== "mine" || myId()).map(([k, l]) => `<button type="button" data-tv="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
       <div class="row" style="gap:8px">${isMgr() ? `<button class="btn" id="tk-groups">Groups</button>` : ""}<button class="btn primary" id="tk-new">${ico("plus")} ${isMgr() ? "Assign task" : "New task"}</button></div></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px"><div class="chips">${[["", "Open"], ...Object.entries(KIND).map(([k, [l]]) => [k, `${l} ${cnt(k)}`])].map(([k, l]) => `<button type="button" class="chip" data-kf="${k}" aria-pressed="${kf === k}">${l}</button>`).join("")}</div>
@@ -296,7 +337,7 @@ async function vTasks() {
   $$("[data-tv]", el).forEach((b) => (b.onclick = () => { S.tasksView = b.dataset.tv; vTasks(); }));
   $$("[data-kf]", el).forEach((b) => (b.onclick = () => { S.taskKind = b.dataset.kf; vTasks(); }));
   $("#tk-g") && ($("#tk-g").onchange = (e) => { S.taskGroup = e.target.value; vTasks(); });
-  $("#tk-new").onclick = () => newTask();
+  $("#tk-new").onclick = () => newTask(); chWire(el);
   $("#tk-groups") && ($("#tk-groups").onclick = groupsForm);
   hydrateFiles(el);
 }
@@ -445,12 +486,12 @@ const redraw = () => VIEWS()[S.tab]?.().catch((e) => toast(e.message, "error"));
 /* ---------------------------------------------------------------- Clients */
 async function vClients() {
   const el = view(), mgr = isMgr();
-  const list = await q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000));
+  const [list, ch] = await Promise.all([q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000)), mgr ? null : chLoad()]);
   S.clients = list;
   const f = S.cf, s = (S.cq || "").toLowerCase(), pf = S.cp || "";
   const shown = list.filter((c) => (!f || c.status === f) && (!pf || c.person_id === pf) && (!s || `${c.name} ${c.phone} ${c.business}`.toLowerCase().includes(s)));
   const cnt = (k) => list.filter((c) => c.status === k).length, fu = list.reduce((t, c) => t + (c.followups || 0), 0);
-  el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap"><input id="cl-q" type="search" value="${esc(S.cq || "")}" placeholder="Search name or phone" style="width:220px">
+  el.innerHTML = `${chHero(ch)}<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap"><input id="cl-q" type="search" value="${esc(S.cq || "")}" placeholder="Search name or phone" style="width:220px">
       ${mgr ? `<select id="cl-p" style="width:auto" aria-label="Intern"><option value="">All interns</option>${S.people.map((p) => `<option value="${p.id}" ${pf === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : ""}</div>
       <div class="row" style="gap:8px"><button class="btn" id="cl-quote">${ico("receipt")} Quotation</button><button class="btn primary" id="cl-new">${ico("plus")} Add client</button></div></div>
     <div class="chips" style="margin-bottom:12px"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${list.length}</button>${CST.map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${k === "followed_up" ? `Followed up [${fu} msgs]` : l} ${cnt(k)}</button>`).join("")}</div>
@@ -464,7 +505,7 @@ async function vClients() {
   $$("[data-cf]", el).forEach((b) => (b.onclick = () => { S.cf = b.dataset.cf; vClients(); }));
   $("#cl-q").oninput = (e) => { S.cq = e.target.value; clearTimeout(S.cqT); S.cqT = setTimeout(() => { vClients().then(() => { const i = $("#cl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); };
   $("#cl-p") && ($("#cl-p").onchange = (e) => { S.cp = e.target.value; vClients(); });
-  $("#cl-new").onclick = () => clientForm();
+  $("#cl-new").onclick = () => clientForm(); chWire(el);
   $("#cl-quote").onclick = () => quoteForm();
   $$("[data-cs]", el).forEach((s) => (s.onchange = async () => { const was = list.find((c) => c.id === s.dataset.cs).status;
     try { await rpc("in_client_save", { p: { id: s.dataset.cs, status: s.value } }); toast(s.value === "continued" ? "🎉 Continued! Kunal gets a WhatsApp." : "Status updated"); vClients(); } catch (x) { s.value = was; toast(x.message, "error"); } }));
