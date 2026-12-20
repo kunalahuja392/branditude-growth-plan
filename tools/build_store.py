@@ -178,7 +178,7 @@ def header(cur=""):
   <a class="brand" href="/"><img src="/assets/img/branditude-mark.svg" alt="" width="40" height="35"><span>Branditude<small>Growth tools for local business</small></span></a>
   <nav class="nav" id="site-nav" aria-label="Main">
     <div class="drop"><button class="navbtn" type="button" aria-expanded="false">Products ▾</button><div class="drop-menu">{menu}</div></div>
-    <a href="/restaurant-app"{" aria-current=page" if cur=="rest" else ""}>Restaurant app</a><a href="/#plans">Plans</a><a href="/gaming"{" aria-current=page" if cur=="game" else ""}>Gaming clubs</a><a href="/coaching"{" aria-current=page" if cur=="coach" else ""}>Coaching</a><a href="/school"{" aria-current=page" if cur=="school" else ""}>Schools</a><a href="/#faq">FAQ</a><a href="/demo"{" aria-current=page" if cur=="demo" else ""}>Book a demo</a><a href="/login" data-signin>Login</a>
+    <a href="/restaurant"{" aria-current=page" if cur=="rest" else ""}>FoodieWoodie POS</a><a href="/gaming"{" aria-current=page" if cur=="game" else ""}>Gaming clubs</a><a href="/coaching"{" aria-current=page" if cur=="coach" else ""}>Coaching</a><a href="/school"{" aria-current=page" if cur=="school" else ""}>Schools</a><a href="/login" data-signin>Login</a>
   </nav>
   <div class="actions"><a class="btn line sm hide-m" href="/demo">Book a demo</a><a class="btn primary sm hide-m" href="/#plans">See prices</a><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span></button></div>
 </div></header>'''
@@ -199,7 +199,7 @@ def footer():
     prods = "".join(f'<a href="/{P[k]["file"][:-5]}">{P[k]["name"]}</a>' for k in ORDER)
     return ENQ + f'''<footer><div class="wrap">
   <div><img class="flogo" src="/assets/img/branditude-logo-light.png" alt="Branditude, correct attitude for your brand" width="150" height="101"><p>Simple growth tools for cafés, salons, clinics, gyms and shops across India.</p><p data-year style="margin-top:14px"></p></div>
-  <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/coaching">Coaching class software</a><a href="/school">School management software</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
+  <div><b>Products</b>{prods}<a href="/gaming">Gaming club software</a><a href="/coaching">Coaching class software</a><a href="/school">School management software</a><a href="/restaurant">FoodieWoodie restaurant POS</a><a href="/restaurant-app">Restaurant app + delivery</a></div>
   <div><b>Who it's for</b><a href="/for/restaurants">Restaurants</a><a href="/for/cafes">Cafés</a><a href="/for/salons">Salons & spas</a><a href="/for/clinics">Clinics & dentists</a><a href="/for/gyms">Gyms</a><a href="/for/retail-shops">Retail shops</a><a href="/coaching">Coaching classes</a><a href="/school">Schools</a><a href="/nagpur">Nagpur</a></div>
   <div><b>Company</b><a href="/#plans">Plans & prices</a><a href="/#faq">FAQ</a><a href="#enquire">Contact us</a><a href="/guides/">Guides</a><a href="https://www.branditudeglobal.com/" target="_blank" rel="noopener">Branditude Global (agency)</a><a href="/privacy">Privacy policy</a></div>
   <div><b>Already a client?</b><a href="/login" data-signin>Login to dashboard</a><a href="#" data-install>Install the app</a><a href="/download/BranditudeGrowth-Windows.zip">Windows app</a></div>
@@ -539,6 +539,67 @@ def school():
 {footer()}'''
     return head("School Management Software: Fees, Report Cards & Parent App | Branditude", "Fees with online payment, attendance, report cards, timetable, library, transport, staff salary, school website and app, online tests and AI paper checking for schools in India. Flat price from ₹799/month.", "#ffffff", path="/school", crumbs=[("School management software","/school")], extra=[offer("School management software","Fees with online payment, attendance, report cards, homework, transport and certificates for schools.","/school",799)]) + "\n" + body
 
+def foodiewoodie():
+    feats = [("🧾","POS billing in seconds","Bill from phone, tablet or PC. Favourites, combos, discounts, split and part payments, and UPI QR on the bill."),
+             ("🍳","KOT that the kitchen loves","KOTs print in the kitchen the moment an order is saved, with a reprint that needs the owner's PIN."),
+             ("🪑","Tables, sections & waiter app","See every table's status at a glance. Waiters take orders on their own phones."),
+             ("📱","QR menu with photos","Guests scan, see photos and order from the table. Change prices any time, no reprinting."),
+             ("⭐","More Google reviews","A review QR on every bill and table. Happy guests go to Google, complaints come to you privately."),
+             ("💳","Loyalty card & offers","Digital stamp card, birthday offers and win-back messages on WhatsApp bring guests back."),
+             ("🕘","Staff attendance & salary","Check in only at your outlet. Late passes, overtime with approval and salary slips worked out for you."),
+             ("📊","Accounts & GST","Every bill lands in your sales and GST reports. Expenses, profit and day close in one place."),
+             ("🛵","Your own ordering app","Your own website and Android & iPhone app. Delivery partners booked in one tap, no 25% commission."),
+             ("🔗","Zomato & Swiggy in one place","Their orders in your POS with commission reports, so you see what each platform really pays you."),
+             ("📦","Inventory & recipes","Stock in and out with recipes, so you know what each dish costs and when to reorder."),
+             ("🖨️","Works with your printer","Bluetooth, USB or Wi-Fi thermal printers, and a Windows app for the counter PC.")]
+    fg = "".join(f'<article class="fw-f reveal"><span class="fw-ic" aria-hidden="true">{i}</span><h3>{t}</h3><p>{d}</p></article>' for i, t, d in feats)
+    steps = [("Book a free demo","We show FoodieWoodie on your own menu, on a video call or at your outlet."),
+             ("We set it up","Your menu, tables, printer, GST and staff are loaded for you, usually the same day."),
+             ("Start billing","Bill, print KOTs and watch reviews and repeat guests grow from week one.")]
+    st = "".join(f'<li class="reveal"><b>{t}</b><span>{d}</span></li>' for t, d in steps)
+    body = f'''<body data-page="restaurant" class="fw">
+{header("rest")}
+<main id="main">
+<section class="fw-hero"><div class="fw-blob b1" aria-hidden="true"></div><div class="fw-blob b2" aria-hidden="true"></div>
+ <div class="wrap fw-hero-in">
+  <div class="fw-copy">
+   <p class="fw-brand"><span class="fw-mark" aria-hidden="true">🍲</span><b>FoodieWoodie</b><small>by Branditude</small></p>
+   <h1>Billing, KOT, reviews and your own delivery app. One app for your restaurant.</h1>
+   <p class="lede">FoodieWoodie is the restaurant and café POS that also brings guests back: more Google reviews, a loyalty card, staff salary, GST accounts and your own ordering app, all set up for you.</p>
+   <div class="cta"><a class="btn fw-btn" href="#fwplans">See plans from ₹499</a><a class="btn line" href="#enquire">Get a free demo</a></div>
+   <ul class="fw-trust"><li>Set up for you the same day</li><li>Works on phone, tablet and PC</li><li>No contract</li></ul>
+  </div>
+  <figure class="fw-visual"><picture><source srcset="/assets/img/promo/foodiewoodie-720.webp 720w, /assets/img/promo/foodiewoodie-1080.webp 1080w" sizes="(max-width:820px) 90vw, 520px" type="image/webp"><img src="/assets/img/promo/foodiewoodie-1080.jpg" width="1080" height="1080" alt="FoodieWoodie POS: billing tablet, KOT printer and ordering app" fetchpriority="high"></picture></figure>
+ </div>
+</section>
+<section class="fw-strip" aria-label="Highlights"><div class="wrap"><div><b>₹499</b><span>POS per month</span></div><div><b>1 tap</b><span>KOT to kitchen</span></div><div><b>0%</b><span>commission on your own app</span></div><div><b>Same day</b><span>setup by our team</span></div></div></section>
+<section class="fw-feats"><div class="wrap"><div class="sec-head"><h2>Everything a restaurant runs on</h2><p class="lede">Start with billing. Switch on reviews, loyalty, staff and your own app when you're ready.</p></div><div class="fw-grid">{fg}</div></div></section>
+<section class="fw-how"><div class="wrap"><div class="sec-head"><h2>Live in a day</h2></div><ol class="fw-steps">{st}</ol></div></section>
+<section id="fwplans" class="fw-plans"><div class="wrap">
+  <div class="sec-head"><h2>Simple plans. Pick what you need.</h2><p class="lede">Every bigger plan costs less than buying the pieces one by one.</p>
+  <div class="bill-toggle" role="group" aria-label="Billing"><button type="button" data-bill="monthly" aria-pressed="true">Monthly</button><button type="button" data-bill="yearly" aria-pressed="false">Yearly <em>2 months free</em></button></div></div>
+  <p class="trial-pill" data-trialnote hidden></p>
+  <div class="plans" data-plans="fw"><p class="muted">Loading prices…</p></div>
+  <div class="fw-addons"><h3>Add-ons</h3><ul>
+   <li><b>Zomato &amp; Swiggy integration</b><span>Their orders in your POS with commission reports</span><em>₹4,000/year</em></li>
+   <li><b>Google reviews</b><span>Review QR on bills and tables</span><em>₹199/month</em></li>
+   <li><b>Loyalty card</b><span>Digital stamp card and WhatsApp offers</span><em>₹199/month</em></li>
+   <li><b>Staff attendance &amp; salary</b><span>Check-in at your outlet, salary slips</span><em>₹199/month</em></li>
+   <li><b>Accounts &amp; GST</b><span>Profit, expenses and GST reports</span><em>₹199/month</em></li></ul></div>
+  <p class="gst-note" data-gst></p>
+</div></section>
+<section id="faq"><div class="wrap"><div class="sec-head"><h2>Questions from restaurant owners</h2></div><div class="faq">{faq([
+  ("What is FoodieWoodie?", "FoodieWoodie by Branditude is a restaurant and café POS with KOT, tables, QR menu and inventory, plus growth tools: Google reviews, loyalty card, staff attendance and salary, GST accounts and your own ordering app."),
+  ("Which printers work with it?", "Any 58 mm or 80 mm thermal printer over Bluetooth, USB or Wi-Fi. The Windows app prints silently from the counter PC."),
+  ("Can I use it on my phone?", "Yes. It works on Android phones, tablets, iPads and PCs. Waiters use the waiter app on their own phones."),
+  ("Do you connect Zomato and Swiggy?", "Yes, for ₹4,000 a year. Their orders come into your POS with commission reports. Fully automatic sync turns on once the platforms approve the connection for your outlet."),
+  ("How much is the full restaurant app?", "Your own website plus Android and iPhone apps with delivery and everything in FoodieWoodie Complete is ₹29,999 one-time setup and ₹3,999 a month."),
+  ("Is there a contract?", "No. Pay monthly and stop any month, or pay yearly and get 2 months free.")])}</div></div></section>
+</main>
+<div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#fwplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of FoodieWoodie POS." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
+{footer()}'''
+    return head("FoodieWoodie: Restaurant POS, KOT, Reviews & Ordering App | Branditude", "FoodieWoodie by Branditude: restaurant and café POS billing, KOT, tables, QR menu, Google reviews, loyalty, staff salary, GST accounts and your own ordering app. From ₹499/month.", "#f26b1d", path="/restaurant", crumbs=[("FoodieWoodie restaurant POS","/restaurant")], extra=[offer("FoodieWoodie restaurant POS","Restaurant and café POS with KOT, tables, QR menu, reviews, loyalty, staff salary, GST accounts and own ordering app.","/restaurant",499)]) + "\n" + body
+
 def video(name, poster_alt):
     YT = {"loyalty-card":"rjPXKH472gU","reviews":"PDeeu6PB3qo","staff-attendance":"z2e94Q4m0bI","qr-menu":"tsuF1ozTq7k","gaming":"ttekcWY9nN0","restaurant-app":"TJZzpsDMr9s"}
     y = YT.get(name)
@@ -856,6 +917,7 @@ open(os.path.join(OUT, "gaming.html"), "w").write(gaming())
 open(os.path.join(OUT, "coaching.html"), "w").write(coaching())
 open(os.path.join(OUT, "school.html"), "w").write(school())
 open(os.path.join(OUT, "restaurant-app.html"), "w").write(restaurant())
+open(os.path.join(OUT, "restaurant.html"), "w").write(foodiewoodie())
 open(os.path.join(OUT, "demo.html"), "w").write(demo())
 os.makedirs(os.path.join(OUT, "for"), exist_ok=True); os.makedirs(os.path.join(OUT, "guides"), exist_ok=True)
 open(os.path.join(OUT, "for", "index.html"), "w").write(industries_hub())

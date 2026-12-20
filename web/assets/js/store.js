@@ -301,3 +301,8 @@ $$("form[data-enquiry]").forEach((f) => {
     try { window.gtag && gtag("event", "generate_lead"); } catch {}
   });
 });
+// Scroll reveal for .reveal blocks (skipped when the visitor prefers reduced motion)
+(() => { const els = $$(".reveal"); if (!els.length) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return els.forEach((e) => e.classList.add("in"));
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
+  els.forEach((e) => io.observe(e)); })();
