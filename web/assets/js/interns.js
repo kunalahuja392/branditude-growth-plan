@@ -129,8 +129,8 @@ const myTasksQ = async (d) => {
 };
 const dowOf = (d) => new Date(d + "T12:00").getDay();
 const blockOf = (area) => (S.routine || []).find((r) => r.area === area);
-function myTaskRow(a) {
-  return `<div class="in-my"><div class="grow">${a.at && !a.area ? `<b>${a.at.slice(0, 5)}</b> · ` : ""}${esc(a.title)}${a.notes ? `<div class="small muted" style="white-space:pre-wrap">${esc(a.notes)}</div>` : ""}${a.moves ? `<div class="small" style="color:#9a5b06">↪ moved ${a.moves}× · first planned ${fmtShort(a.first_day)}</div>` : ""}</div>
+function myTaskRow(a, loose) {
+  return `<div class="in-my"><div class="grow">${a.at && (!a.area || loose) ? `<b>${a.at.slice(0, 5)}</b> · ` : ""}${esc(a.title)}${loose && a.area ? ` <span class="pill" style="font-size:11px">${esc(a.area)}</span>` : ""}${a.notes ? `<div class="small muted" style="white-space:pre-wrap">${esc(a.notes)}</div>` : ""}${a.moves ? `<div class="small" style="color:#9a5b06">↪ moved ${a.moves}× · first planned ${fmtShort(a.first_day)}</div>` : ""}</div>
       <button class="btn sm in-ok" data-my="done" data-id="${a.id}">✓ Done</button><button class="btn sm in-no" data-my="no" data-id="${a.id}" title="${a.area ? "Move to the next day this block runs" : "Move to the next working day"}">✗ Not done</button><button class="btn sm ghost" data-my="del" data-id="${a.id}" aria-label="Remove">🗑</button></div>`;
 }
 function myTasksHtml(list, d) {
@@ -141,8 +141,8 @@ function myTasksHtml(list, d) {
     ...open.filter((a) => !today.some((b) => b.area === a.area)).map((a) => ({ t: a.at || "99", a }))].sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
   const opts = (S.routine || []).map((r) => `<option value="${esc(r.area)}" ${r.dows.includes(dowOf(d)) ? "" : "disabled"}>${esc(r.area)} · ${r.starts.slice(0, 5)}</option>`).join("");
   const body = rows.map((r) => r.b
-    ? `<div class="in-block" style="margin:10px 0 4px;padding:6px 10px;border-left:3px solid #10183a;background:#f4f6fb;border-radius:6px"><div class="small"><b>${r.b.starts.slice(0, 5)}–${r.b.ends.slice(0, 5)}</b> · ${esc(r.b.area)}</div>${r.items.length ? r.items.map(myTaskRow).join("") : `<div class="small muted">No subtasks</div>`}</div>`
-    : myTaskRow(r.a)).join("");
+    ? `<div class="in-block" style="margin:10px 0 4px;padding:6px 10px;border-left:3px solid #10183a;background:#f4f6fb;border-radius:6px"><div class="small"><b>${r.b.starts.slice(0, 5)}–${r.b.ends.slice(0, 5)}</b> · ${esc(r.b.area)}</div>${r.items.length ? r.items.map((a) => myTaskRow(a)).join("") : `<div class="small muted">No subtasks</div>`}</div>`
+    : myTaskRow(r.a, true)).join("");
   return `<form class="my-add row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${opts ? `<select class="my-area" style="width:auto" aria-label="Block"><option value="">No block (time below)</option>${opts}</select>` : ""}<input class="my-at" type="time" style="width:auto" aria-label="Time"><input class="my-t" placeholder="Add a task for ${d === todayIST() ? "today" : fmtShort(d)}" style="flex:1" required maxlength="200"><button class="btn">Add</button></form>
     ${body || `<p class="muted small">${done.length ? "All done for this day. 🎉" : "No tasks for this day."}</p>`}
     ${done.length ? `<details class="small" style="margin-top:6px" ${open.length ? "" : "open"}><summary>${done.length} done</summary>${done.map((a) => `<div class="in-my done"><span class="grow">✓ ${a.area ? esc(a.area) + " · " : a.at ? a.at.slice(0, 5) + " · " : ""}${esc(a.title)}</span><button class="btn sm ghost" data-my="undo" data-id="${a.id}">Undo</button></div>`).join("")}</details>` : ""}`;
