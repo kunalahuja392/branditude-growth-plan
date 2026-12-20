@@ -562,7 +562,7 @@ const chCheer = (n, of) => (n >= of ? "Target smashed! You're on the promotion t
 const CHALLENGES = [{
   title: "Sales challenge", starts: "2026-12-21", weeks: 2, per_week: 10, counts: ["continued"],
   people: ["444037b0-7bf0-4f36-ba1e-e1c7a0d0fa53", "b35da982-ad0c-4857-8ede-042017c593fa", "8739412f-4e5c-4f2a-a8a6-e442a47b226f", "5d32abc6-6b86-4626-9ab3-f6856d94533b", "f899c36f-f3d5-4a5b-8e10-b8d1205f9bbb"],
-  reward: "You were picked for this because you can do it. Hit 10 clients a week for 3 weeks in a row and your promotion is 100% confirmed, as per your internship letter: your stipend goes up to ₹4,000 after just 1 month instead of 2.",
+  reward: "You are among our top 5. We are trusting you with sales, so don't let us down! Hit 10 clients a week for 3 weeks in a row and your promotion is 100% confirmed, as per your internship letter: your stipend goes up to ₹4,000 after just 1 month instead of 2.",
   rule: "Fair play: if the target is missed 2 weeks in a row, you'll move to other work. Add every client you choose to Clients so it counts.",
 }];
 // progress per person and week, worked out from the clients and their status history the signed-in person can see
