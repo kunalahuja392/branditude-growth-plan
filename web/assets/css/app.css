@@ -850,3 +850,4 @@ body.pos-mode{background:#eef0f3}
 .pos-act2 #pos-bill:only-of-type{grid-column:span 2}
 .pos-act2+.pos-more{padding:0 12px 12px}
 @media (max-width:900px){.pos-act2{grid-template-columns:1fr 1fr}}
+.in-cal .lv{background:#e8f0fe;color:#1a56b8}

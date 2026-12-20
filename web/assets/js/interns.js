@@ -98,7 +98,7 @@ function draw() {
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
       const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
-  repBadge().catch(() => {}); mailBadge().catch(() => {}); alertBadge().catch(() => {});
+  repBadge().catch(() => {}); mailBadge().catch(() => {}); reqBadge().catch(() => {}); alertBadge().catch(() => {});
   VIEWS()[S.tab]().catch((e) => (view().innerHTML = empty(esc(e.message))));
 }
 // people added from Excel with a starting password must choose their own before using the portal
@@ -500,10 +500,11 @@ function printQuote(qt, ag) {
 /* ---------------------------------------------------------------- Interns (admin): list, attendance, progress & targets, leaderboard, college report */
 async function vInterns() {
   const el = view(), iv = S.iv;
-  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["att", "Attendance"], ["progress", "Progress & targets"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
+  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
   $$("[data-iv]", el).forEach((b) => (b.onclick = () => { S.iv = b.dataset.iv; vInterns(); }));
   const box = $("#iv");
   if (iv === "att") return vAtt(box);
+  if (iv === "req") return vRequests(box);
   if (iv === "progress") return vProgress(box);
   if (iv === "board") return vBoard(box);
   if (iv === "college") return vCollege(box);
@@ -643,6 +644,12 @@ async function vRules() {
       <h4 style="margin:14px 0 6px">WhatsApp to admin</h4><div class="fields"><div class="field"><label for="ru-an">Admin name</label><input id="ru-an" value="${esc(r.admin_name || "")}"></div><div class="field"><label for="ru-ap">Admin WhatsApp</label><input id="ru-ap" value="${esc(r.admin_phone || "")}"></div>
         <div class="field"><label for="ru-st">Daily summary at</label><input id="ru-st" type="time" value="${r.summary_time || "19:30"}"></div></div>
       <div class="modal-foot" style="justify-content:flex-start"><button class="btn primary" id="ru-save">Save rules</button></div></div>
+    ${r.linked ? `<div class="card"><h3 style="margin-top:0">Late & early passes</h3><p class="small muted">Saved in the Growth Plan attendance module (${esc(r.business_name || "")}). Anything beyond the passes needs your approval: interns request it in the portal (Interns → Leave & late requests).</p>
+      <div class="fields"><div class="field"><label for="pz-g">Grace (minutes, not counted at all)</label><input id="pz-g" type="number" min="0" max="120" value="${r.grace}"></div>
+        <div class="field"><label for="pz-1m">Short pass: up to … min</label><input id="pz-1m" type="number" min="1" value="${r.t1_min}"></div><div class="field"><label for="pz-1d">… on how many days a month</label><input id="pz-1d" type="number" min="0" max="31" value="${r.t1_days}"></div>
+        <div class="field"><label for="pz-2m">Long pass: up to … min</label><input id="pz-2m" type="number" min="1" value="${r.t2_min}"></div><div class="field"><label for="pz-2d">… on how many days a month</label><input id="pz-2d" type="number" min="0" max="31" value="${r.t2_days}"></div></div>
+      <label class="check"><input type="checkbox" id="pz-e" ${r.early_passes ? "checked" : ""}> The same passes apply to leaving early (counted separately)</label>
+      <div class="modal-foot" style="justify-content:flex-start"><button class="btn primary" id="pz-save" type="button">Save passes</button></div></div>` : ""}
     <div class="card"><h3 style="margin-top:0">Growth Plan attendance module</h3>
       ${r.linked ? `<p>Linked to <b>${esc(r.business_name || "")}</b>. Every intern is a staff member there; check-ins are written to its attendance, and its shift time, grace and office location are used here. Changes in either place show in both.</p>` : `<p class="muted">Not linked yet. Link Branditude's own business so interns' attendance uses the Growth Plan staff-attendance module (QR, location, salary reports).</p>`}
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="ru-biz" style="flex:1;min-width:200px"><option value="">Not linked</option>${biz.map((b) => `<option value="${b.id}" ${b.id === r.business_id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select><button class="btn" id="ru-link">${r.linked ? "Change link" : "Link"}</button></div>
@@ -656,6 +663,9 @@ async function vRules() {
     try { await rpc("in_rules_save", { p: { shift_start: $("#ru-s").value, shift_end: $("#ru-e").value, grace: $("#ru-g").value, workdays: $$("[data-wd][aria-pressed=true]", el).map((c) => +c.dataset.wd),
         admin_name: $("#ru-an").value, admin_phone: $("#ru-ap").value, summary_time: $("#ru-st").value, ...(r.linked ? { geo_on: $("#ru-geo").checked, geo_lat: $("#ru-lat").value, geo_lng: $("#ru-lng").value, geo_radius: $("#ru-rad").value } : {}) } });
       toast(r.linked ? "Rules saved here and in the Growth Plan attendance module" : "Rules saved"); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } };
+  $("#pz-save") && ($("#pz-save").onclick = async (e) => { e.target.disabled = true;
+    try { await rpc("in_passes_save", { p: { passes: true, grace: $("#pz-g").value, t1_min: $("#pz-1m").value, t1_days: $("#pz-1d").value, t2_min: $("#pz-2m").value, t2_days: $("#pz-2d").value, early_passes: $("#pz-e").checked, makeup: false } });
+      toast("Passes saved here and in the Growth Plan attendance module"); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
   $("#ru-make") && ($("#ru-make").onclick = async (e) => { if (!(await confirmBox("Create Branditude Global in Growth Plan?", "It's used for interns' attendance: every intern becomes a staff member there and check-ins are saved in its attendance module.", "Create and link"))) return;
     e.target.disabled = true; try { const x = await rpc("in_make_attendance_business", { p_name: "Branditude Global" }); toast(`Linked to ${x.business_name}. ${x.staff_added} interns added as staff.`); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
   $("#ru-link").onclick = async (e) => { e.target.disabled = true; try { const x = await rpc("in_link_business", { p_business: $("#ru-biz").value || null }); toast(x.linked ? `Linked. ${x.staff_added} interns added as staff.` : "Unlinked"); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } };
@@ -747,6 +757,66 @@ function postFeedback(pre = {}) {
       closeModal(); toast(`Feedback posted to ${n} ${n === 1 ? "intern" : "interns"}`); if (S.tab === "feedback") vFeedback(); } catch (x) { err(x.message); btn.disabled = false; } };
 }
 
+/* ---------------------------------------------------------------- Passes and requests */
+const fmtMonth = (m) => new Date(m + "-15").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+const hm = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+const istMin = (iso) => { const s = new Date(iso).toLocaleTimeString("en-GB", { timeZone: IST, hour: "2-digit", minute: "2-digit", hour12: false }); return hm(s); };
+// day by day: late ≤ t1 uses a short pass, ≤ t2 a long pass; same for leaving early; approved days use none
+function passCount(att, r) {
+  const z = { l1: 0, l2: 0, e1: 0, e2: 0, over: [], ok: 0 }, end = hm(r.shift_end);
+  for (const a of [...att].sort((x, y) => (x.day < y.day ? -1 : 1))) {
+    if (!a.check_in) continue;
+    const late = a.late_min || 0;
+    if (late > 0) { if (a.late_ok) z.ok++; else if (late <= r.t1_min && z.l1 < r.t1_days) z.l1++; else if (late <= r.t2_min && z.l2 < r.t2_days) z.l2++; else z.over.push({ day: a.day, what: `late ${late} min` }); }
+    if (a.check_out && r.early_passes) { const early = end - istMin(a.check_out);
+      if (early > (r.grace || 0)) { if (a.early_ok) z.ok++; else if (early <= r.t1_min && z.e1 < r.t1_days) z.e1++; else if (early <= r.t2_min && z.e2 < r.t2_days) z.e2++; else z.over.push({ day: a.day, what: `left ${early} min early` }); } }
+  }
+  return z;
+}
+const bar = (used, of, label) => `<div style="margin:6px 0"><div class="row small" style="justify-content:space-between"><span>${label}</span><b>${of - used} of ${of} left</b></div><div style="height:8px;border-radius:6px;background:var(--line);overflow:hidden"><div style="height:100%;width:${of ? Math.min(100, used / of * 100) : 0}%;background:${used >= of ? "#d9534f" : "#2e9d5b"}"></div></div></div>`;
+function passBars(z, r) {
+  return bar(z.l1, r.t1_days, `Late up to ${r.t1_min} min`) + bar(z.l2, r.t2_days, `Late up to ${r.t2_min} min`) + (r.early_passes ? bar(z.e1, r.t1_days, `Leave early up to ${r.t1_min} min`) + bar(z.e2, r.t2_days, `Leave early up to ${r.t2_min} min`) : "")
+    + (z.over.length ? `<p class="small" style="margin:8px 0 0;color:#b42318"><b>Needs approval:</b> ${z.over.map((o) => `${fmtShort(o.day)} (${o.what})`).join(", ")}. Send a late / early request for these days.</p>` : "")
+    + (z.ok ? `<p class="small muted" style="margin:6px 0 0">${z.ok} day${z.ok > 1 ? "s" : ""} approved by the admin (no pass used).</p>` : "");
+}
+const RQK = { leave: "🌴 Leave", late: "⏰ Late arrival", early: "🏃 Leaving early" }, RQS = { pending: ["Waiting for approval", "warn"], approved: ["Approved", "good"], declined: ["Declined", "bad"], cancelled: ["Cancelled", ""] };
+function reqCard(r, admin) {
+  const st = RQS[r.status] || [r.status, ""];
+  return `<div class="in-mt" style="margin-top:8px"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap"><div><b>${RQK[r.kind]}${admin ? ` · ${esc(nameOf(r.person_id))}` : ""}</b>
+      <div class="small">${fmtShort(r.day_from)}${r.day_to !== r.day_from ? ` – ${fmtShort(r.day_to)}` : ""}${r.minutes ? ` · about ${r.minutes} min` : ""}${r.status === "approved" && r.kind === "leave" ? ` · ${r.paid ? "paid" : "unpaid"} leave` : ""}</div>
+      <div class="small muted" style="white-space:pre-wrap">${esc(r.reason)}</div>${r.admin_note ? `<div class="small"><b>Admin:</b> ${esc(r.admin_note)}</div>` : ""}</div>
+    <div class="row" style="gap:6px;align-items:center"><span class="pill ${st[1]}">${st[0]}</span>
+      ${r.status === "pending" && !admin ? `<button class="btn sm ghost" data-rqx="${r.id}">Cancel</button>` : ""}
+      ${r.status === "pending" && admin ? `<button class="btn sm primary" data-rqa="${r.id}">✓ Approve</button><button class="btn sm ghost" data-rqd="${r.id}">✗ Decline</button>` : ""}</div></div></div>`;
+}
+function requestForm(kind) {
+  const leave = kind === "leave";
+  formModal({ title: leave ? "Request leave" : "Ask to come late or leave early", submitLabel: "Send request",
+    values: { kind: leave ? "leave" : "late", day_from: todayIST(), day_to: todayIST(), minutes: 30 },
+    fields: [...(leave ? [] : [{ key: "kind", label: "What", type: "select", options: [["late", "Come late"], ["early", "Leave early"]] }]),
+      { key: "day_from", label: leave ? "From" : "Date", type: "date", required: true }, ...(leave ? [{ key: "day_to", label: "To", type: "date", required: true }] : [{ key: "minutes", label: "About how many minutes", type: "number", min: 1, max: 600 }]),
+      { key: "reason", label: "Reason", type: "textarea", required: true, full: true, placeholder: leave ? "e.g. college exam, family function" : "e.g. college lecture till 11:30" }],
+    onSave: async (v) => { await rpc("in_request_create", { p: { ...v, kind: leave ? "leave" : v.kind } }); toast("Request sent. You'll see the answer here."); if (S.tab === "myatt") vMyAtt(); } });
+}
+async function vRequests(el) {
+  const rows = await q(sb.from("in_requests").select("*").order("status").order("created_at", { ascending: false }).limit(200));
+  const pend = rows.filter((r) => r.status === "pending"), done = rows.filter((r) => r.status !== "pending");
+  el.innerHTML = `<div class="card"><h3 style="margin:0 0 4px">Waiting for you${pend.length ? ` <span class="pill warn">${pend.length}</span>` : ""}</h3>
+      <p class="small muted" style="margin:0">Approved leave is marked in the Growth Plan attendance as paid or unpaid leave. Approved late / early days don't use a pass and aren't counted.</p>
+      ${pend.length ? pend.map((r) => reqCard(r, true)).join("") : '<p class="small muted" style="margin-top:8px">Nothing waiting.</p>'}</div>
+    ${done.length ? `<div class="card" style="margin-top:12px"><h3 style="margin:0">Earlier requests</h3>${done.map((r) => reqCard(r, true)).join("")}</div>` : ""}`;
+  $$("[data-rqa]", el).forEach((b) => (b.onclick = () => { const r = rows.find((x) => x.id === b.dataset.rqa);
+    formModal({ title: `Approve · ${nameOf(r.person_id)}`, submitLabel: "✓ Approve", values: { paid: true },
+      fields: [...(r.kind === "leave" ? [{ key: "paid", label: "Paid leave (untick for unpaid)", type: "checkbox" }] : []), { key: "note", label: "Note to the intern (optional)", full: true }],
+      onSave: async (v) => { await rpc("in_request_decide", { p_id: r.id, p_ok: true, p_note: v.note || "", p_paid: r.kind === "leave" ? !!v.paid : true }); toast("Approved"); reqBadge(); vRequests(el); } }); }));
+  $$("[data-rqd]", el).forEach((b) => (b.onclick = () => formModal({ title: "Decline request", submitLabel: "Decline", fields: [{ key: "note", label: "Reason (shown to the intern)", required: true, full: true }],
+    onSave: async (v) => { await rpc("in_request_decide", { p_id: b.dataset.rqd, p_ok: false, p_note: v.note }); toast("Declined"); reqBadge(); vRequests(el); } })));
+}
+async function reqBadge() {
+  if (!isMgr()) return; try { const { count } = await sb.from("in_requests").select("id", { count: "exact", head: true }).eq("status", "pending"); S.reqN = count || 0;
+    const a = document.querySelector('.in-tabs a[href="#interns"]'); if (!a) return; a.querySelector(".in-badge")?.remove(); if (S.reqN) a.insertAdjacentHTML("beforeend", `<b class="in-badge">${S.reqN}</b>`); } catch {}
+}
+
 /* ---------------------------------------------------------------- Intern: my attendance */
 async function vMyAtt() {
   const el = view(), p = S.me.person, [y, mo] = S.month.split("-").map(Number), nd = new Date(y, mo, 0).getDate();
@@ -757,9 +827,17 @@ async function vMyAtt() {
   el.innerHTML = `<div class="row" style="gap:8px;margin-bottom:12px;justify-content:space-between;flex-wrap:wrap"><input type="month" id="ma-m" value="${S.month}" style="width:auto" aria-label="Month"><button class="btn sm" id="ma-col">${ico("receipt")} College report</button></div>
     <div class="in-today" style="margin-bottom:12px"><div><b>${present}</b><span>days present</span></div><div><b>${present - late}</b><span>on time</span></div><div><b>${late}</b><span>late</span></div><div><b>${absent}</b><span>absent</span></div><div><b>${h.toFixed(1)}</b><span>hours</span></div></div>
     <div class="card"><div class="in-cal">${WD.map((w) => `<span class="h">${w}</span>`).join("")}${"<span></span>".repeat(first)}${Array.from({ length: nd }, (_, i) => { const day = `${S.month}-${String(i + 1).padStart(2, "0")}`, a = by[day], wd = rules.workdays.includes(new Date(day + "T12:00").getDay());
-      const cls = a?.check_in ? (a.late ? "late" : "ok") : day < d && wd && day >= (p.start_date || "") ? "abs" : !wd ? "off" : "";
-      return `<span class="d ${cls} ${day === d ? "today" : ""}" title="${a?.check_in ? `${tIST(a.check_in)} – ${tIST(a.check_out)}${a.late ? ` · late ${a.late_min} min` : ""}` : ""}"><b>${i + 1}</b>${a?.check_in ? `<small>${tIST(a.check_in)}</small>` : ""}</span>`; }).join("")}</div>
+      const cls = a?.leave ? "lv" : a?.check_in ? (a.late && !a.late_ok ? "late" : "ok") : day < d && wd && day >= (p.start_date || "") ? "abs" : !wd ? "off" : "";
+      return `<span class="d ${cls} ${day === d ? "today" : ""}" title="${a?.check_in ? `${tIST(a.check_in)} – ${tIST(a.check_out)}${a.late ? ` · late ${a.late_min} min` : ""}` : ""}"><b>${i + 1}</b>${a?.leave ? `<small>Leave</small>` : a?.check_in ? `<small>${tIST(a.check_in)}</small>` : ""}</span>`; }).join("")}</div>
       <p class="small muted" style="margin:10px 0 0">Green = on time · Orange = late · Red = absent · Grey = off day. On time means checked in within ${rules.grace} minutes of ${rules.shift_start}.</p></div>`;
+  const pz = passCount(att, rules), reqs = await q(sb.from("in_requests").select("*").eq("person_id", p.id).order("created_at", { ascending: false }).limit(30));
+  el.insertAdjacentHTML("beforeend", `<div class="in-dash" style="margin-top:12px"><div class="card"><h3 style="margin:0 0 4px">Late & early passes · ${fmtMonth(S.month)}</h3>
+      ${rules.passes ? `<p class="small muted" style="margin:0 0 10px">Office ${rules.shift_start}–${rules.shift_end}. Each month you can come up to ${rules.t1_min} min late on ${rules.t1_days} days and up to ${rules.t2_min} min late on ${rules.t2_days} more days${rules.early_passes ? ", and the same for leaving early" : ""}. Anything more needs approval: send a request below.</p>
+      ${passBars(pz, rules)}` : `<p class="small muted">Passes are not switched on.</p>`}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">My requests</h3><span class="row" style="gap:6px"><button class="btn sm primary" data-rq="leave">＋ Request leave</button><button class="btn sm" data-rq="late">Late / early approval</button></span></div>
+      ${reqs.length ? reqs.map((r) => reqCard(r, false)).join("") : '<p class="small muted" style="margin-top:8px">No requests yet. Ask for leave or for approval to come late or leave early here; the admin approves it in the portal.</p>'}</div></div>`);
+  $$("[data-rq]", el).forEach((b) => (b.onclick = () => requestForm(b.dataset.rq)));
+  $$("[data-rqx]", el).forEach((b) => (b.onclick = async () => { await rpc("in_request_cancel", { p_id: b.dataset.rqx }); toast("Request cancelled"); vMyAtt(); }));
   $("#ma-m").onchange = (e) => { S.month = e.target.value; vMyAtt(); };
   $("#ma-col").onclick = () => { S.tab = "college"; draw(); };
 }

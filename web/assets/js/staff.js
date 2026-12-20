@@ -119,6 +119,7 @@ const RULE_GROUPS = [
     { key: "late_t1_days", label: "… allowed on how many days a month", type: "number", min: 0, help: "e.g. 4" },
     { key: "late_t2_min", label: "Second pass: up to … minutes late", type: "number", min: 1, help: "e.g. 30" },
     { key: "late_t2_days", label: "… allowed on how many more days", type: "number", min: 0, help: "e.g. 4" },
+    { key: "early_passes", label: "Late passes also apply to leaving early (same minutes and days, counted separately)", type: "checkbox" },
     { key: "late_makeup", label: "Late minutes can be made up by staying after shift that day or any later day (otherwise cut per minute)", type: "checkbox" },
   ]],
   ["Half day & absent", "Day-wise cuts whole or half days. Hour-wise cuts exactly the hours someone was short.", [

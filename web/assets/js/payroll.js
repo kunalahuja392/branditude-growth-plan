@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   paid_weekly_off: true, paid_holidays: true, sandwich_rule: false, offday_work_pay: true,
   overtime_on: false, overtime_after_min: 30, overtime_multiplier: 1, missed_checkout: "full",
   // late passes (late_rule "passes"): ≤ t1 min allowed t1 days, ≤ t2 min allowed t2 days; other late minutes are owed (made up later or cut)
-  late_t1_min: 15, late_t1_days: 4, late_t2_min: 30, late_t2_days: 4, late_makeup: true,
+  late_t1_min: 15, late_t1_days: 4, late_t2_min: 30, late_t2_days: 4, late_makeup: true, early_passes: false,
   ot_needs_approval: false, offday_needs_approval: false,
 };
 
@@ -61,6 +61,7 @@ export function classifyDay(st, staff, rec, { date, today, isOff, isHol }) {
   const d = { ...base, inTime: tin.min, outTime: out ? out.min : null, offWork: isOff || isHol };
   const lateRaw = tin.min - sh.start;
   d.late = lateRaw > (+st.grace_minutes || 0) ? lateRaw : 0;
+  if (rec?.late_ok && d.late) { d.lateOk = d.late; d.late = 0; }   // approved by the admin: not counted
 
   if (!out) {
     if (date === today) return { ...d, code: "P", inProgress: true };
@@ -75,6 +76,7 @@ export function classifyDay(st, staff, rec, { date, today, isOff, isHol }) {
   const outMin = out.min + (out.date > tin.date ? 1440 : 0);
   const earlyRaw = sh.end - outMin;
   d.early = st.count_early_leave && earlyRaw > (+st.early_grace_minutes || 0) ? earlyRaw : 0;
+  if (rec?.early_ok && d.early) { d.earlyOk = d.early; d.early = 0; }
   d.after = Math.max(0, outMin - sh.end);   // stayed past shift end (used for make-up time and OT under late passes)
   const extra = worked - sh.expected;
   d.ot = extra >= (+st.overtime_after_min || 0) && extra > 0 ? extra : 0;
@@ -122,7 +124,7 @@ export function computeStaffMonth({ settings, staff, records = [], holidays = []
   const excess = lateDays.slice(+st.late_allowed || 0);
   const passes = st.late_rule === "passes";
   // Late passes: go day by day. Owed minutes are made up by staying past shift end that day or later; what is left is cut per minute.
-  const pz = { t1: +st.late_t1_days || 0, t2: +st.late_t2_days || 0, used1: 0, used2: 0, owed: 0, counted: 0, made: 0 };
+  const pz = { t1: +st.late_t1_days || 0, t2: +st.late_t2_days || 0, used1: 0, used2: 0, eused1: 0, eused2: 0, owed: 0, counted: 0, made: 0 };
   let otMin = 0, otPendMin = 0;
   const otPays = (d) => !st.ot_needs_approval || d.otOk;
   if (passes) {
@@ -133,7 +135,11 @@ export function computeStaffMonth({ settings, staff, records = [], holidays = []
         else if (d.late <= (+st.late_t2_min || 0) && pz.used2 < pz.t2) { pz.used2++; d.pass = 2; }
         else { pz.owed += d.late; pz.counted += d.late; d.owedMin = d.late; }
       }
-      if (d.early > 0) { pz.owed += d.early; pz.counted += d.early; d.owedMin = (d.owedMin || 0) + d.early; }
+      if (d.early > 0) {
+        if (st.early_passes && d.early <= (+st.late_t1_min || 0) && pz.eused1 < pz.t1) { pz.eused1++; d.epass = 1; }
+        else if (st.early_passes && d.early <= (+st.late_t2_min || 0) && pz.eused2 < pz.t2) { pz.eused2++; d.epass = 2; }
+        else { pz.owed += d.early; pz.counted += d.early; d.owedMin = (d.owedMin || 0) + d.early; }
+      }
       if (d.inProgress) continue;
       let ex = d.after || 0;
       if (st.late_makeup && pz.owed > 0 && ex > 0) { const u = Math.min(pz.owed, ex); pz.owed -= u; ex -= u; pz.made += u; d.madeUp = u; }
@@ -204,7 +210,7 @@ export function computeStaffMonth({ settings, staff, records = [], holidays = []
   return {
     staffId: staff.id, name: staff.name, payType: type, rate, basis, dayRate: r2(dayRate), hourRate: r2(hourRate), expectedHours: r2(sh.expected / 60),
     days, counts: c, lateCount: lateDays.length, lateAllowed: +st.late_allowed, latePenalty: r2(latePenalty), otHours: r2(otMin / 60), otPay: r2(otPay), otPendingHours: r2(otPendMin / 60), offdayPending,
-    passes: passes ? { used1: pz.used1, t1: pz.t1, used2: pz.used2, t2: pz.t2, owedMin: pz.owed, countedMin: pz.counted, madeUpMin: pz.made } : null,
+    passes: passes ? { used1: pz.used1, t1: pz.t1, used2: pz.used2, t2: pz.t2, eused1: pz.eused1, eused2: pz.eused2, owedMin: pz.owed, countedMin: pz.counted, madeUpMin: pz.made } : null,
     shortHours: r2(shortMin / 60), workedHours: r2(workedMin / 60), offdayWorked, lines, net, inProgress: dates.some((d) => d >= today),
   };
 }

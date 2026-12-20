@@ -60,4 +60,8 @@ t("off day worked without approval → no extra pay; approved → extra day", ()
   const b = run(full({ [sun]: rec(sun, "10:00", "19:00", { offday_approved: true }) }), P); assert.equal(b.offdayWorked, 1); assert.equal(b.net, 31000); });
 t("pre-approved off day with no check-in yet stays a weekly off", () => { const sun = "2026-11-08"; const r = run(full({ [sun]: { staff_id: "s1", day: sun, offday_approved: true } }), P); assert.equal(r.counts.WO, 5); assert.equal(r.net, 30000); });
 
+t("approved late (late_ok) is not counted and uses no pass", () => { const r = run(full({ [workdays[0]]: rec(workdays[0], "10:50", "19:00", { late_ok: true }) }), P); assert.equal(r.passes.used1 + r.passes.used2, 0); assert.equal(r.latePenalty, 0); });
+t("early passes: 4 × leave 12 min early + 4 × 25 min early → no cut", () => { const e = Object.fromEntries([...workdays.slice(0, 4).map((d) => [d, rec(d, "10:00", "18:48")]), ...workdays.slice(4, 8).map((d) => [d, rec(d, "10:00", "18:35")])]); const r = run(full(e), { ...P, early_passes: true, count_early_leave: true, early_grace_minutes: 0, late_makeup: false }); assert.equal(r.passes.eused1, 4); assert.equal(r.passes.eused2, 4); assert.equal(r.latePenalty, 0); });
+t("early leaving beyond passes is cut", () => { const e = Object.fromEntries(workdays.slice(0, 9).map((d) => [d, rec(d, "10:00", "18:48")])); const r = run(full(e), { ...P, early_passes: true, count_early_leave: true, early_grace_minutes: 0, late_makeup: false }); assert.equal(r.passes.owedMin, 12); });
+
 console.log(`\n${n} payroll tests passed`);
