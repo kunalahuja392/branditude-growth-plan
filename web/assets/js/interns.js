@@ -16,7 +16,7 @@ const main = $("#in-main");
 const S = { me: null, tab: "", people: [], groups: [], tasksView: "mine", taskKind: "", files: [], month: todayIST().slice(0, 7), cf: "", day: todayIST(), iv: "people" };
 const PRI = { high: ["High", "bad"], normal: ["Normal", "info"], low: ["Low", ""] };
 const STATUS = { todo: "To do", doing: "Working on it", review: "Submitted", done: "Done" };
-const KIND = { pending: ["Pending", "warn"], in_progress: ["In progress", "info"], overdue: ["Overdue", "bad"], completed: ["Completed", "good"] };
+const KIND = { pending: ["Pending", "warn"], in_progress: ["In progress", "info"], overdue: ["Delayed", "bad"], completed: ["Completed", "good"] };
 const RSTAT = { pending: ["Waiting for approval", "warn"], approved: ["Approved ✓", "good"], returned: ["Sent back", "bad"] };
 const CST = [["validated", "Validated", ""], ["demo_booked", "Demo booked", "info"], ["free_trial", "Free trial accepted", "info"], ["followed_up", "Followed up", "warn"],
   ["quotation", "Quotation (pricing explained)", "warn"], ["continued", "Continued", "good"], ["dropped", "Dropped", "bad"]];
@@ -27,7 +27,7 @@ const myId = () => S.me?.person?.id || null;
 const nameOf = (id) => S.people.find((p) => p.id === id)?.name || "—";
 const grpOf = (id) => S.groups.find((g) => g.id === id);
 const grpLabel = (id) => { const g = grpOf(id); return g ? `Group ${g.no}${g.name ? " · " + g.name : ""}` : ""; };
-const kindOf = (t) => (t.status === "done" ? "completed" : t.due_date && t.due_date < todayIST() ? "overdue" : t.status === "doing" || t.status === "review" ? "in_progress" : "pending");
+const kindOf = (t) => (t.status === "done" ? "completed" : (t.delays > 0 && t.status !== "review") || (t.due_date && t.due_date < todayIST()) ? "overdue" : t.status === "doing" || t.status === "review" ? "in_progress" : "pending");
 const hrefOf = (u) => (/^https?:\/\//i.test(u) ? u : "https://" + u);
 const waLink = (ph, txt = "") => { const d = String(ph || "").replace(/\D/g, ""); return d ? `https://wa.me/${d.length === 10 ? "91" + d : d}${txt ? "?text=" + encodeURIComponent(txt) : ""}` : ""; };
 const empty = (t) => `<div class="card empty">${t}</div>`;
@@ -229,7 +229,7 @@ async function signed(path) { if (urlCache[path]) return urlCache[path]; const {
 function taskCard(t, view, subs = []) {
   const mine = t.person_id === myId(), sent = t.created_by === S.uid, k = kindOf(t), canReview = t.status === "review" && (isMgr() || sent);
   return `<article class="card in-task st-${t.status} k-${k}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start">
-      <div><b>${esc(t.title)}</b><div class="small muted">${view !== "mine" ? `For ${esc(nameOf(t.person_id))} · ` : ""}${t.group_id ? esc(grpLabel(t.group_id)) + " · " : ""}${t.start_date ? `start ${fmtShort(t.start_date)} · ` : ""}${t.due_date ? `due ${fmtShort(t.due_date)}` : "no deadline"}${t.points ? ` · ${t.points} pts` : ""}</div></div>
+      <div><b>${esc(t.title)}</b><div class="small muted">${view !== "mine" ? `For ${esc(nameOf(t.person_id))} · ` : ""}${t.group_id ? esc(grpLabel(t.group_id)) + " · " : ""}${t.start_date ? `start ${fmtShort(t.start_date)} · ` : ""}${t.due_date ? `due ${fmtShort(t.due_date)}` : "no deadline"}${t.delays > 0 && t.status !== "done" ? ` · <b style="color:#b42318">delayed ${t.delays} day${t.delays > 1 ? "s" : ""} (was due ${fmtShort(t.first_due)})</b>` : ""}${t.points ? ` · ${t.points} pts` : ""}</div></div>
       <div class="row" style="gap:6px">${PRI[t.priority][1] && t.priority !== "normal" ? `<span class="pill ${PRI[t.priority][1]}">${PRI[t.priority][0]}</span>` : ""}${t.hidden && t.start_date > todayIST() ? `<span class="pill" title="Interns see this task only from ${fmtShort(t.start_date)}">🙈 Hidden till ${fmtShort(t.start_date)}</span>` : ""}<span class="pill ${KIND[k][1]}">${KIND[k][0]}</span></div></div>
     ${t.details ? `<p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(t.details)}</p>` : ""}
     ${t.transcript ? `<details class="small" style="margin-top:6px"><summary>Voice note transcript</summary><p style="white-space:pre-wrap;margin:4px 0 0">${esc(t.transcript)}</p></details>` : ""}
@@ -259,9 +259,26 @@ async function hydrateFiles(root) {
     box.innerHTML = (await Promise.all(files.map(async (f) => { const u = await signed(f.path); if (!u) return "";
       return f.kind === "photo" ? `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Photo" loading="lazy"></a>` : `<audio controls preload="none" src="${esc(u)}"></audio>`; }))).join(""); }
 }
+// admin: interns down the side, days across, each cell = that intern's tasks for the day (Delayed in red)
+async function vBoard(el) {
+  const wk = S.boardWeek || (() => { const t = todayIST(), d = new Date(t + "T12:00").getDay(); return addDays(t, d === 0 ? -6 : 1 - d); })(), days = Array.from({ length: 7 }, (_, i) => addDays(wk, i));
+  const list = await q(sb.from("in_tasks").select("id,person_id,title,status,due_date,start_date,delays,first_due,hidden,parent_id").or(`and(due_date.gte.${days[0]},due_date.lte.${days[6]}),and(due_date.is.null,start_date.gte.${days[0]},start_date.lte.${days[6]})`).limit(2000));
+  const people = S.people.filter((p) => p.role !== "mentor").sort((a, b) => a.name.localeCompare(b.name)), dayOf = (t) => t.due_date || t.start_date;
+  const col = (t) => t.status === "done" ? "#e7f6ec" : t.status === "review" ? "#e8f0fe" : t.delays > 0 ? "#fde8e8" : "#fff8ec";
+  const cell = (pid, d) => list.filter((t) => t.person_id === pid && dayOf(t) === d).map((t) => `<div class="small" style="background:${col(t)};border-radius:6px;padding:3px 6px;margin:2px 0" title="${esc(t.title)}">${t.status === "done" ? "✓ " : t.status === "review" ? "⏳ " : t.delays > 0 ? `⚠️ +${t.delays}d ` : ""}${esc(t.title.slice(0, 48))}</div>`).join("");
+  const tot = (d) => { const x = list.filter((t) => dayOf(t) === d); return `${x.filter((t) => t.status === "done").length}/${x.length}`; };
+  el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:6px"><button class="btn sm" data-tv="all">‹ Back to tasks</button></div>
+      <div class="row" style="gap:6px"><button class="btn sm" data-bw="-7">‹</button><b>Week of ${fmtShort(days[0])}</b><button class="btn sm" data-bw="7">›</button>${S.boardWeek ? `<button class="btn sm ghost" data-bw="0">This week</button>` : ""}</div></div>
+    <p class="small muted" style="margin:0 0 8px">✓ done · ⏳ submitted, waiting for review · ⚠️ delayed (moved from an earlier day) · yellow = pending. Tasks not finished on their day move to the next day by themselves.</p>
+    <div class="table-wrap" style="overflow:auto"><table style="min-width:900px"><thead><tr><th>Intern</th>${days.map((d) => `<th class="${d === todayIST() ? "today" : ""}">${WD[new Date(d + "T12:00").getDay()]} ${+d.slice(8)}<div class="small muted">${tot(d)} done</div></th>`).join("")}</tr></thead>
+      <tbody>${people.map((p) => `<tr><td><b>${esc(p.name)}</b>${list.some((t) => t.person_id === p.id && t.delays > 0 && t.status !== "done" && t.status !== "review") ? ' <span class="pill bad">Delayed</span>' : ""}</td>${days.map((d) => `<td style="vertical-align:top">${cell(p.id, d)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  $$("[data-tv]", el).forEach((b) => (b.onclick = () => { S.tasksView = b.dataset.tv; vTasks(); }));
+  $$("[data-bw]", el).forEach((b) => (b.onclick = () => { S.boardWeek = +b.dataset.bw ? addDays(wk, +b.dataset.bw) : null; vTasks(); }));
+}
 async function vTasks() {
   const el = view(), v = S.tasksView === "mine" && !myId() ? "all" : S.tasksView, kf = S.taskKind, gf = S.taskGroup || "";
   if (v === "my") return vMyOwn(el);
+  if (v === "board") return vBoard(el);
   let qy = sb.from("in_tasks").select("*").order("created_at", { ascending: false }).limit(500);
   if (v === "mine") qy = qy.eq("person_id", myId());
   if (v === "sent") qy = qy.eq("created_by", S.uid);
@@ -270,7 +287,7 @@ async function vTasks() {
   const list = await q(qy), shown = kf ? list.filter((t) => kindOf(t) === kf) : list.filter((t) => t.status !== "done"), done = kf ? [] : list.filter((t) => t.status === "done");
   const cnt = (k) => list.filter((t) => kindOf(t) === k).length;
   el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-      <div class="seg" role="group" aria-label="Which tasks">${[["mine", "For me"], ...(isMgr() ? [["my", "My own tasks"], ["all", "All tasks"], ["review", "To review"]] : []), ["sent", "Sent by me"]].filter(([k]) => k !== "mine" || myId()).map(([k, l]) => `<button type="button" data-tv="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
+      <div class="seg" role="group" aria-label="Which tasks">${[["mine", "For me"], ...(isMgr() ? [["my", "My own tasks"], ["all", "All tasks"], ["board", "By intern & day"], ["review", "To review"]] : []), ["sent", "Sent by me"]].filter(([k]) => k !== "mine" || myId()).map(([k, l]) => `<button type="button" data-tv="${k}" aria-pressed="${v === k}">${l}</button>`).join("")}</div>
       <div class="row" style="gap:8px">${isMgr() ? `<button class="btn" id="tk-groups">Groups</button>` : ""}<button class="btn primary" id="tk-new">${ico("plus")} ${isMgr() ? "Assign task" : "New task"}</button></div></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px"><div class="chips">${[["", "Open"], ...Object.entries(KIND).map(([k, [l]]) => [k, `${l} ${cnt(k)}`])].map(([k, l]) => `<button type="button" class="chip" data-kf="${k}" aria-pressed="${kf === k}">${l}</button>`).join("")}</div>
       ${isMgr() && S.groups.length ? `<select id="tk-g" style="width:auto" aria-label="Group"><option value="">All groups</option>${S.groups.map((g) => `<option value="${g.id}" ${gf === g.id ? "selected" : ""}>${esc(grpLabel(g.id))}</option>`).join("")}</select>` : ""}</div>
