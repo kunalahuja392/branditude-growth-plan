@@ -393,11 +393,19 @@ def coaching():
       ("A page for every parent", "A private link with attendance %, test results, fees due with a UPI pay button, timetable and receipts. No app or login for parents."),
       ("Front desk without the fees", "Give staff the front desk (students, attendance, enquiries, tests) and keep fees and receipts to people you choose."),
       ("Online admission form", "Your own admission link and QR. Students fill it on the phone and land in Enquiries with a follow-up date."),
+      ("Hindi, English & 9 more languages", "The student app and parent link in Hindi, English, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi or Urdu. WhatsApp messages go in the parent's language too."),
+      ("Automatic WhatsApp & SMS", "Absent alerts, fee reminders with a pay link, results, homework and birthday wishes go out by themselves. SMS for parents not on WhatsApp (credits extra)."),
+      ("Documents & scholarships", "Birth certificate, Aadhaar and previous TC stored per student. Scholarships and waivers adjusted against fees automatically."),
+      ("Sign in with Google", "Teachers, staff and parents sign in with one tap. No passwords to forget."),
       ("Teacher attendance & salary", "Teachers check in on their phone. Salary works itself out from attendance, with advances and deductions. (Pro)"),
       ("Reward points & referrals", "Students earn points for paying on time and for bringing friends, and redeem them on fees. (Pro)"),
       ("Accounts & GST", "Fees, rent, salaries and expenses in one place, with profit and GST reports. (Pro)"),
+      ("Chat with teachers", "One-to-one chat between students or parents and teachers, plus batch groups for doubts. (Pro)"),
+      ("Posters & coupons", "Ready posters for results, admissions and festivals with your logo, and discount coupons for courses. (Pro)"),
+      ("WhatsApp AI follow-ups", "AI answers enquiries on WhatsApp about fees, timings and batches, and books demo classes. (Pro)"),
+      ("Hiring teachers", "Openings, applications and interviews; hired teachers move straight into staff. (Pro)"),
       ("Syllabus & lesson plans", "Chapters per batch; teachers mark what was taught, you see completion %. (Pro)"),
-      ("Your own website & app", "A website and Android app under your institute's name, with fees, notes, tests and push notifications. (Premium)"),
+      ("Your own website & app", "A website plus Android and iPhone apps under your institute's name on Play Store and App Store, with fees, notes, tests and push notifications. (Premium)"),
       ("Online tests & test series", "MCQ and written tests on the phone with a timer, auto marks, rank and topic-wise analysis. Sell test series to outside students under your brand. (Premium)"),
       ("AI paper checking", "Photograph answer sheets; AI marks each answer against your model answer with step-wise scores and feedback. Teachers review before it's final. (Premium)"),
       ("Question paper maker", "Pick chapters, marks and difficulty; get a printable paper with answers from our question bank. (Premium)"),
@@ -415,7 +423,7 @@ def coaching():
 <section class="hero" style="padding:72px 0 88px;background:linear-gradient(180deg,#eef2fd,#fff)"><div class="wrap" style="grid-template-columns:1fr">
   <div><span class="kicker" style="color:#2f4fb8"><span class="dot" style="background:#2f4fb8;color:#fff;width:32px;height:32px;border-radius:10px">{ICON["grad"]}</span>Coaching & tuition class software</span>
   <h1 style="max-width:18ch">Fees on time, attendance in seconds, parents kept in the loop.</h1>
-  <p class="lede" style="margin-top:20px">For coaching centres, tuition classes and academies. Batches, admissions, fees with receipts, attendance, tests, teacher salary and accounts, up to your own app with online test series and AI paper checking. We set it up for you.</p>
+  <p class="lede" style="margin-top:20px">For coaching centres, tuition classes and academies. Batches, admissions, fees with receipts, attendance, tests, teacher salary and accounts, up to your own Android and iPhone app with online test series and AI paper checking. In Hindi, English and 9 more languages. We set it up for you.</p>
   <div class="cta"><a class="btn primary" href="#cplans">See the 3 plans</a><a class="btn line" href="/demo?for=coaching">Book a free demo</a></div></div>
 </div></section>
 <section><div class="wrap"><div class="sec-head"><h2>What it fixes</h2></div><div class="feat-grid">{pg}</div></div></section>
@@ -454,7 +462,12 @@ def school():
       ("Admissions desk", "Every admission enquiry with its source and follow-up date, so walk-ins in admission season turn into admissions."),
       ("A link for every parent", "Attendance, marks, report card, homework, bus details, fees due and receipts on one private page. No app to install, no login."),
       ("Staff see only their part", "Give teachers attendance, homework and marks. Keep fees and receipts to the accounts desk."),
-      ("Timetable & substitutes", "Period-wise timetable for every section and teacher, clashes flagged, and a free teacher picked as substitute when someone is absent."),
+      ("Automatic timetable & substitutes", "The timetable generator builds the whole school's period-wise timetable; edit by hand with clashes flagged, and a free teacher is picked as substitute when someone is absent."),
+      ("Hindi, English & 9 more languages", "The parent link and app in Hindi, English, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi or Urdu. WhatsApp messages go in the parent's language too."),
+      ("Automatic WhatsApp & SMS", "Absent alerts, fee reminders with a pay link, results, homework and birthday wishes go out by themselves. SMS for parents not on WhatsApp (credits extra)."),
+      ("Documents & scholarships", "Birth certificate, Aadhaar and previous TC stored per student. Scholarships and waivers adjusted against fees automatically."),
+      ("Sign in with Google", "Teachers, staff and parents sign in with one tap. No passwords to forget."),
+
       ("Library", "Book catalogue with barcodes, issue and return in two taps, due dates, fines and overdue reminders."),
       ("Calendar, events & PTM", "Holidays and events for the year, PTM slots parents book from their link, and an event photo gallery."),
       ("Online admission form", "Your own admission link and QR. Parents fill details, upload documents and pay the registration fee online."),
@@ -462,11 +475,16 @@ def school():
       ("Staff attendance & salary", "Teachers check in by QR, phone or biometric machine. Salary works itself out from attendance. (Pro)"),
       ("Accounts & GST", "Fees, salaries and expenses in one place, with profit and GST reports. (Pro)"),
       ("Advance-fee rewards & loyalty", "Parents who pay months ahead earn credit on the next fee. (Pro)"),
+      ("Chat with teachers", "One-to-one chat between parents or students and teachers, with chat hours the school sets. (Pro)"),
+      ("Canteen & cashless card", "Canteen billing; parents top up the card online, set a daily limit and see what their child bought. (Pro)"),
+      ("RFID ID cards", "One card for gate attendance with a WhatsApp to parents, library, canteen and the bus. (Pro)"),
+      ("Hiring & alumni", "Job openings with applications and interviews; passed-out students move to an alumni list. (Pro)"),
+      ("WhatsApp AI follow-ups", "AI answers admission enquiries on WhatsApp and books campus visits; you can take over any time. (Pro)"),
       ("Hostel", "Rooms and beds, hostel and mess fees every month, night attendance and out-pass. (Pro)"),
       ("Live bus tracking", "Parents see the bus on a map with a 'bus is near' alert, using the driver's phone: no GPS device to buy. (Pro)"),
       ("Inventory & assets", "Sell books and uniforms with a bill, track stock, and keep an asset register. (Pro)"),
       ("Syllabus & lesson plans", "Teachers mark what was taught each day; the principal sees syllabus completion %. (Pro)"),
-      ("School website & own app", "A website on your own domain and an Android app with your name for parents, students and teachers, with push notifications. (Premium)"),
+      ("School website & own app", "A website on your own domain and Android and iPhone apps under your school's name on Play Store and App Store, for parents, students and teachers, with push notifications. (Premium)"),
       ("Online tests & AI paper checking", "Online tests with auto marks and rank. Photograph answer sheets and AI marks them against your model answer; teachers review before it's final. (Premium)"),
       ("Question paper maker", "Pick chapters, marks and difficulty; get a printable paper with your school's name from our question bank. (Premium)"),
       ("Notes, videos & live classes", "Study material and recorded lectures by class, live classes, flashcards and practice questions. (Premium)"),
@@ -483,7 +501,7 @@ def school():
 <section class="hero" style="padding:72px 0 88px;background:linear-gradient(180deg,#eaf5ef,#fff)"><div class="wrap" style="grid-template-columns:1fr">
   <div><span class="kicker" style="color:#1f7a4d"><span class="dot" style="background:#1f7a4d;color:#fff;width:32px;height:32px;border-radius:10px">{ICON["grad"]}</span>School management software</span>
   <h1 style="max-width:19ch">Fees collected online, report cards in minutes, parents always informed.</h1>
-  <p class="lede" style="margin-top:20px">For pre-schools, K-12 schools and colleges. Admissions, fees with online payment, attendance, exams and report cards, timetable, library, transport, staff salary and accounts, up to your own website and app with AI paper checking. We set it up with your fee structure.</p>
+  <p class="lede" style="margin-top:20px">For pre-schools, K-12 schools and colleges. Admissions, fees with online payment, attendance, exams and report cards, timetable, library, transport, staff salary and accounts, up to your own website, Android and iPhone app with AI paper checking. In Hindi, English and 9 more languages. We set it up with your fee structure.</p>
   <div class="cta"><a class="btn primary" href="#splans">See the 3 plans</a><a class="btn line" href="/demo?for=school">Book a free demo</a></div></div>
 </div></section>
 <section><div class="wrap"><div class="sec-head"><h2>What it fixes</h2></div><div class="feat-grid">{pg}</div></div></section>

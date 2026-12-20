@@ -10,7 +10,7 @@ export const AREA_OF = {
   plan: "settings", profile: "settings", team: "settings",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "g_reports", gsetup: "settings",
   cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cenq: "classes", ctests: "classes", cfees: "c_fees", sclasses: "classes", sadv: "c_fees", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", sfeeset: "c_fees",
-  ...Object.fromEntries(["etime","eadm","ecal","elib","egate","eimport","ehostel","egps","estock","eplan","epoll","esite","eonline","eai","epaper","elms"].map((r) => [r, "classes"])),
+  ...Object.fromEntries(["etime","eadm","ecal","elib","egate","eimport","ehostel","egps","estock","eplan","epoll","esite","eonline","eai","epaper","elms","elang","eauto","edocs","egoogle","echat","ecanteen","erfid","ealumni","ehire","eposter","eleads"].map((r) => [r, "classes"])),
 };
 export const AREAS = [
   ["customers", "Customers & visits", "Log visits, scan loyalty cards, customers, offers, feedback"],
