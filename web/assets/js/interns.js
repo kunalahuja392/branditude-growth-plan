@@ -260,7 +260,7 @@ async function hydrateFiles(root) {
       return f.kind === "photo" ? `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Photo" loading="lazy"></a>` : `<audio controls preload="none" src="${esc(u)}"></audio>`; }))).join(""); }
 }
 // admin: interns down the side, days across, each cell = that intern's tasks for the day (Delayed in red)
-async function vBoard(el) {
+async function vTaskBoard(el) {
   const wk = S.boardWeek || (() => { const t = todayIST(), d = new Date(t + "T12:00").getDay(); return addDays(t, d === 0 ? -6 : 1 - d); })(), days = Array.from({ length: 7 }, (_, i) => addDays(wk, i));
   const list = await q(sb.from("in_tasks").select("id,person_id,title,status,due_date,start_date,delays,first_due,hidden,parent_id").or(`and(due_date.gte.${days[0]},due_date.lte.${days[6]}),and(due_date.is.null,start_date.gte.${days[0]},start_date.lte.${days[6]})`).limit(2000));
   const people = S.people.filter((p) => p.role !== "mentor").sort((a, b) => a.name.localeCompare(b.name)), dayOf = (t) => t.due_date || t.start_date;
@@ -278,7 +278,7 @@ async function vBoard(el) {
 async function vTasks() {
   const el = view(), v = S.tasksView === "mine" && !myId() ? "all" : S.tasksView, kf = S.taskKind, gf = S.taskGroup || "";
   if (v === "my") return vMyOwn(el);
-  if (v === "board") return vBoard(el);
+  if (v === "board") return vTaskBoard(el);
   let qy = sb.from("in_tasks").select("*").order("created_at", { ascending: false }).limit(500);
   if (v === "mine") qy = qy.eq("person_id", myId());
   if (v === "sent") qy = qy.eq("created_by", S.uid);
