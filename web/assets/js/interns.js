@@ -82,9 +82,9 @@ async function boot() {
 }
 const TABS = () => isMgr()
   ? [["dash", "Dashboard", "dash"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["interns", "Interns", "users"],
-     ["calendar", "Calendar", "book"], ["reports", "Daily reports", "receipt"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
-  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"]];
-const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege });
+     ["calendar", "Calendar", "book"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
+  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
+const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback });
 function draw() {
   const p = S.me.person;
   if (!TABS().some((t) => t[0] === S.tab) && S.tab !== "college") S.tab = TABS()[0][0];
@@ -214,7 +214,7 @@ function taskCard(t, view, subs = []) {
   const mine = t.person_id === myId(), sent = t.created_by === S.uid, k = kindOf(t), canReview = t.status === "review" && (isMgr() || sent);
   return `<article class="card in-task st-${t.status} k-${k}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start">
       <div><b>${esc(t.title)}</b><div class="small muted">${view !== "mine" ? `For ${esc(nameOf(t.person_id))} · ` : ""}${t.group_id ? esc(grpLabel(t.group_id)) + " · " : ""}${t.start_date ? `start ${fmtShort(t.start_date)} · ` : ""}${t.due_date ? `due ${fmtShort(t.due_date)}` : "no deadline"}${t.points ? ` · ${t.points} pts` : ""}</div></div>
-      <div class="row" style="gap:6px">${PRI[t.priority][1] && t.priority !== "normal" ? `<span class="pill ${PRI[t.priority][1]}">${PRI[t.priority][0]}</span>` : ""}<span class="pill ${KIND[k][1]}">${KIND[k][0]}</span></div></div>
+      <div class="row" style="gap:6px">${PRI[t.priority][1] && t.priority !== "normal" ? `<span class="pill ${PRI[t.priority][1]}">${PRI[t.priority][0]}</span>` : ""}${t.hidden && t.start_date > todayIST() ? `<span class="pill" title="Interns see this task only from ${fmtShort(t.start_date)}">🙈 Hidden till ${fmtShort(t.start_date)}</span>` : ""}<span class="pill ${KIND[k][1]}">${KIND[k][0]}</span></div></div>
     ${t.details ? `<p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(t.details)}</p>` : ""}
     ${t.transcript ? `<details class="small" style="margin-top:6px"><summary>Voice note transcript</summary><p style="white-space:pre-wrap;margin:4px 0 0">${esc(t.transcript)}</p></details>` : ""}
     ${(t.files || []).length ? `<div class="in-files" data-files='${esc(JSON.stringify(t.files))}'></div>` : ""}
@@ -295,6 +295,7 @@ function newTask(pre = {}) {
       <div class="field" id="nt-trw" hidden><label for="nt-tr">Voice note transcript</label><textarea id="nt-tr" rows="3"></textarea></div>
       <div id="nt-att" class="in-att"></div>
       <div class="fields"><div class="field"><label for="nt-start">Start date</label><input id="nt-start" type="date" value="${todayIST()}"></div><div class="field"><label for="nt-due">Deadline</label><input id="nt-due" type="date"></div>
+        ${mgr ? `<label class="check" id="nt-hidw" style="grid-column:1/-1" hidden><input type="checkbox" id="nt-hid"> <span>🙈 Hide until the start date: interns see it (and get the WhatsApp) only on that day</span></label>` : ""}
         <div class="field"><label for="nt-pr">Priority</label><select id="nt-pr"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div>
         ${mgr ? `<div class="field"><label for="nt-pts">Points</label><input id="nt-pts" type="number" min="0" max="1000" value="10"></div>` : ""}
         <div class="field" style="grid-column:1/-1"><label for="nt-link">Link (optional)</label><input id="nt-link" placeholder="https://drive.google.com/…"></div>
@@ -302,6 +303,8 @@ function newTask(pre = {}) {
       ${mgr ? `<p class="small muted" style="margin-top:-4px">Login details are shown only to the people this task goes to and to admins.</p>` : ""}
       <p class="err" id="nt-err"></p><div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="nt-go">${mgr ? "Assign task" : "Send task"}</button></div></form>`, { wide: true });
   const g = (s) => m.querySelector(s), err = (x) => (g("#nt-err").textContent = x);
+  const hidSync = () => { const w = g("#nt-hidw"); if (w) { const fut = g("#nt-start").value > todayIST(); w.hidden = !fut; if (!fut) g("#nt-hid").checked = false; } };
+  g("#nt-start").addEventListener("input", hidSync); g("#nt-start").addEventListener("change", hidSync); hidSync();
   $$("#nt-for .chip", m).forEach((c) => (c.onclick = () => { const on = c.getAttribute("aria-pressed") !== "true"; if (sub && on) $$("#nt-for .chip", m).forEach((x) => x.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", on); }));
   $$("#nt-grp .chip", m).forEach((c) => (c.onclick = () => { $$("#nt-grp .chip", m).forEach((x) => x !== c && x.setAttribute("aria-pressed", "false")); c.setAttribute("aria-pressed", c.getAttribute("aria-pressed") !== "true"); }));
   g("#nt-ph").onchange = async (e) => { for (const f of [...e.target.files].slice(0, 10 - S.files.length)) { try { S.files.push({ kind: "photo", blob: await shrink(f), name: f.name }); } catch { err("Couldn't read " + f.name); } } e.target.value = ""; drawAtt(m); };
@@ -332,8 +335,9 @@ function newTask(pre = {}) {
         const { error } = await sb.storage.from("interns").upload(path, f.blob, { contentType: f.kind === "photo" ? "image/jpeg" : f.blob.type, upsert: false });
         if (error) throw new Error("Upload failed: " + error.message); files.push({ kind: f.kind, path, name: f.name }); }
       const n = await rpc("in_task_create", { p_people: to, p: { title: g("#nt-t").value, details: g("#nt-d").value, start_date: g("#nt-start").value, due_date: g("#nt-due").value, priority: g("#nt-pr").value,
-        points: g("#nt-pts")?.value, files, group_id: grp, parent_id: sub?.id || "", transcript: g("#nt-tr").value, ref_link: g("#nt-link").value.trim(), cred_email: g("#nt-ce")?.value.trim() || "", cred_password: g("#nt-cp")?.value || "" } });
-      closeModal(); toast(`Task sent to ${n} ${n === 1 ? "person" : "people"}. They get a WhatsApp message.`); redraw();
+        points: g("#nt-pts")?.value, files, group_id: grp, parent_id: sub?.id || "", transcript: g("#nt-tr").value, hidden: !!g("#nt-hid")?.checked, ref_link: g("#nt-link").value.trim(), cred_email: g("#nt-ce")?.value.trim() || "", cred_password: g("#nt-cp")?.value || "" } });
+      const hid = !!g("#nt-hid")?.checked, sd = g("#nt-start").value;
+      closeModal(); toast(hid ? `Task saved for ${n} ${n === 1 ? "person" : "people"}, hidden till ${fmtShort(sd)}. They see it and get WhatsApp that morning.` : `Task sent to ${n} ${n === 1 ? "person" : "people"}. They get a WhatsApp message.`); redraw();
     } catch (x) { err(x.message); btn.disabled = false; btn.textContent = mgr ? "Assign task" : "Send task"; } };
 }
 function drawAtt(m) {
@@ -683,6 +687,57 @@ async function vAlerts() {
   el.innerHTML = `<p class="small muted" style="margin:0 0 10px">Reminders also come on WhatsApp: when a task is assigned and a day before each deadline.</p>
     ${list.length ? `<div class="in-alerts">${list.map(([k, i, t, to]) => `<button class="card in-alert ${k}" data-to="${to}"><span class="in-ai">${i}</span><span class="grow">${esc(t)}</span><span class="muted">›</span></button>`).join("")}</div>` : empty("You're all caught up. 🎉")}`;
   $$("[data-to]", el).forEach((b) => (b.onclick = () => go(b.dataset.to)));
+}
+
+/* ---------------------------------------------------------------- Feedback */
+const FBK = { praise: ["👏 Well done", "good"], improve: ["🛠 To improve", "warn"], note: ["📌 Note", "info"] };
+const fbWhen = (t) => new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+async function vFeedback() {
+  const el = view(), mgr = isMgr(), me = myId();
+  const rows = await q(sb.from("in_feedback").select("*").order("created_at", { ascending: false }).limit(300));
+  const card = (f, opts = {}) => `<article class="card in-fb ${!f.seen_at && opts.mine ? "unseen" : ""}" style="padding:12px 14px;margin-bottom:8px${!f.seen_at && opts.mine ? ";border-left:4px solid var(--brand)" : ""}">
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${f.to_person ? `<span class="pill ${FBK[f.kind][1]}">${FBK[f.kind][0]}</span> ` : ""}<span class="small muted">${opts.who ? esc(opts.who) + " · " : ""}${fbWhen(f.created_at)}</span></span>
+      <span class="row" style="gap:6px">${opts.seen ? `<span class="small muted">${opts.seen}</span>` : ""}${!f.seen_at && opts.mine ? `<button class="btn sm" data-fbs="${f.id}">✓ Seen</button>` : ""}${mgr && opts.del ? `<button class="btn sm ghost" data-fbd="${opts.del}" aria-label="Delete">🗑</button>` : ""}</span></div>
+    <p style="white-space:pre-wrap;margin:6px 0 0">${esc(f.body)}</p></article>`;
+  if (mgr) {
+    const sent = rows.filter((f) => f.to_person), fromInterns = rows.filter((f) => !f.to_person);
+    const batches = []; const by = {}; for (const f of sent) { const k = f.batch || f.id; if (!by[k]) { by[k] = { f, to: [], seen: 0 }; batches.push(by[k]); } by[k].to.push(f.to_person); if (f.seen_at) by[k].seen++; }
+    S.fbFilter = S.fbFilter || "";
+    const list = batches.filter((b) => !S.fbFilter || b.to.includes(S.fbFilter));
+    el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px"><select id="fb-f" style="width:auto" aria-label="Show feedback for"><option value="">All interns</option>${S.people.filter((p) => p.role !== "mentor").map((p) => `<option value="${p.id}" ${S.fbFilter === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+        <button class="btn primary" id="fb-new">＋ Post feedback</button></div>
+      ${fromInterns.length ? `<h3 style="margin:4px 0 8px">From interns${fromInterns.some((f) => !f.seen_at) ? ` <span class="pill warn">${fromInterns.filter((f) => !f.seen_at).length} new</span>` : ""}</h3>${fromInterns.map((f) => card(f, { who: nameOf(f.from_person), mine: true, del: f.id })).join("")}<h3 style="margin:18px 0 8px">Posted by you</h3>` : ""}
+      ${list.length ? list.map((b) => card(b.f, { who: "To " + (b.to.length > 3 ? `${b.to.length} interns` : b.to.map(nameOf).join(", ")), seen: `Seen ${b.seen}/${b.to.length}`, del: b.to.length === 1 ? b.f.id : "" })).join("") : '<p class="muted">No feedback posted yet. Post praise, things to improve or notes for one intern, a group or everyone.</p>'}`;
+    $("#fb-f").onchange = (e) => { S.fbFilter = e.target.value; vFeedback(); };
+    $("#fb-new").onclick = () => postFeedback();
+  } else {
+    const mine = rows.filter((f) => f.to_person === me), sent = rows.filter((f) => !f.to_person && f.from_person === me);
+    el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap"><span class="small muted">Feedback from your admin. Tap ✓ Seen once you've read it.</span><button class="btn" id="fb-new">✉ Send feedback to admin</button></div>
+      ${mine.length ? mine.map((f) => card(f, { mine: true })).join("") : '<p class="muted">No feedback yet.</p>'}
+      ${sent.length ? `<h3 style="margin:18px 0 8px">You sent</h3>${sent.map((f) => card(f, { seen: f.seen_at ? "Seen by admin" : "Not seen yet" })).join("")}` : ""}`;
+    $("#fb-new").onclick = () => formModal({ title: "Feedback to admin", submitLabel: "Send", fields: [{ key: "body", label: "Your feedback", type: "textarea", required: true, placeholder: "What's going well, what could be better, ideas…" }],
+      onSave: async (v) => { await rpc("in_feedback_post", { p_people: [], p: { body: v.body } }); toast("Sent to admin"); vFeedback(); } });
+  }
+  $$("[data-fbs]", el).forEach((b) => (b.onclick = async () => { await rpc("in_feedback_seen", { p_id: b.dataset.fbs }); vFeedback(); }));
+  $$("[data-fbd]", el).forEach((b) => (b.onclick = async () => { if (!(await confirmBox("Delete this feedback?"))) return; await rpc("in_feedback_delete", { p_id: b.dataset.fbd }); toast("Deleted"); vFeedback(); }));
+}
+function postFeedback(pre = {}) {
+  const people = S.people.filter((p) => p.status !== "left" && p.role !== "mentor");
+  const m = openModal(`<div class="modal-head"><h2>Post feedback</h2><button class="btn ghost" data-close>Close</button></div>
+    <form id="fbf"><div class="field"><label>To</label><div class="chips" id="fb-to"><button type="button" class="chip" data-all="1" aria-pressed="false">Everyone</button>${S.groups.map((g) => `<button type="button" class="chip" data-g="${g.id}" aria-pressed="false">${esc(grpLabel(g.id))}</button>`).join("")}</div>
+      <div class="chips" id="fb-pp" style="margin-top:6px">${people.map((p) => `<button type="button" class="chip" data-p="${p.id}" aria-pressed="${pre.to === p.id}">${esc(p.name)}</button>`).join("")}</div></div>
+      <div class="field"><label for="fb-k">Type</label><select id="fb-k"><option value="praise">👏 Well done</option><option value="improve">🛠 To improve</option><option value="note" selected>📌 Note</option></select></div>
+      <div class="field"><label for="fb-b">Feedback</label><textarea id="fb-b" rows="4" maxlength="3000" required placeholder="Be specific: what they did, and what to do next time."></textarea></div>
+      <p class="err" id="fb-err"></p><div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="fb-go">Post feedback</button></div></form>`);
+  $$(".chip", m).forEach((c) => (c.onclick = () => { const on = c.getAttribute("aria-pressed") !== "true";
+    if (on && c.dataset.g) $$("#fb-to [data-g]", m).forEach((x) => x.setAttribute("aria-pressed", "false"));   // one group at a time
+    c.setAttribute("aria-pressed", on); }));
+  m.querySelector("#fbf").onsubmit = async (e) => { e.preventDefault(); const err = (x) => (m.querySelector("#fb-err").textContent = x);
+    const pp = $$("#fb-pp .chip[aria-pressed=true]", m).map((c) => c.dataset.p), grps = $$("#fb-to [data-g][aria-pressed=true]", m).map((c) => c.dataset.g), all = !!m.querySelector("#fb-to [data-all][aria-pressed=true]");
+    if (!pp.length && !grps.length && !all) return err("Choose who it's for");
+    const btn = m.querySelector("#fb-go"); btn.disabled = true;
+    try { const n = await rpc("in_feedback_post", { p_people: pp, p: { kind: m.querySelector("#fb-k").value, body: m.querySelector("#fb-b").value, group_id: grps[0] || "", everyone: all } });
+      closeModal(); toast(`Feedback posted to ${n} ${n === 1 ? "intern" : "interns"}`); if (S.tab === "feedback") vFeedback(); } catch (x) { err(x.message); btn.disabled = false; } };
 }
 
 /* ---------------------------------------------------------------- Intern: my attendance */
