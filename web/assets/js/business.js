@@ -63,7 +63,9 @@ const ROUTES = () => [
   { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
-].map((g) => ({ ...g, items: g.items.filter((i) => allowed(i[0]) && !typeHides(i[0])) })).filter((g) => g.items.length);
+].map((g) => ({ ...g, items: g.items.filter((i) => allowed(i[0]) && !typeHides(i[0]) && relevant(i[0])) })).filter((g) => g.items.length);
+// Bought → open; fits this kind of business but not bought → 🔒; switched off by us or not for this kind of business → not shown at all.
+function relevant(r) { const k = ROUTE_MOD[r]; if (!k) return true; if (hasMod(k)) return true; return !!modInfo(k) && fitsBiz(k); }
 // On when: core module, in the plan, bought as an add-on, or on the free trial (everything unlocked). The database checks the same rule.
 const hasMod = (m) => D.biz?.status === "trial" || (D.biz?.lifetime && D.biz?.status === "active") || !!(D.mods || []).find((x) => x.key === m && x.core) || (D.biz?.packages?.modules || []).includes(m) || (D.biz?.addon_modules || []).includes(m);
 const modInfo = (k) => (D.mods || []).find((x) => x.key === k);
