@@ -81,10 +81,10 @@ async function boot() {
   if (S.me.person?.must_change_pw) forcePw();
 }
 const TABS = () => isMgr()
-  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["interns", "Interns", "users"],
+  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["interns", "Interns", "users"],
      ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
   : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
-const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback });
+const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt });
 function draw() {
   const p = S.me.person;
   if (!TABS().some((t) => t[0] === S.tab) && S.tab !== "college") S.tab = TABS()[0][0];
@@ -755,6 +755,14 @@ function postFeedback(pre = {}) {
     const btn = m.querySelector("#fb-go"); btn.disabled = true;
     try { const n = await rpc("in_feedback_post", { p_people: pp, p: { kind: m.querySelector("#fb-k").value, body: m.querySelector("#fb-b").value, group_id: grps[0] || "", everyone: all } });
       closeModal(); toast(`Feedback posted to ${n} ${n === 1 ? "intern" : "interns"}`); if (S.tab === "feedback") vFeedback(); } catch (x) { err(x.message); btn.disabled = false; } };
+}
+
+/* ---------------------------------------------------------------- Growth Plan attendance module, white-label, inside the portal */
+async function vGpAtt() {
+  const el = view(), r = await rpc("in_rules");
+  if (!r.linked) { el.innerHTML = `<div class="card empty">Link the Growth Plan attendance module first (Rules → Create "Branditude Global" and link it).</div>`; return; }
+  const { mountAttendance } = await import("./embed-attendance.js");
+  await mountAttendance(el, r.business_id, { title: "Interns attendance" });
 }
 
 /* ---------------------------------------------------------------- Passes and requests */

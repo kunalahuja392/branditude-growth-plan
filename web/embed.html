@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Attendance</title>
+<link rel="stylesheet" href="/assets/css/app.css">
+<style>body{background:var(--bg,#f6f4ef)}main{max-width:1180px;margin:0 auto;padding:18px}#emb-brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}#emb-brand img{height:36px;border-radius:8px}
+#emb-login{max-width:380px;margin:60px auto}</style>
+</head>
+<body>
+<main>
+  <div id="emb-brand"></div>
+  <div id="emb"><div class="loading"><span class="spinner"></span></div></div>
+</main>
+<script type="module">
+// White-label module host: embed.html?m=attendance&b=<business id>  (put it in an <iframe> on the client's own site)
+import { sb, q } from "/assets/js/sb.js";
+import { $, esc, toast } from "/assets/js/ui.js";
+const P = new URLSearchParams(location.search), bid = P.get("b"), mod = P.get("m") || "attendance", el = $("#emb");
+async function signIn(msg = "") {
+  el.innerHTML = `<form class="card" id="emb-login"><h2 style="margin-top:0">Sign in</h2>${msg ? `<p class="err">${esc(msg)}</p>` : ""}
+    <div class="field"><label for="e-e">Email</label><input id="e-e" type="email" autocomplete="username" required></div>
+    <div class="field"><label for="e-p">Password</label><input id="e-p" type="password" autocomplete="current-password" required></div>
+    <button class="btn primary" style="width:100%">Sign in</button></form>`;
+  $("#emb-login").onsubmit = async (e) => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: $("#e-e").value.trim(), password: $("#e-p").value });
+    if (error) return signIn(error.message); boot(); };
+}
+async function boot() {
+  if (!bid) { el.innerHTML = `<div class="card empty">Missing business.</div>`; return; }
+  const { data } = await sb.auth.getSession(); if (!data.session) return signIn();
+  const [b] = await q(sb.from("businesses").select("name,logo_url").eq("id", bid)).catch(() => []);
+  if (b) { document.title = `${b.name} · Attendance`; $("#emb-brand").innerHTML = `${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="">` : ""}<b style="font-size:18px">${esc(b.name)}</b>`; }
+  if (mod === "attendance") { const { mountAttendance } = await import("/assets/js/embed-attendance.js"); await mountAttendance(el, bid, { title: "Attendance" }); }
+  else el.innerHTML = `<div class="card empty">Unknown module.</div>`;
+}
+boot().catch((e) => { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>
