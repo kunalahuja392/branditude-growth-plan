@@ -81,8 +81,8 @@ async function boot() {
   if (S.me.person?.must_change_pw) forcePw();
 }
 const TABS = () => isMgr()
-  ? [["dash", "Dashboard", "dash"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["interns", "Interns", "users"],
-     ["calendar", "Calendar", "book"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
+  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["interns", "Interns", "users"],
+     ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
   : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
 const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback });
 function draw() {
@@ -567,12 +567,15 @@ const dtLocal = (iso) => { const d = new Date(iso); return new Date(d.getTime() 
 const MST = { scheduled: ["Scheduled", "good"], change_requested: ["Waiting for guest to approve new time", "warn"], guest_suggesting: ["Guest is suggesting a time", "warn"], guest_suggested: ["Guest suggested a time", "warn"], cancelled: ["Cancelled", ""], done: ["Done", "info"] };
 async function vCalendar() {
   const el = view(), d = S.day, from = addDays(d, -3), to = addDays(d, 10);
+  const tpls = await q(sb.from("wa_templates").select("name,status").like("name", "in\\_meeting%")).catch(() => []);
+  const tplOk = tpls.filter((t) => t.status === "approved").length;
   const [meets, agenda] = await Promise.all([q(sb.from("in_meetings").select("*").gte("starts_at", from + "T00:00:00+05:30").lte("starts_at", to + "T23:59:59+05:30").order("starts_at")),
     (d === todayIST() ? rpc("in_agenda_carry").catch(() => 0) : Promise.resolve(0)).then(() => myTasksQ(d))]);
   const dayM = meets.filter((m) => new Date(m.starts_at).toLocaleDateString("en-CA", { timeZone: IST }) === d), next = meets.filter((m) => new Date(m.starts_at) > new Date() && m.status !== "cancelled").slice(0, 6);
   const strip = Array.from({ length: 7 }, (_, i) => addDays(d, i - 3));
   el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:6px"><button class="btn sm" data-dd="-7">‹</button><input type="date" id="cal-d" value="${d}" style="width:auto"><button class="btn sm" data-dd="7">›</button>${d !== todayIST() ? `<button class="btn sm ghost" id="cal-t">Today</button>` : ""}</div>
       <button class="btn primary" id="cal-new">${ico("plus")} Book meeting</button></div>
+    ${tpls.length && tplOk < tpls.length ? `<div class="card" style="margin-bottom:10px;border-color:#f1c27d;background:#fff8ec"><b>WhatsApp auto-messages are waiting for Meta.</b> <span class="small">${tplOk} of ${tpls.length} meeting message formats approved (reminders, running late, time change). Until then they wait in the queue. Check in <a href="#rules">Rules</a>.</span></div>` : ""}
     <div class="in-week">${strip.map((x) => { const n = meets.filter((m) => new Date(m.starts_at).toLocaleDateString("en-CA", { timeZone: IST }) === x && m.status !== "cancelled").length;
       return `<button class="${x === d ? "on" : ""} ${x === todayIST() ? "today" : ""}" data-day="${x}"><span>${WD[new Date(x + "T12:00").getDay()]}</span><b>${+x.slice(8)}</b>${n ? `<i>${n}</i>` : ""}</button>`; }).join("")}</div>
     <div class="in-dash" style="margin-top:12px"><div class="card"><h3 style="margin:0 0 8px">Meetings · ${fmtDate(d)}</h3>${dayM.length ? dayM.map(mCard).join("") : `<p class="muted small">No meetings on this day.</p>`}
@@ -595,6 +598,7 @@ function mCard(m) {
     ${m.new_starts_at ? `<p class="small" style="margin:6px 0 0">Asked to move to <b>${new Date(m.new_starts_at).toLocaleString("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</b>: ${esc(m.change_reason)}</p>` : ""}
     ${m.guest_reply ? `<p class="small" style="margin:6px 0 0"><b>${esc(m.with_name || "Guest")} suggested:</b> ${esc(m.guest_reply)}</p>` : ""}
     ${m.late_sent_at ? `<p class="small muted" style="margin:6px 0 0">Running-late message sent (${m.late_min} min) at ${tIST(m.late_sent_at)}</p>` : ""}
+    ${m.status === "cancelled" ? "" : `<p class="small muted" style="margin:6px 0 0">📲 Auto WhatsApp: ${m.with_phone ? `guest 2 h before ${m.rem_guest_at ? `<b>sent ${tIST(m.rem_guest_at)}</b>` : `at ${tIST(new Date(new Date(m.starts_at) - 2 * 36e5).toISOString())}`}` : "no guest number"} · you 2½ h before ${m.rem_owner_at ? `<b>sent ${tIST(m.rem_owner_at)}</b>` : `at ${tIST(new Date(new Date(m.starts_at) - 2.5 * 36e5).toISOString())}`}</p>`}
     ${m.status === "cancelled" || m.status === "done" ? "" : `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-mt="late" data-id="${m.id}">I'm running late</button><button class="btn sm" data-mt="change" data-id="${m.id}">Change time</button><button class="btn sm ghost" data-mt="edit" data-id="${m.id}">Edit</button><button class="btn sm ghost" data-mt="done" data-id="${m.id}">Done</button><button class="btn sm ghost" data-mt="cancel" data-id="${m.id}">Cancel</button></div>`}</div>`;
 }
 function meetingForm(m) {
@@ -643,6 +647,7 @@ async function vRules() {
       ${r.linked ? `<p>Linked to <b>${esc(r.business_name || "")}</b>. Every intern is a staff member there; check-ins are written to its attendance, and its shift time, grace and office location are used here. Changes in either place show in both.</p>` : `<p class="muted">Not linked yet. Link Branditude's own business so interns' attendance uses the Growth Plan staff-attendance module (QR, location, salary reports).</p>`}
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="ru-biz" style="flex:1;min-width:200px"><option value="">Not linked</option>${biz.map((b) => `<option value="${b.id}" ${b.id === r.business_id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select><button class="btn" id="ru-link">${r.linked ? "Change link" : "Link"}</button></div>
       ${biz.length ? "" : `<p class="small muted">Only a Branditude team login can link the module.</p>`}
+      ${!r.linked && biz.length ? `<p class="small" style="margin:10px 0 4px">No Branditude business in Growth Plan yet?</p><button class="btn primary" id="ru-make" type="button">＋ Create “Branditude Global” and link it</button>` : ""}
       <h3 style="margin:20px 0 6px">WhatsApp messages</h3><p class="small muted">Sent from the Branditude number. Meta must approve each message format once.</p><div id="ru-wa"><div class="loading"><span class="spinner"></span></div></div>
       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" id="ru-sub">Send formats to Meta for approval</button><button class="btn sm ghost" id="ru-ref">Check approval</button></div></div></div>`;
   $$("[data-wd]", el).forEach((c) => (c.onclick = () => c.setAttribute("aria-pressed", c.getAttribute("aria-pressed") !== "true")));
@@ -651,6 +656,8 @@ async function vRules() {
     try { await rpc("in_rules_save", { p: { shift_start: $("#ru-s").value, shift_end: $("#ru-e").value, grace: $("#ru-g").value, workdays: $$("[data-wd][aria-pressed=true]", el).map((c) => +c.dataset.wd),
         admin_name: $("#ru-an").value, admin_phone: $("#ru-ap").value, summary_time: $("#ru-st").value, ...(r.linked ? { geo_on: $("#ru-geo").checked, geo_lat: $("#ru-lat").value, geo_lng: $("#ru-lng").value, geo_radius: $("#ru-rad").value } : {}) } });
       toast(r.linked ? "Rules saved here and in the Growth Plan attendance module" : "Rules saved"); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } };
+  $("#ru-make") && ($("#ru-make").onclick = async (e) => { if (!(await confirmBox("Create Branditude Global in Growth Plan?", "It's used for interns' attendance: every intern becomes a staff member there and check-ins are saved in its attendance module.", "Create and link"))) return;
+    e.target.disabled = true; try { const x = await rpc("in_make_attendance_business", { p_name: "Branditude Global" }); toast(`Linked to ${x.business_name}. ${x.staff_added} interns added as staff.`); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
   $("#ru-link").onclick = async (e) => { e.target.disabled = true; try { const x = await rpc("in_link_business", { p_business: $("#ru-biz").value || null }); toast(x.linked ? `Linked. ${x.staff_added} interns added as staff.` : "Unlinked"); vRules(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } };
   const fn = async (action) => { const { data, error } = await sb.functions.invoke("in-notify", { body: { action } }); if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); } return data; };
   const WAN = { in_task_assigned: "Task assigned (to intern)", in_task_due: "Deadline tomorrow (to intern)", in_daily_summary: "Daily summary (to admin)", in_client_won: "Client continued (to admin)",
