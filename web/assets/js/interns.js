@@ -234,6 +234,8 @@ function taskCard(t, view, subs = []) {
     ${t.details ? `<p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(t.details)}</p>` : ""}
     ${t.transcript ? `<details class="small" style="margin-top:6px"><summary>Voice note transcript</summary><p style="white-space:pre-wrap;margin:4px 0 0">${esc(t.transcript)}</p></details>` : ""}
     ${(t.files || []).length ? `<div class="in-files" data-files='${esc(JSON.stringify(t.files))}'></div>` : ""}
+    ${t.proof_needed ? `<p class="small" style="margin:8px 0 0">📸 Attach <b>${t.proof_needed}</b> screenshot${t.proof_needed > 1 ? "s" : ""} when you submit${(t.proof || []).length ? ` · ${t.proof.length} attached` : ""}</p>` : ""}
+    ${(t.proof || []).length ? `<div class="in-files" data-files='${esc(JSON.stringify(t.proof))}'></div>` : ""}
     ${t.ref_link ? `<p class="small" style="margin:8px 0 0">🔗 <a href="${esc(hrefOf(t.ref_link))}" target="_blank" rel="noopener">${esc(t.ref_link.slice(0, 70))}</a></p>` : ""}
     ${t.cred_email || t.cred_password ? `<div class="in-cred small">🔐 <span>Login for this task:</span> ${t.cred_email ? `<b>${esc(t.cred_email)}</b> <button class="btn sm ghost" data-copy="${esc(t.cred_email)}">Copy</button>` : ""}${t.cred_password ? ` <span class="in-pwd" data-pw="${esc(t.cred_password)}">••••••</span> <button class="btn sm ghost" data-showpw>Show</button> <button class="btn sm ghost" data-copy="${esc(t.cred_password)}">Copy</button>` : ""}</div>` : ""}
     ${t.link || t.note ? `<p class="small" style="margin:8px 0 0"><b>Work:</b> ${t.link ? `<a href="${esc(hrefOf(t.link))}" target="_blank" rel="noopener">${esc(t.link.slice(0, 60))}</a> ` : ""}${esc(t.note || "")}</p>` : ""}
@@ -313,6 +315,7 @@ function newTask(pre = {}) {
       <div class="fields"><div class="field"><label for="nt-start">Start date</label><input id="nt-start" type="date" value="${todayIST()}"></div><div class="field"><label for="nt-due">Deadline</label><input id="nt-due" type="date"></div>
         ${mgr ? `<label class="check" id="nt-hidw" style="grid-column:1/-1" hidden><input type="checkbox" id="nt-hid"> <span>🙈 Hide until the start date: interns see it (and get the WhatsApp) only on that day</span></label>` : ""}
         <div class="field"><label for="nt-pr">Priority</label><select id="nt-pr"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div>
+        <div class="field"><label for="nt-proof">Screenshots needed to submit</label><input id="nt-proof" type="number" min="0" max="10" value="0"></div>
         ${mgr ? `<div class="field"><label for="nt-pts">Points</label><input id="nt-pts" type="number" min="0" max="1000" value="10"></div>` : ""}
         <div class="field" style="grid-column:1/-1"><label for="nt-link">Link (optional)</label><input id="nt-link" placeholder="https://drive.google.com/…"></div>
         ${mgr ? `<div class="field"><label for="nt-ce">Login email / ID (optional)</label><input id="nt-ce" autocomplete="off"></div><div class="field"><label for="nt-cp">Login password (optional)</label><input id="nt-cp" autocomplete="off"></div>` : ""}</div>
@@ -350,7 +353,7 @@ function newTask(pre = {}) {
         const path = `${S.uid}/${crypto.randomUUID()}.${ext}`;
         const { error } = await sb.storage.from("interns").upload(path, f.blob, { contentType: f.kind === "photo" ? "image/jpeg" : f.blob.type, upsert: false });
         if (error) throw new Error("Upload failed: " + error.message); files.push({ kind: f.kind, path, name: f.name }); }
-      const n = await rpc("in_task_create", { p_people: to, p: { title: g("#nt-t").value, details: g("#nt-d").value, start_date: g("#nt-start").value, due_date: g("#nt-due").value, priority: g("#nt-pr").value,
+      const n = await rpc("in_task_create", { p_people: to, p: { title: g("#nt-t").value, details: g("#nt-d").value, start_date: g("#nt-start").value, due_date: g("#nt-due").value, priority: g("#nt-pr").value, proof_needed: g("#nt-proof")?.value || 0,
         points: g("#nt-pts")?.value, files, group_id: grp, parent_id: sub?.id || "", transcript: g("#nt-tr").value, hidden: !!g("#nt-hid")?.checked, ref_link: g("#nt-link").value.trim(), cred_email: g("#nt-ce")?.value.trim() || "", cred_password: g("#nt-cp")?.value || "" } });
       const hid = !!g("#nt-hid")?.checked, sd = g("#nt-start").value;
       closeModal(); toast(hid ? `Task saved for ${n} ${n === 1 ? "person" : "people"}, hidden till ${fmtShort(sd)}. They see it and get WhatsApp that morning.` : `Task sent to ${n} ${n === 1 ? "person" : "people"}. They get a WhatsApp message.`); redraw();
@@ -360,6 +363,23 @@ function drawAtt(m) {
   const box = m.querySelector("#nt-att");
   box.innerHTML = S.files.map((f, i) => `<div class="in-att-i">${f.kind === "photo" ? `<img src="${URL.createObjectURL(f.blob)}" alt="">` : `<audio controls src="${URL.createObjectURL(f.blob)}"></audio>`}<button type="button" class="btn sm ghost" data-rm="${i}" aria-label="Remove">✕</button></div>`).join("");
   $$("[data-rm]", box).forEach((b) => (b.onclick = () => { S.files.splice(+b.dataset.rm, 1); drawAtt(m); }));
+}
+// submit a task that needs screenshots: pick photos, upload to the intern's own folder, then submit with them
+function submitProof(t, done) {
+  const n = t.proof_needed, m = openModal(`<form class="form"><h3 style="margin-top:0">Submit your work</h3>
+    <p class="small">Attach <b>${n}</b> screenshot${n > 1 ? "s" : ""} (one per review / item).</p>
+    <div class="field"><label for="pf-f">Screenshots</label><input id="pf-f" type="file" accept="image/*" multiple required></div>
+    <div class="field"><label for="pf-n">Note (optional)</label><textarea id="pf-n"></textarea></div><p class="small muted" id="pf-e"></p>
+    <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit" id="pf-go">Submit</button></div></form>`);
+  const f = m.querySelector("form"); f.onsubmit = async (e) => { e.preventDefault(); const files = [...f.querySelector("#pf-f").files].slice(0, 10), er = f.querySelector("#pf-e"), go = f.querySelector("#pf-go");
+    if (files.length < n) { er.textContent = `Please attach at least ${n} screenshot${n > 1 ? "s" : ""}.`; return; }
+    go.disabled = true; go.textContent = "Uploading…";
+    try { const proof = [];
+      for (const file of files) { const path = `${S.uid}/${crypto.randomUUID()}.jpg`;
+        const { error } = await sb.storage.from("interns").upload(path, await shrink(file), { contentType: "image/jpeg", upsert: false });
+        if (error) throw new Error("Upload failed: " + error.message); proof.push({ kind: "photo", path, name: file.name }); }
+      await rpc("in_task_move", { p_task: t.id, p_status: "review", p_link: "", p_note: f.querySelector("#pf-n").value || "", p_proof: proof });
+      closeModal(); toast("Submitted for review"); done(); } catch (x) { er.textContent = x.message; go.disabled = false; go.textContent = "Submit"; } };
 }
 async function shrink(file, max = 1600) {
   const img = await createImageBitmap(file); const k = Math.min(1, max / Math.max(img.width, img.height));
@@ -392,6 +412,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-tk]"); if (!b) return; const id = b.dataset.id, a = b.dataset.tk;
   try {
     if (a === "sub") { const [t] = await q(sb.from("in_tasks").select("*").eq("id", id)); return newTask({ parent: t }); }
+    if (a === "submit") { const [t] = await q(sb.from("in_tasks").select("id,proof_needed").eq("id", id)); if (t?.proof_needed) return submitProof(t, redraw); }
     if (a === "submit") return formModal({ title: "Submit your work", submitLabel: "Submit", fields: [{ key: "link", label: "Link to your work (Drive, Canva, Figma…)", placeholder: "https://" }, { key: "note", label: "Note", type: "textarea" }],
       onSave: async (v) => { await rpc("in_task_move", { p_task: id, p_status: "review", p_link: v.link || "", p_note: v.note || "" }); toast("Submitted for review"); redraw(); } });
     if (a === "approve") return formModal({ title: "Approve task", submitLabel: "Approve", values: { points: "" }, fields: [...(isMgr() ? [{ key: "points", label: "Points (leave empty for the task's points)", type: "number", min: 0 }] : []), { key: "feedback", label: "Feedback (optional)", type: "textarea" }],
