@@ -92,12 +92,14 @@ function draw() {
       <div><b>Branditude Interns</b><div class="small muted">${esc(p ? `${p.name}${p.team ? " · " + p.team : ""}${p.group_id ? " · " + grpLabel(p.group_id) : ""}` : "Branditude team")}${isMgr() ? ` <span class="pill info">Admin</span>` : ""}</div></div></div>
       <div class="row" style="gap:4px"><button class="btn ghost sm" id="in-pw"><span class="long">Change </span>Password</button><button class="btn ghost sm" id="in-out">Sign out</button></div></header>
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
+    <section id="in-ch"></section>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
   $("#in-out").onclick = () => logout().then(() => { S.me = null; signIn(); });
   $("#in-pw").onclick = () => formModal({ title: "Change password", submitLabel: "Save password",
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
       const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
+  if (!isMgr()) chBanner().catch(() => {});
   repBadge().catch(() => {}); mailBadge().catch(() => {}); reqBadge().catch(() => {}); alertBadge().catch(() => {});
   VIEWS()[S.tab]().catch((e) => (view().innerHTML = empty(esc(e.message))));
 }
@@ -167,7 +169,7 @@ async function vDash() {
     q(sb.from("in_meetings").select("*").gte("starts_at", d + "T00:00:00+05:30").lte("starts_at", d + "T23:59:59+05:30").neq("status", "cancelled").order("starts_at")),
     rpc("in_agenda_carry").then(() => myTasksQ(d)), q(sb.from("in_people").select("id").eq("status", "active").eq("role", "intern"))]);
   const box = (k, l, n, cls = "") => `<button class="card in-kpi ${cls}" data-go-kind="${k}"><span class="small muted">${l}</span><b>${n}</b></button>`;
-  el.innerHTML = `<div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
+  el.innerHTML = `<div id="dh-ch"></div><div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
     <div class="in-dash">
       <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Top interns this month</h3><button class="btn sm ghost" data-go="interns?board">Full leaderboard</button></div>
         <p class="small muted" style="margin:2px 0 8px">Ranked by clients who continued with Branditude</p>
@@ -182,6 +184,7 @@ async function vDash() {
       ${sum.groups.map((g) => `<tr><td><b>${g.no ? "Group " + g.no : "No group"}</b>${g.name ? ` <span class="muted small">${esc(g.name)}</span>` : ""}</td><td class="num">${g.total}</td><td class="num">${g.pending}</td><td class="num">${g.in_progress}</td><td class="num">${g.completed}</td><td class="num" style="${g.overdue ? "color:var(--bad);font-weight:700" : ""}">${g.overdue}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No tasks yet.</td></tr>`}</tbody></table></div></div>`;
   $$("[data-go-kind]", el).forEach((b) => (b.onclick = () => { S.tasksView = "all"; S.taskKind = b.dataset.goKind; go("tasks"); }));
   $$("[data-go]", el).forEach((b) => (b.onclick = () => { if (b.dataset.go.endsWith("?board")) S.iv = "board"; go(b.dataset.go.split("?")[0]); }));
+  chAdmin().catch(() => {});
   const myBox = $("#dh-my"), myAgain = async () => { myBox.innerHTML = myTasksHtml(await myTasksQ(d), d); wireMyTasks(myBox, d, myAgain); }; wireMyTasks(myBox, d, myAgain);
   $("#dh-new").onclick = () => newTask();
 }
@@ -551,6 +554,60 @@ function printQuote(qt, ag) {
   w.document.close();
 }
 
+/* ---------------------------------------------------------------- Sales challenge: big weekly progress bar for the chosen interns */
+const chPct = (n, of) => Math.max(0, Math.min(100, Math.round((n / Math.max(1, of)) * 100)));
+const chCheer = (n, of) => (n >= of ? "Target smashed! You're on the promotion track 🎉" : n === 0 ? "Let's get the first client today. You've got this 💪"
+  : n / of < 0.5 ? "Good start. Keep the momentum going 🚀" : n / of < 0.8 ? "More than halfway there. Push on! 🔥" : "So close. Finish it this week! ⚡");
+// Challenges are set here (Kunal, Dec 2026). A client counts in the week it first reaches one of `counts` (from the client's history).
+const CHALLENGES = [{
+  title: "Sales challenge", starts: "2026-12-21", weeks: 2, per_week: 10, counts: ["continued"],
+  people: ["444037b0-7bf0-4f36-ba1e-e1c7a0d0fa53", "b35da982-ad0c-4857-8ede-042017c593fa", "8739412f-4e5c-4f2a-a8a6-e442a47b226f", "5d32abc6-6b86-4626-9ab3-f6856d94533b", "f899c36f-f3d5-4a5b-8e10-b8d1205f9bbb"],
+  reward: "You were picked for this because you can do it. Hit 10 clients a week for 3 weeks in a row and your promotion is 100% confirmed, as per your internship letter: your stipend goes up to ₹4,000 after just 1 month instead of 2.",
+  rule: "Fair play: if the target is missed 2 weeks in a row, you'll move to other work. Add every client you choose to Clients so it counts.",
+}];
+// progress per person and week, worked out from the clients and their status history the signed-in person can see
+async function chProgress(only) {
+  const t = todayIST(), out = [];
+  for (const ch of CHALLENGES) {
+    const end = addDays(ch.starts, ch.weeks * 7 - 1); if (t < ch.starts || t > addDays(end, 7)) continue;
+    const people = ch.people.filter((p) => !only || p === only); if (!people.length) continue;
+    const cl = await q(sb.from("in_clients").select("id,person_id,status").in("person_id", people).neq("status", "dropped"));
+    const ids = cl.map((c) => c.id), logs = ids.length ? await q(sb.from("in_client_log").select("client_id,status,at").in("client_id", ids).in("status", ch.counts)) : [];
+    const first = {}; logs.forEach((l) => { if (!first[l.client_id] || l.at < first[l.client_id]) first[l.client_id] = l.at; });
+    const dayOf = (ts) => new Date(ts).toLocaleDateString("en-CA", { timeZone: IST });
+    const count = (pid, a, b) => cl.filter((c) => c.person_id === pid && first[c.id] && dayOf(first[c.id]) >= a && dayOf(first[c.id]) <= b).length;
+    const dow = new Date(t + "T12:00:00").getDay();
+    for (const pid of people) out.push({ title: ch.title, per_week: ch.per_week, daily: Math.ceil(ch.per_week / 6), reward: ch.reward, rule: ch.rule, statuses: ch.counts, person_id: pid, name: nameOf(pid),
+      today: dow === 0 ? null : count(pid, t, t),
+      weeks: [...Array(ch.weeks)].map((_, w) => { const s = addDays(ch.starts, w * 7), e = addDays(s, 6); return { n: w + 1, start: s, end: e, done: count(pid, s, e), state: t > e ? "past" : t >= s ? "now" : "next" }; }) });
+  }
+  return out;
+}
+async function chBanner() {
+  const box = $("#in-ch"); if (!box) return;
+  const list = await chProgress(myId()); const c = list[0]; if (!c) { box.innerHTML = ""; return; }
+  const wk = c.weeks.find((w) => w.state === "now") || c.weeks[c.weeks.length - 1], done = wk.done, left = Math.max(0, c.per_week - done);
+  const daysLeft = wk.state === "now" ? Math.max(0, Math.round((new Date(wk.end + "T12:00:00") - new Date(todayIST() + "T12:00:00")) / 864e5) + 1) : 0;
+  const streak = c.weeks.filter((w) => w.state === "past" && w.done >= c.per_week).length;
+  box.innerHTML = `<div class="in-ch" role="region" aria-label="Sales challenge">
+    <div class="in-ch-top"><span class="in-ch-tag">🏆 ${esc(c.title)} · Week ${wk.n} of ${c.weeks.length}</span><button class="btn sm in-ch-add" id="ch-add">${ico("plus")} Add client</button></div>
+    <div class="in-ch-big"><b>${done}</b><span>/ ${c.per_week} clients this week</span></div>
+    <div class="in-ch-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${c.per_week}" aria-valuenow="${done}"><i style="width:${chPct(done, c.per_week)}%"></i></div>
+    <p class="in-ch-cheer">${chCheer(done, c.per_week)}${left && daysLeft ? ` <span>${left} to go · ${daysLeft} day${daysLeft > 1 ? "s" : ""} left</span>` : ""}</p>
+    ${c.today !== null && wk.state === "now" ? `<div class="in-ch-today"><span>Today <b>${c.today} / ${c.daily}</b></span><div class="in-ch-bar sm"><i style="width:${chPct(c.today, c.daily)}%"></i></div></div>` : ""}
+    <div class="in-ch-weeks">${c.weeks.map((w) => `<div class="${w.state}${w.done >= c.per_week ? " won" : ""}"><small>Week ${w.n}</small><b>${w.done >= c.per_week ? "✓ " : ""}${w.done}/${c.per_week}</b></div>`).join("")}<div class="next gift"><small>Week ${c.weeks.length + 1}</small><b>🎁</b></div></div>
+    ${c.reward ? `<p class="in-ch-reward">${esc(c.reward)}</p>` : ""}${c.rule ? `<p class="in-ch-rule">${esc(c.rule)}</p>` : ""}
+    ${streak ? `<p class="in-ch-rule">🔥 ${streak} week${streak > 1 ? "s" : ""} in a row so far.</p>` : ""}</div>`;
+  $("#ch-add").onclick = () => go("clients");
+}
+async function chAdmin() {
+  const box = $("#dh-ch"); if (!box) return;
+  const list = await chProgress(); if (!list.length) return;
+  box.innerHTML = `<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 2px">🏆 ${esc(list[0].title)}</h3><p class="small muted" style="margin:0 0 10px">${list[0].per_week} clients a week each · counts clients that reach: ${esc(list[0].statuses.map((s) => cst(s)[1]).join(", "))}</p>
+    ${list.map((c) => { const wk = c.weeks.find((w) => w.state === "now") || c.weeks[c.weeks.length - 1];
+      return `<div class="in-ch-adm"><b>${esc(c.name)}</b><div class="in-ch-bar sm"><i style="width:${chPct(wk.done, c.per_week)}%"></i></div><span class="small">${wk.done}/${c.per_week}${c.today !== null && wk.state === "now" ? ` · today ${c.today}` : ""}</span>
+        <span class="small muted">${c.weeks.map((w) => `W${w.n} ${w.done >= c.per_week ? "✓" : w.done}`).join(" · ")}</span></div>`; }).join("")}</div>`;
+}
 /* ---------------------------------------------------------------- Interns (admin): list, attendance, progress & targets, leaderboard, college report */
 async function vInterns() {
   const el = view(), iv = S.iv;
