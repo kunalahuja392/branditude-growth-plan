@@ -896,35 +896,70 @@ async function mailBadge() {
   a.querySelector(".in-badge")?.remove(); if (n) a.insertAdjacentHTML("beforeend", `<b class="in-badge">${n > 99 ? "99+" : n}</b>`);
 }
 const addrs = (list) => (list || []).map((x) => x.Name ? `${x.Name} <${x.Address}>` : x.Address || x).join(", ");
+// ---------------- Mail, Gmail-style: Inbox, Starred, Sent, Drafts, All mail, Trash; search, select, star, archive, trash, unread
+const MBOX = [["inbox", "Inbox", "inbox"], ["starred", "Starred", "star"], ["sent", "Sent", "send"], ["drafts", "Drafts", "book"], ["all", "All mail", "grid"], ["trash", "Trash", "out"]];
+const mDate = (t) => { const d = new Date(t), today = new Date(); return d.toDateString() === today.toDateString() ? tIST(t) : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: IST }); };
 async function vMail() {
   const el = $("#in-view"), own = S.me.person, mgr = isMgr();
-  // admins can open any intern's mailbox (read-only)
   if (mgr && !S.mailPeople) S.mailPeople = await q(sb.from("in_people").select("id,name,mail_name,status").not("mail_name", "is", null).order("name"));
   if (mgr && !S.mailWho) S.mailWho = own?.mail_name ? own.id : S.mailPeople[0]?.id || "";
   const p = mgr ? (S.mailWho === own?.id ? own : S.mailPeople.find((x) => x.id === S.mailWho)) : own, other = mgr && p && p.id !== own?.id;
-  const picker = mgr && S.mailPeople.length ? `<div class="field" style="margin:0 0 10px;max-width:420px"><label for="ml-who">Mailbox</label><select id="ml-who">${own?.mail_name ? `<option value="${own.id}" ${S.mailWho === own.id ? "selected" : ""}>My mailbox (${esc(own.mail_name)}@${MAILDOM})</option>` : ""}${S.mailPeople.filter((x) => x.id !== own?.id).map((x) => `<option value="${x.id}" ${S.mailWho === x.id ? "selected" : ""}>${esc(x.name)} · ${esc(x.mail_name)}@${MAILDOM}${x.status === "left" ? " (left)" : ""}</option>`).join("")}</select></div>` : "";
-  if (!p?.mail_name) { el.innerHTML = picker + `<div class="card empty">${own ? "You don't have a portal email address yet. Ask your mentor." : "Team logins don't have a portal mailbox. Add yourself in Team as a mentor to get one."}</div>`; $("#ml-who") && ($("#ml-who").onchange = (e) => { S.mailWho = e.target.value; vMail(); }); return; }
-  const box = S.mailBox || "inbox";
-  const [list, st] = await Promise.all([q(sb.from("in_mail").select("id,folder,from_addr,from_name,to_addrs,subject,text_body,read,created_at,attachments").eq("person_id", p.id).eq("folder", box).order("created_at", { ascending: false }).limit(200)),
-    S.mailStatus ? Promise.resolve(S.mailStatus) : fnCall({ action: "status" }).catch(() => ({ ready: false }))]);
+  const picker = mgr && S.mailPeople.length ? `<select id="ml-who" aria-label="Mailbox" style="width:auto;max-width:100%">${own?.mail_name ? `<option value="${own.id}" ${S.mailWho === own.id ? "selected" : ""}>My mailbox</option>` : ""}${S.mailPeople.filter((x) => x.id !== own?.id).map((x) => `<option value="${x.id}" ${S.mailWho === x.id ? "selected" : ""}>${esc(x.name)} · ${esc(x.mail_name)}@${MAILDOM}${x.status === "left" ? " (left)" : ""}</option>`).join("")}</select>` : "";
+  if (!p?.mail_name) { el.innerHTML = (picker ? `<div style="margin-bottom:10px">${picker}</div>` : "") + `<div class="card empty">${own ? "You don't have a portal email address yet. Ask your mentor." : "Team logins don't have a portal mailbox. Add yourself in Team as a mentor to get one."}</div>`; $("#ml-who") && ($("#ml-who").onchange = (e) => { S.mailWho = e.target.value; S.mailOpen = null; vMail(); }); return; }
+  const box = S.mailBox || "inbox", qs = (S.mailQ || "").trim().toLowerCase();
+  const cols = "id,folder,from_addr,from_name,to_addrs,subject,text_body,read,starred,archived,trashed_at,created_at,attachments";
+  let qq = sb.from("in_mail").select(cols).eq("person_id", p.id).order("created_at", { ascending: false }).limit(300);
+  if (box === "inbox") qq = qq.eq("folder", "inbox").eq("archived", false).is("trashed_at", null);
+  else if (box === "sent") qq = qq.eq("folder", "sent").is("trashed_at", null);
+  else if (box === "starred") qq = qq.eq("starred", true).is("trashed_at", null);
+  else if (box === "all") qq = qq.is("trashed_at", null);
+  else if (box === "trash") qq = qq.not("trashed_at", "is", null);
+  const [rows, drafts, st, counts] = await Promise.all([box === "drafts" ? Promise.resolve([]) : q(qq),
+    q(sb.from("in_mail_drafts").select("*").eq("person_id", p.id).order("updated_at", { ascending: false }).limit(100)),
+    S.mailStatus ? Promise.resolve(S.mailStatus) : fnCall({ action: "status" }).catch(() => ({ ready: false })),
+    q(sb.from("in_mail").select("id").eq("person_id", p.id).eq("folder", "inbox").eq("read", false).eq("archived", false).is("trashed_at", null))]);
   S.mailStatus = st;
-  el.innerHTML = `${picker}<div class="card in-mailhead"><div><div class="small muted">${other ? `${esc(p.name)}'s email address · view only` : "Your email address"}</div><b style="font-size:17px">${esc(p.mail_name)}@${MAILDOM}</b></div>
-      ${other ? "" : `<button class="btn primary" id="ml-new" ${st.ready ? "" : "disabled"}>${ico("send")} New email</button>`}</div>
-    ${!mgr ? `<p class="small muted" style="margin:8px 2px 0">This is a Branditude work mailbox. Your admin can also read it.</p>` : ""}
-    ${st.ready ? "" : `<div class="card" style="margin-top:10px;border-color:#f1c27d;background:#fff8ec"><b>Email is being switched on.</b> <span class="small">You can't send or receive yet. We'll tell you when it's ready.</span></div>`}
-    ${st.ready && isMgr() ? `<p class="small muted" style="margin:8px 2px 0">Owner: if incoming mail isn't arriving, <button class="btn sm ghost" id="ml-setup">switch on incoming mail</button></p>` : ""}
-    <div class="row" style="justify-content:space-between;margin:12px 0"><div class="seg" role="group" aria-label="Folder">${[["inbox", "Inbox"], ["sent", "Sent"]].map(([k, l]) => `<button type="button" data-mb="${k}" aria-pressed="${box === k}">${l}</button>`).join("")}</div>
-      <button class="btn sm ghost" id="ml-ref">Refresh</button></div>
-    ${list.length ? `<div class="card in-mlist">${list.map((m) => `<button class="in-mrow ${m.read ? "" : "unread"}" data-mail="${m.id}"><span class="in-mfrom">${esc(box === "sent" ? "To: " + addrs(m.to_addrs) : m.from_name || m.from_addr)}</span>
-      <span class="in-msub"><b>${esc(m.subject || "(no subject)")}</b> <span class="muted">— ${esc((m.text_body || "").replace(/\s+/g, " ").slice(0, 90))}</span></span>
-      <span class="in-mdate">${(m.attachments || []).length ? "📎 " : ""}${new Date(m.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span></button>`).join("")}</div>`
-      : `<div class="card empty">${box === "inbox" ? `No emails yet. Share ${esc(p.mail_name)}@${MAILDOM} with clients and colleges.` : "You haven't sent any email yet."}</div>`}`;
-  $$("[data-mb]", el).forEach((b) => (b.onclick = () => { S.mailBox = b.dataset.mb; vMail(); }));
-  $("#ml-ref").onclick = () => { S.mailStatus = null; vMail(); mailBadge(); };
+  const match = (m) => !qs || [m.subject, m.from_name, m.from_addr, m.text_body, addrs(m.to_addrs)].join(" ").toLowerCase().includes(qs);
+  const list = box === "drafts" ? drafts.filter((d) => !qs || [d.subject, d.to_addrs, d.text_body].join(" ").toLowerCase().includes(qs)) : rows.filter(match);
+  S.mailSel = S.mailSel || new Set(); [...S.mailSel].forEach((id) => { if (!list.find((m) => m.id === id)) S.mailSel.delete(id); });
+  const nUnread = counts.length, ro = other;
+  el.innerHTML = `<div class="gm">
+    <aside class="gm-side">${ro ? "" : `<button class="btn primary gm-compose" id="ml-new" ${st.ready ? "" : "disabled"}>${ico("plus")} Compose</button>`}
+      <nav aria-label="Mail folders">${MBOX.map(([k, l, ic]) => `<button type="button" class="gm-f ${box === k ? "on" : ""}" data-mb="${k}">${ico(ic)}<span>${l}</span>${k === "inbox" && nUnread ? `<b>${nUnread}</b>` : k === "drafts" && drafts.length ? `<b class="m">${drafts.length}</b>` : ""}</button>`).join("")}</nav>
+      <div class="small muted gm-addr">${ro ? `Viewing ${esc(p.name)}'s mailbox (view only)` : "Your address"}<br><b>${esc(p.mail_name)}@${MAILDOM}</b></div>
+      ${picker ? `<div style="margin-top:10px">${picker}</div>` : ""}</aside>
+    <section class="gm-main">
+      ${st.ready ? "" : `<div class="card" style="margin-bottom:10px;border-color:#f1c27d;background:#fff8ec"><b>Email is being switched on.</b> <span class="small">You can't send or receive yet.</span></div>`}
+      ${!mgr ? `<p class="small muted" style="margin:0 0 8px">This is a Branditude work mailbox. Your admin can also read it.</p>` : ""}
+      <div class="gm-bar"><input type="search" id="ml-q" placeholder="Search mail" value="${esc(S.mailQ || "")}" aria-label="Search mail">
+        ${box !== "drafts" ? `<label class="gm-all" title="Select all"><input type="checkbox" id="ml-all" ${list.length && S.mailSel.size === list.length ? "checked" : ""} aria-label="Select all"></label>` : ""}
+        ${S.mailSel.size && !ro ? `<span class="gm-acts">${box === "trash" ? `<button class="btn sm" data-ba="restore">Restore</button><button class="btn sm" data-ba="forever">Delete forever</button>` : `<button class="btn sm" data-ba="archive" title="Archive">Archive</button><button class="btn sm" data-ba="trash">Delete</button><button class="btn sm" data-ba="read">Mark read</button><button class="btn sm" data-ba="unread">Mark unread</button>`}<span class="small muted">${S.mailSel.size} selected</span></span>` : ""}
+        <button class="btn sm ghost" id="ml-ref" style="margin-left:auto">Refresh</button></div>
+      <div class="card in-mlist">${list.length ? (box === "drafts" ? list.map((d) => `<button class="in-mrow gm-row" data-draft="${d.id}"><span></span><span></span><span class="in-mfrom" style="color:#b42318">Draft</span><span class="in-msub"><b>${esc(d.subject || "(no subject)")}</b> <span class="muted">— To: ${esc(d.to_addrs || "…")} · ${esc((d.text_body || "").replace(/\s+/g, " ").slice(0, 70))}</span></span><span class="in-mdate">${mDate(d.updated_at)}</span></button>`).join("")
+        : list.map((m) => `<div class="in-mrow gm-row ${m.read || m.folder === "sent" ? "" : "unread"} ${S.mailSel.has(m.id) ? "sel" : ""}" data-mail="${m.id}" role="button" tabindex="0">
+          <label class="gm-ck" onclick="event.stopPropagation()"><input type="checkbox" data-sel="${m.id}" ${S.mailSel.has(m.id) ? "checked" : ""} aria-label="Select"></label>
+          <button class="gm-star ${m.starred ? "on" : ""}" data-star="${m.id}" ${ro ? "disabled" : ""} aria-label="${m.starred ? "Unstar" : "Star"}">${m.starred ? "★" : "☆"}</button>
+          <span class="in-mfrom">${esc(m.folder === "sent" ? "To: " + addrs(m.to_addrs) : m.from_name || m.from_addr)}</span>
+          <span class="in-msub"><b>${esc(m.subject || "(no subject)")}</b> <span class="muted">— ${esc((m.text_body || "").replace(/\s+/g, " ").slice(0, 90))}</span></span>
+          <span class="in-mdate">${(m.attachments || []).length ? "📎 " : ""}${box === "all" && m.archived ? '<span class="pill">Archived</span> ' : ""}${mDate(m.created_at)}</span></div>`).join(""))
+        : `<div class="empty" style="padding:30px;text-align:center">${qs ? "No mail matches your search." : box === "inbox" ? `No emails yet. Share ${esc(p.mail_name)}@${MAILDOM} with clients and colleges.` : box === "drafts" ? "No drafts. Anything you start writing is saved here." : box === "trash" ? "Trash is empty." : box === "starred" ? "Star important emails to find them here." : "Nothing here."}</div>`}</div>
+      ${box === "trash" && list.length ? `<p class="small muted">Emails in Trash stay until you delete them forever.</p>` : ""}</section></div>`;
+  const re = () => vMail();
+  $$("[data-mb]", el).forEach((b) => (b.onclick = () => { S.mailBox = b.dataset.mb; S.mailSel = new Set(); re(); }));
+  $("#ml-who") && ($("#ml-who").onchange = (e) => { S.mailWho = e.target.value; S.mailSel = new Set(); re(); });
+  let tq; $("#ml-q").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { S.mailQ = e.target.value; re().then(() => { const i = $("#ml-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
+  $("#ml-ref").onclick = () => { S.mailStatus = null; re(); mailBadge(); };
   $("#ml-new") && ($("#ml-new").onclick = () => compose());
-  $("#ml-who") && ($("#ml-who").onchange = (e) => { S.mailWho = e.target.value; vMail(); });
-  $("#ml-setup") && ($("#ml-setup").onclick = async (e) => { e.target.disabled = true; try { const r = await fnCall({ action: "setup" }); toast(r.already ? "Incoming mail was already on" : "Incoming mail switched on"); } catch (x) { toast(x.message, "error"); } e.target.disabled = false; });
-  $$("[data-mail]", el).forEach((b) => (b.onclick = () => openMail(b.dataset.mail, other)));
+  $("#ml-all") && ($("#ml-all").onchange = (e) => { S.mailSel = new Set(e.target.checked ? list.map((m) => m.id) : []); re(); });
+  $$("[data-sel]", el).forEach((c) => (c.onchange = () => { c.checked ? S.mailSel.add(c.dataset.sel) : S.mailSel.delete(c.dataset.sel); re(); }));
+  $$("[data-star]", el).forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); const m = list.find((x) => x.id === b.dataset.star); await q(sb.from("in_mail").update({ starred: !m.starred }).eq("id", m.id)); re(); }));
+  $$("[data-ba]", el).forEach((b) => (b.onclick = async () => { const ids = [...S.mailSel], a = b.dataset.ba;
+    if (a === "forever" && !(await confirmBox(`Delete ${ids.length} email${ids.length > 1 ? "s" : ""} forever?`, "This can't be undone.", "Delete forever", { danger: true }))) return;
+    const up = { archive: { archived: true }, trash: { trashed_at: new Date().toISOString() }, read: { read: true }, unread: { read: false }, restore: { trashed_at: null } }[a];
+    if (a === "forever") await q(sb.from("in_mail").delete().in("id", ids)); else await q(sb.from("in_mail").update(up).in("id", ids));
+    toast({ archive: "Archived", trash: "Moved to Trash", read: "Marked as read", unread: "Marked as unread", restore: "Restored", forever: "Deleted forever" }[a]); S.mailSel = new Set(); mailBadge(); re(); }));
+  $$("[data-mail]", el).forEach((r) => { const go = () => openMail(r.dataset.mail, ro); r.onclick = go; r.onkeydown = (e) => { if (e.key === "Enter") go(); }; });
+  $$("[data-draft]", el).forEach((b) => (b.onclick = () => { const d = drafts.find((x) => x.id === b.dataset.draft); if (ro) return; compose({ draft: d, to: d.to_addrs, cc: d.cc_addrs, subject: d.subject, text: d.text_body, in_reply_to: d.in_reply_to }); }));
 }
 async function openMail(id, viewOnly = false) {
   const [m] = await q(sb.from("in_mail").select("*").eq("id", id));
@@ -932,18 +967,21 @@ async function openMail(id, viewOnly = false) {
   if (!m.read && !viewOnly) { await sb.from("in_mail").update({ read: true }).eq("id", id); mailBadge(); }
   const files = await Promise.all((m.attachments || []).map(async (a) => { const { data } = await sb.storage.from("in-mail").createSignedUrl(a.path, 3600); return { ...a, url: data?.signedUrl }; }));
   const md = openModal(`<div class="modal-head"><h2 style="font-size:19px">${esc(m.subject || "(no subject)")}</h2><button class="btn ghost" data-close>Close</button></div>
+    ${viewOnly ? "" : `<div class="row" style="gap:6px;flex-wrap:wrap;margin:-4px 0 10px">${m.trashed_at ? `<button class="btn sm" data-mx="restore">Restore</button><button class="btn sm" data-mx="forever">Delete forever</button>` : `${m.folder === "inbox" && !m.archived ? `<button class="btn sm" data-mx="archive">Archive</button>` : ""}${m.archived ? `<button class="btn sm" data-mx="unarchive">Move to Inbox</button>` : ""}<button class="btn sm" data-mx="trash">Delete</button><button class="btn sm" data-mx="unread">Mark unread</button><button class="btn sm" data-mx="star">${m.starred ? "★ Unstar" : "☆ Star"}</button>`}</div>`}
     <div class="small" style="line-height:1.7"><b>From:</b> ${esc(m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr)}<br><b>To:</b> ${esc(addrs(m.to_addrs))}${(m.cc_addrs || []).length ? `<br><b>Cc:</b> ${esc(addrs(m.cc_addrs))}` : ""}<br><span class="muted">${new Date(m.created_at).toLocaleString("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" })}</span></div>
     <div id="ml-body" style="margin:14px 0;white-space:pre-wrap;font-size:15px;line-height:1.6;max-height:50vh;overflow:auto">${esc(m.text_body || "")}</div>
     ${m.html_body ? `<button class="btn sm ghost" id="ml-html">Show original formatting</button>` : ""}
     ${files.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">${files.map((f) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(f.url || "#")}">📎 ${esc(f.name)}</a>`).join("")}</div>` : ""}
-    <div class="modal-foot">${viewOnly ? `<span class="small muted" style="margin-right:auto">View only: you're reading an intern's mailbox.</span>` : `${m.folder === "inbox" ? `<button class="btn primary" data-re="reply">Reply</button><button class="btn" data-re="all">Reply all</button>` : ""}<button class="btn" data-re="fwd">Forward</button><button class="btn ghost" data-re="del">Delete</button>`}</div>`, { wide: true });
+    <div class="modal-foot">${viewOnly ? `<span class="small muted" style="margin-right:auto">View only: you're reading an intern's mailbox.</span>` : `${m.folder === "inbox" ? `<button class="btn primary" data-re="reply">Reply</button><button class="btn" data-re="all">Reply all</button>` : ""}<button class="btn" data-re="fwd">Forward</button>`}</div>`, { wide: true });
   md.querySelector("#ml-html") && (md.querySelector("#ml-html").onclick = () => { const f = document.createElement("iframe"); f.setAttribute("sandbox", ""); f.style.cssText = "width:100%;height:50vh;border:1px solid var(--line);border-radius:10px;background:#fff"; f.srcdoc = m.html_body; md.querySelector("#ml-body").replaceWith(f); md.querySelector("#ml-html").remove(); });
   if (viewOnly) return;
+  $$("[data-mx]", md).forEach((b) => (b.onclick = async () => { const a = b.dataset.mx;
+    if (a === "forever") { if (!(await confirmBox("Delete this email forever?", "This can't be undone.", "Delete forever", { danger: true }))) return; await q(sb.from("in_mail").delete().eq("id", id)); }
+    else await q(sb.from("in_mail").update({ archive: { archived: true }, unarchive: { archived: false }, trash: { trashed_at: new Date().toISOString() }, restore: { trashed_at: null }, unread: { read: false }, star: { starred: !m.starred } }[a]).eq("id", id));
+    closeModal(); toast({ archive: "Archived", unarchive: "Moved to Inbox", trash: "Moved to Trash", restore: "Restored", unread: "Marked as unread", star: m.starred ? "Unstarred" : "Starred", forever: "Deleted forever" }[a]); mailBadge(); vMail(); }));
   const me = `${S.me.person.mail_name}@${MAILDOM}`, quote = `\n\n\nOn ${new Date(m.created_at).toLocaleString("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" })}, ${m.from_name || m.from_addr} wrote:\n` + (m.text_body || "").split("\n").map((l) => "> " + l).join("\n");
   const re = (s) => (/^re:/i.test(s) ? s : "Re: " + s);
-  $$("[data-re]", md).forEach((b) => (b.onclick = async () => { const k = b.dataset.re;
-    if (k === "del") { if (!(await confirmBox("Delete this email?", "It's removed from your mailbox.", "Delete", { danger: true }))) return; await q(sb.from("in_mail").delete().eq("id", id)); closeModal(); toast("Deleted"); return vMail(); }
-    closeModal();
+  $$("[data-re]", md).forEach((b) => (b.onclick = () => { const k = b.dataset.re; closeModal();
     if (k === "reply") compose({ to: m.from_addr, subject: re(m.subject), text: quote, in_reply_to: m.message_id });
     if (k === "all") compose({ to: [m.from_addr, ...(m.to_addrs || []).map((x) => x.Address)].filter((x) => x && x.toLowerCase() !== me).join(", "), cc: (m.cc_addrs || []).map((x) => x.Address).filter((x) => x.toLowerCase() !== me).join(", "), subject: re(m.subject), text: quote, in_reply_to: m.message_id });
     if (k === "fwd") compose({ subject: /^fwd:/i.test(m.subject) ? m.subject : "Fwd: " + m.subject, text: `\n\n\n---------- Forwarded message ----------\nFrom: ${m.from_name || ""} <${m.from_addr}>\nSubject: ${m.subject}\n\n${m.text_body || ""}`, fwdFiles: m.attachments || [] }); }));
@@ -957,8 +995,19 @@ function compose(pre = {}) {
     <div class="field"><label for="cm-t">Message</label><textarea id="cm-t" rows="10" required>${esc(pre.text || "")}</textarea><span class="small muted">Your name and “Branditude Global” are added at the end.</span></div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn sm" for="cm-f">📎 Attach files</label><input id="cm-f" type="file" multiple hidden><span id="cm-fl" class="small"></span></div>
     ${(pre.fwdFiles || []).length ? `<p class="small muted">Attachments of the original email are not forwarded; download and attach them if needed.</p>` : ""}
-    <p class="err" id="cm-err"></p><div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="cm-go">Send</button></div></form>`, { wide: true });
+    <p class="err" id="cm-err"></p><div class="modal-foot"><span class="small muted" id="cm-saved" style="margin-right:auto"></span><button type="button" class="btn" data-close>Close</button>${pre.draft ? `<button type="button" class="btn ghost" id="cm-discard">Discard draft</button>` : ""}<button class="btn primary" id="cm-go">Send</button></div></form>`, { wide: true });
   const g = (x) => md.querySelector(x);
+  // drafts: saved as you type (every few seconds) and when the window closes; removed once sent
+  let draftId = pre.draft?.id || null, sent = false, dt;
+  const snap = () => ({ to_addrs: g("#cm-to").value, cc_addrs: g("#cm-cc").value, subject: g("#cm-s").value, text_body: g("#cm-t").value, in_reply_to: pre.in_reply_to || null });
+  const saveDraft = async () => { if (sent) return; const v = snap(); if (!v.to_addrs.trim() && !v.subject.trim() && !v.text_body.trim().replace(/^>.*$/gm, "").trim()) return;
+    try { if (draftId) await q(sb.from("in_mail_drafts").update({ ...v, updated_at: new Date().toISOString() }).eq("id", draftId));
+      else { const [d] = await q(sb.from("in_mail_drafts").insert({ ...v, person_id: p.id }).select("id")); draftId = d.id; }
+      const n = g("#cm-saved"); if (n) n.textContent = "Draft saved"; } catch {} };
+  md.addEventListener("input", () => { clearTimeout(dt); dt = setTimeout(saveDraft, 2500); });
+  const obs = new MutationObserver(() => { if (!document.body.contains(md)) { obs.disconnect(); clearTimeout(dt); saveDraft().then(() => { if (S.tab === "mail" && S.mailBox === "drafts") vMail(); }); } });
+  obs.observe(document.body, { childList: true, subtree: true });
+  g("#cm-discard") && (g("#cm-discard").onclick = async () => { sent = true; await sb.from("in_mail_drafts").delete().eq("id", draftId); closeModal(); toast("Draft discarded"); vMail(); });
   g("#cm-f").onchange = (e) => { for (const f of e.target.files) { if (files.length >= 10) break; files.push(f); } e.target.value = ""; g("#cm-fl").textContent = files.map((f) => f.name).join(", "); };
   g("#cm").onsubmit = async (e) => { e.preventDefault(); const btn = g("#cm-go"); btn.disabled = true; btn.textContent = "Sending…"; g("#cm-err").textContent = "";
     try { if (files.reduce((s, f) => s + f.size, 0) > 10e6) throw new Error("Attachments can be up to 10 MB in total");
@@ -967,6 +1016,7 @@ function compose(pre = {}) {
         const { error } = await sb.storage.from("in-mail").upload(path, f, { contentType: f.type || "application/octet-stream" }); if (error) throw new Error("Upload failed: " + error.message);
         att.push({ path, name: f.name, type: f.type, size: f.size }); }
       await fnCall({ action: "send", to: g("#cm-to").value, cc: g("#cm-cc").value, subject: g("#cm-s").value, text: g("#cm-t").value, in_reply_to: pre.in_reply_to || "", attachments: att });
+      sent = true; clearTimeout(dt); if (draftId) await sb.from("in_mail_drafts").delete().eq("id", draftId);
       closeModal(); toast("Email sent"); if (S.tab === "mail") { S.mailBox = "sent"; vMail(); }
     } catch (x) { g("#cm-err").textContent = x.message; btn.disabled = false; btn.textContent = "Send"; } };
 }
