@@ -505,3 +505,5 @@ footer .wrap{grid-template-columns:1.4fr repeat(4,1fr)}
 @media(max-width:820px){.fw-hero{padding:36px 0 48px}.fw-hero-in{grid-template-columns:1fr;gap:28px}.fw-strip .wrap{grid-template-columns:repeat(2,1fr)}.fw-steps{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.fw-blob,.fw-visual img{animation:none}.reveal{opacity:1;transform:none;transition:none}}
 .nav a,.navbtn{white-space:nowrap}
+.fw-offer{background:linear-gradient(90deg,#ff7a2e,#c2185b);color:#fff}.fw-offer .wrap{display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap}
+.fw-offer span{font-size:26px}.fw-offer p{margin:0;flex:1;min-width:220px}.fw-offer .fw-btn{background:#fff;color:#b0124a}

@@ -572,6 +572,7 @@ def foodiewoodie():
   <figure class="fw-visual"><picture><source srcset="/assets/img/promo/foodiewoodie-720.webp 720w, /assets/img/promo/foodiewoodie-1080.webp 1080w" sizes="(max-width:820px) 90vw, 520px" type="image/webp"><img src="/assets/img/promo/foodiewoodie-1080.jpg" width="1080" height="1080" alt="FoodieWoodie POS: billing tablet, KOT printer and ordering app" fetchpriority="high"></picture></figure>
  </div>
 </section>
+<section class="fw-offer"><div class="wrap"><span aria-hidden="true">🎁</span><p><b>Free thermal bill printer</b> when you take FoodieWoodie Complete for 1 year (₹11,990/year). Limited period.</p><a class="btn sm fw-btn" href="#fwplans">Claim offer</a></div></section>
 <section class="fw-strip" aria-label="Highlights"><div class="wrap"><div><b>₹499</b><span>POS per month</span></div><div><b>1 tap</b><span>KOT to kitchen</span></div><div><b>0%</b><span>commission on your own app</span></div><div><b>Same day</b><span>setup by our team</span></div></div></section>
 <section class="fw-feats"><div class="wrap"><div class="sec-head"><h2>Everything a restaurant runs on</h2><p class="lede">Start with billing. Switch on reviews, loyalty, staff and your own app when you're ready.</p></div><div class="fw-grid">{fg}</div></div></section>
 <section class="fw-how"><div class="wrap"><div class="sec-head"><h2>Live in a day</h2></div><ol class="fw-steps">{st}</ol></div></section>
@@ -594,6 +595,7 @@ def foodiewoodie():
   ("Can I use it on my phone?", "Yes. It works on Android phones, tablets, iPads and PCs. Waiters use the waiter app on their own phones."),
   ("Do you connect Zomato and Swiggy?", "Yes, for ₹4,000 a year. Their orders come into your POS with commission reports. Fully automatic sync turns on once the platforms approve the connection for your outlet."),
   ("How much is the full restaurant app?", "Your own website plus Android and iPhone apps with delivery and everything in FoodieWoodie Complete is ₹29,999 one-time setup and ₹3,999 a month."),
+  ("Do I get a printer?", "Yes. Take FoodieWoodie Complete or the Full App on yearly billing and we give you a thermal bill printer free, set up with your POS."),
   ("Is there a contract?", "No. Pay monthly and stop any month, or pay yearly and get 2 months free.")])}</div></div></section>
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#fwplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of FoodieWoodie POS." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
