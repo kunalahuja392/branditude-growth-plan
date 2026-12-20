@@ -123,16 +123,31 @@ addEventListener("hashchange", () => { const t = location.hash.slice(1).split("?
 const go = (t) => { location.hash = t; };
 
 /* ---------------------------------------------------------------- My tasks (admin's own): Done / Not done → next working day */
-const myTasksQ = (d) => q(sb.from("in_agenda").select("*").eq("created_by", S.uid).eq("day", d).order("done").order("at", { nullsFirst: false }).order("created_at"));
+const myTasksQ = async (d) => {
+  if (!S.routine) S.routine = await q(sb.from("in_routine").select("*").eq("created_by", S.uid).order("sort")).catch(() => []);
+  return q(sb.from("in_agenda").select("*").eq("created_by", S.uid).eq("day", d).order("done").order("at", { nullsFirst: false }).order("created_at"));
+};
+const dowOf = (d) => new Date(d + "T12:00").getDay();
+const blockOf = (area) => (S.routine || []).find((r) => r.area === area);
+function myTaskRow(a) {
+  return `<div class="in-my"><div class="grow">${a.at && !a.area ? `<b>${a.at.slice(0, 5)}</b> · ` : ""}${esc(a.title)}${a.moves ? `<div class="small" style="color:#9a5b06">↪ moved ${a.moves}× · first planned ${fmtShort(a.first_day)}</div>` : ""}</div>
+      <button class="btn sm in-ok" data-my="done" data-id="${a.id}">✓ Done</button><button class="btn sm in-no" data-my="no" data-id="${a.id}" title="${a.area ? "Move to the next day this block runs" : "Move to the next working day"}">✗ Not done</button><button class="btn sm ghost" data-my="del" data-id="${a.id}" aria-label="Remove">🗑</button></div>`;
+}
 function myTasksHtml(list, d) {
   const open = list.filter((a) => !a.done), done = list.filter((a) => a.done);
-  return `<form class="my-add row" style="gap:6px;margin-bottom:8px"><input class="my-at" type="time" style="width:auto" aria-label="Time"><input class="my-t" placeholder="Add a task for ${d === todayIST() ? "today" : fmtShort(d)}" style="flex:1" required maxlength="200"><button class="btn">Add</button></form>
-    ${open.length ? open.map((a) => `<div class="in-my"><div class="grow">${a.at ? `<b>${a.at.slice(0, 5)}</b> · ` : ""}${esc(a.title)}${a.moves ? `<div class="small" style="color:#9a5b06">↪ moved ${a.moves}× · first planned ${fmtShort(a.first_day)}</div>` : ""}</div>
-      <button class="btn sm in-ok" data-my="done" data-id="${a.id}">✓ Done</button><button class="btn sm in-no" data-my="no" data-id="${a.id}" title="Move to the next working day">✗ Not done</button><button class="btn sm ghost" data-my="del" data-id="${a.id}" aria-label="Remove">🗑</button></div>`).join("") : `<p class="muted small">${done.length ? "All done for this day. 🎉" : "No tasks for this day."}</p>`}
-    ${done.length ? `<details class="small" style="margin-top:6px" ${open.length ? "" : "open"}><summary>${done.length} done</summary>${done.map((a) => `<div class="in-my done"><span class="grow">✓ ${a.at ? a.at.slice(0, 5) + " · " : ""}${esc(a.title)}</span><button class="btn sm ghost" data-my="undo" data-id="${a.id}">Undo</button></div>`).join("")}</details>` : ""}`;
+  const today = (S.routine || []).filter((r) => r.dows.includes(dowOf(d)));
+  const areas = [...today.map((r) => r.area), ...new Set(open.map((a) => a.area).filter((x) => x && !today.some((r) => r.area === x)))];
+  const groups = areas.map((ar) => ({ ar, b: blockOf(ar), items: open.filter((a) => a.area === ar) })).filter((g) => g.items.length);
+  const loose = open.filter((a) => !a.area || !areas.includes(a.area));
+  const opts = (S.routine || []).map((r) => `<option value="${esc(r.area)}" ${r.dows.includes(dowOf(d)) ? "" : "disabled"}>${esc(r.area)} · ${r.starts.slice(0, 5)}</option>`).join("");
+  return `<form class="my-add row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${opts ? `<select class="my-area" style="width:auto" aria-label="Block"><option value="">No block (time below)</option>${opts}</select>` : ""}<input class="my-at" type="time" style="width:auto" aria-label="Time"><input class="my-t" placeholder="Add a task for ${d === todayIST() ? "today" : fmtShort(d)}" style="flex:1" required maxlength="200"><button class="btn">Add</button></form>
+    ${open.length ? groups.map((g) => `<div class="small" style="margin:10px 0 4px;font-weight:700">${g.b ? `${g.b.starts.slice(0, 5)}–${g.b.ends.slice(0, 5)} · ` : ""}${esc(g.ar)}</div>${g.items.map(myTaskRow).join("")}`).join("")
+      + (loose.length ? (groups.length ? `<div class="small" style="margin:10px 0 4px;font-weight:700">Other</div>` : "") + loose.map(myTaskRow).join("") : "")
+      : `<p class="muted small">${done.length ? "All done for this day. 🎉" : "No tasks for this day."}</p>`}
+    ${done.length ? `<details class="small" style="margin-top:6px" ${open.length ? "" : "open"}><summary>${done.length} done</summary>${done.map((a) => `<div class="in-my done"><span class="grow">✓ ${a.area ? esc(a.area) + " · " : a.at ? a.at.slice(0, 5) + " · " : ""}${esc(a.title)}</span><button class="btn sm ghost" data-my="undo" data-id="${a.id}">Undo</button></div>`).join("")}</details>` : ""}`;
 }
 function wireMyTasks(box, d, again) {
-  const f = $(".my-add", box); if (f) f.onsubmit = async (e) => { e.preventDefault(); try { await q(sb.from("in_agenda").insert({ day: d, at: $(".my-at", f).value || null, title: $(".my-t", f).value.trim() })); again(); } catch (x) { toast(x.message, "error"); } };
+  const f = $(".my-add", box); if (f) f.onsubmit = async (e) => { e.preventDefault(); try { const ar = $(".my-area", f)?.value || "", b = blockOf(ar); await q(sb.from("in_agenda").insert({ day: d, at: $(".my-at", f).value || (b ? b.starts : null), title: $(".my-t", f).value.trim(), ...(ar ? { area: ar } : {}) })); again(); } catch (x) { toast(x.message, "error"); } };
   $$("[data-my]", box).forEach((b) => (b.onclick = async () => { b.disabled = true; const id = b.dataset.id, a = b.dataset.my;
     try {
       if (a === "done") { await rpc("in_agenda_mark", { p_id: id, p_done: true }); toast("Done ✓"); }
@@ -581,7 +596,7 @@ async function vCalendar() {
       return `<button class="${x === d ? "on" : ""} ${x === todayIST() ? "today" : ""}" data-day="${x}"><span>${WD[new Date(x + "T12:00").getDay()]}</span><b>${+x.slice(8)}</b>${n ? `<i>${n}</i>` : ""}</button>`; }).join("")}</div>
     <div class="in-dash" style="margin-top:12px"><div class="card"><h3 style="margin:0 0 8px">Meetings · ${fmtDate(d)}</h3>${dayM.length ? dayM.map(mCard).join("") : `<p class="muted small">No meetings on this day.</p>`}
         ${next.length ? `<h4 style="margin:16px 0 6px">Coming up</h4>${next.map((m) => `<div class="small" style="padding:3px 0">${new Date(m.starts_at).toLocaleString("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · <b>${esc(m.title)}</b>${m.with_name ? " · " + esc(m.with_name) : ""}</div>`).join("")}` : ""}</div>
-      <div class="card"><h3 style="margin:0 0 2px">My tasks · ${fmtShort(d)}</h3><p class="small muted" style="margin:0 0 8px">✓ Done, or ✗ Not done to move it to the next working day. Tasks you don't mark move to today by themselves.</p>
+      <div class="card"><h3 style="margin:0 0 2px">My tasks · ${fmtShort(d)}</h3><p class="small muted" style="margin:0 0 8px">✓ Done, or ✗ Not done to move it on. A task under a block moves to the next day that block runs; other tasks move to the next working day. Unmarked tasks move by themselves.</p>
         <div id="cal-my">${myTasksHtml(agenda, d)}</div>
         <p class="small muted" style="margin-top:10px">Meeting reminders on WhatsApp: you get one 2½ hours before (with Keep / Change time buttons) and your guest gets one 2 hours before, from the Branditude number.</p></div></div>`;
   $("#cal-d").onchange = (e) => { S.day = e.target.value || todayIST(); vCalendar(); };
