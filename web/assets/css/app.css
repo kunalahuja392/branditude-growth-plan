@@ -901,3 +901,6 @@ body.pos-mode{background:#eef0f3}
 .in-ch-adm .in-ch-bar{background:var(--paper,#eee)}
 @media (max-width:640px){#in-ch{padding:10px 10px 0}.in-ch{padding:16px 14px 14px}.in-ch-big b{font-size:48px}}
 @media (prefers-reduced-motion:reduce){.in-ch-bar i{transition:none}}
+/* New-this-week pages for schools and coaching (edu.js) */
+.edu-new{max-width:720px}.edu-new .badge-new{display:inline-block;background:#e8f4ee;color:#1f7a4d;font-weight:700;font-size:12px;padding:2px 8px;border-radius:99px;margin-right:6px}
+.edu-pts{margin:14px 0;padding-left:20px;line-height:1.8}

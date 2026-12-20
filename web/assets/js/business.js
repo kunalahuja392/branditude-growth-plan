@@ -16,6 +16,7 @@ import { registerAccounts } from "./accounts.js";
 import { registerGaming } from "./gaming.js";
 import { registerClasses } from "./classes.js";
 import { registerSchool } from "./school.js";
+import { registerEdu, eduItems, EDU_ROUTE_MOD } from "./edu.js";
 import { registerFood } from "./food.js";
 import { scanCard } from "./card-scan.js";
 
@@ -32,7 +33,7 @@ const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
 const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", sclasses: "classes", sfeeset: "classes", sadv: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
-  gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming" };
+  gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming", ...EDU_ROUTE_MOD };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
 const allowed = (r) => r === "signout" || (r === "password" ? ["owner", "admin"].includes(D.me?.role) : can(AREA_OF[r] || "customers"));
@@ -52,6 +53,8 @@ const ROUTES = () => [
     item("shw", "Homework & notices", "bell"), item("sbus", "Transport", "clock"), item("scert", "Certificates & ID cards", "card"), item("cenq", "Admission enquiries", "users")] }]
   : (modInfo("classes")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Classes", items: [item("cdash", "Today", "dash"), item("cstudents", "Students", "users"), item("cbatches", "Batches & timetable", "clock"),
     item("catt", "Attendance", "check"), item("cfees", "Fees", "rupee"), item("cenq", "Enquiries", "bell"), item("ctests", "Tests & marks", "book")] }] : []),
+  // New for schools, colleges and coaching (edu.js): only education types ever see this group
+  ...(EDU() ? [{ label: "New this week", items: eduItems(SCHOOLISH()).map(([r, label, icon]) => item(r, label, icon)) }] : []),
   // Gaming clubs: station timers, LP bills, bookings (business type "Gaming Club" only)
   ...((modInfo("gaming")?.categories || []).includes(D.biz?.categories?.slug) ? [{ label: "Gaming", items: [item("gboard", "Live board", "grid"), item("gbookings", "Bookings", "clock"), item("gbills", "Bills", "receipt"),
     item("gstock", "Snacks & stock", "box"), item("gmembers", "Memberships", "card"), item("gcash", "Cash & day close", "rupee"), item("greports", "Gaming reports", "chart"), item("gsetup", "Stations & pricing", "cog")] }] : []),
@@ -1548,4 +1551,5 @@ registerAccounts(moduleApi);
 registerGaming(moduleApi);
 registerClasses(moduleApi);
 registerSchool(moduleApi);
+registerEdu(moduleApi);
 registerFood({ ...moduleApi, setOrderBadge: (n) => { if (D.newOnline !== n) { D.newOnline = n; nav(); } } });

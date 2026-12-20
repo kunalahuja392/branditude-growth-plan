@@ -392,6 +392,16 @@ def coaching():
       ("Tests, marks & rank", "Enter marks for a test and see each student's rank and the class average. Send every parent their child's result on WhatsApp."),
       ("A page for every parent", "A private link with attendance %, test results, fees due with a UPI pay button, timetable and receipts. No app or login for parents."),
       ("Front desk without the fees", "Give staff the front desk (students, attendance, enquiries, tests) and keep fees and receipts to people you choose."),
+      ("Online admission form", "Your own admission link and QR. Students fill it on the phone and land in Enquiries with a follow-up date."),
+      ("Teacher attendance & salary", "Teachers check in on their phone. Salary works itself out from attendance, with advances and deductions. (Pro)"),
+      ("Reward points & referrals", "Students earn points for paying on time and for bringing friends, and redeem them on fees. (Pro)"),
+      ("Accounts & GST", "Fees, rent, salaries and expenses in one place, with profit and GST reports. (Pro)"),
+      ("Syllabus & lesson plans", "Chapters per batch; teachers mark what was taught, you see completion %. (Pro)"),
+      ("Your own website & app", "A website and Android app under your institute's name, with fees, notes, tests and push notifications. (Premium)"),
+      ("Online tests & test series", "MCQ and written tests on the phone with a timer, auto marks, rank and topic-wise analysis. Sell test series to outside students under your brand. (Premium)"),
+      ("AI paper checking", "Photograph answer sheets; AI marks each answer against your model answer with step-wise scores and feedback. Teachers review before it's final. (Premium)"),
+      ("Question paper maker", "Pick chapters, marks and difficulty; get a printable paper with answers from our question bank. (Premium)"),
+      ("Notes, videos & live classes", "Notes and recorded lectures by batch, live classes with recording, flashcards and practice questions. (Premium)"),
     ]
     fg = "".join(f'<div class="feat"><span class="dot" style="background:#e9eefc;color:#2f4fb8">{ICON["grad"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
     pains = [("Parents forget to pay, and asking is awkward", "The due list shows who owes what, with a one-tap WhatsApp reminder carrying the amount and your UPI ID. Parents can pay from their own page."),
@@ -405,13 +415,13 @@ def coaching():
 <section class="hero" style="padding:72px 0 88px;background:linear-gradient(180deg,#eef2fd,#fff)"><div class="wrap" style="grid-template-columns:1fr">
   <div><span class="kicker" style="color:#2f4fb8"><span class="dot" style="background:#2f4fb8;color:#fff;width:32px;height:32px;border-radius:10px">{ICON["grad"]}</span>Coaching & tuition class software</span>
   <h1 style="max-width:18ch">Fees on time, attendance in seconds, parents kept in the loop.</h1>
-  <p class="lede" style="margin-top:20px">For coaching centres, tuition classes and academies. Batches, admissions, fees with receipts, attendance, enquiries and test results, all from one phone, with WhatsApp to parents in one tap. We set it up for you.</p>
-  <div class="cta"><a class="btn primary" href="#cplans">See the 2 plans</a><a class="btn line" href="/demo?for=coaching">Book a free demo</a></div></div>
+  <p class="lede" style="margin-top:20px">For coaching centres, tuition classes and academies. Batches, admissions, fees with receipts, attendance, tests, teacher salary and accounts, up to your own app with online test series and AI paper checking. We set it up for you.</p>
+  <div class="cta"><a class="btn primary" href="#cplans">See the 3 plans</a><a class="btn line" href="/demo?for=coaching">Book a free demo</a></div></div>
 </div></section>
 <section><div class="wrap"><div class="sec-head"><h2>What it fixes</h2></div><div class="feat-grid">{pg}</div></div></section>
 <section style="background:#f7f8fc"><div class="wrap"><div class="sec-head"><h2>Everything a class runs on</h2></div><div class="feat-grid">{fg}</div></div></section>
 <section id="cplans"><div class="wrap">
-  <div class="sec-head"><h2>Two plans. Everything included.</h2><p class="lede" style="margin-top:16px">Coaching Classes runs your students, fees and attendance. Coaching Pro adds accounts, teacher salary and WhatsApp offers to parents.</p>
+  <div class="sec-head"><h2>Three plans. No per-student charges.</h2><p class="lede" style="margin-top:16px">Coaching Classes runs your students, fees and attendance. Pro adds teacher salary, accounts and reward points. Premium gives you your own app, online test series and AI paper checking.</p>
   <div class="bill-toggle" role="group" aria-label="Billing"><button type="button" data-bill="monthly" aria-pressed="true">Monthly</button><button type="button" data-bill="yearly" aria-pressed="false">Yearly <em>2 months free</em></button></div></div>
   <p class="trial-pill" data-trialnote hidden></p>
   <div class="plans" data-plans="coaching"><p class="muted">Loading prices…</p></div>
@@ -428,7 +438,7 @@ def coaching():
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#cplans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the coaching class software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    return head("Coaching Class Software: Fees, Attendance & Parent App | Branditude", "Fee reminders and receipts, attendance with parent alerts, enquiries, tests and a parent page for coaching and tuition classes in India. Two plans from ₹499/month.", "#ffffff", path="/coaching", crumbs=[("Coaching class software","/coaching")], extra=[offer("Coaching class software","Batches, fees with receipts, attendance, enquiries, tests and a parent page for coaching classes.","/coaching",499)]) + "\n" + body
+    return head("Coaching Class Software: Fees, Attendance & Parent App | Branditude", "Fees, attendance, tests, teacher salary, your own app, online test series and AI paper checking for coaching classes in India. Three plans from ₹499/month.", "#ffffff", path="/coaching", crumbs=[("Coaching class software","/coaching")], extra=[offer("Coaching class software","Batches, fees with receipts, attendance, enquiries, tests and a parent page for coaching classes.","/coaching",499)]) + "\n" + body
 
 def school():
     feats = [
@@ -444,6 +454,22 @@ def school():
       ("Admissions desk", "Every admission enquiry with its source and follow-up date, so walk-ins in admission season turn into admissions."),
       ("A link for every parent", "Attendance, marks, report card, homework, bus details, fees due and receipts on one private page. No app to install, no login."),
       ("Staff see only their part", "Give teachers attendance, homework and marks. Keep fees and receipts to the accounts desk."),
+      ("Timetable & substitutes", "Period-wise timetable for every section and teacher, clashes flagged, and a free teacher picked as substitute when someone is absent."),
+      ("Library", "Book catalogue with barcodes, issue and return in two taps, due dates, fines and overdue reminders."),
+      ("Calendar, events & PTM", "Holidays and events for the year, PTM slots parents book from their link, and an event photo gallery."),
+      ("Online admission form", "Your own admission link and QR. Parents fill details, upload documents and pay the registration fee online."),
+      ("Visitors & gate pass", "Visitor book, early pick-up gate pass with the parent's OTP, and student leave applications."),
+      ("Staff attendance & salary", "Teachers check in by QR, phone or biometric machine. Salary works itself out from attendance. (Pro)"),
+      ("Accounts & GST", "Fees, salaries and expenses in one place, with profit and GST reports. (Pro)"),
+      ("Advance-fee rewards & loyalty", "Parents who pay months ahead earn credit on the next fee. (Pro)"),
+      ("Hostel", "Rooms and beds, hostel and mess fees every month, night attendance and out-pass. (Pro)"),
+      ("Live bus tracking", "Parents see the bus on a map with a 'bus is near' alert, using the driver's phone: no GPS device to buy. (Pro)"),
+      ("Inventory & assets", "Sell books and uniforms with a bill, track stock, and keep an asset register. (Pro)"),
+      ("Syllabus & lesson plans", "Teachers mark what was taught each day; the principal sees syllabus completion %. (Pro)"),
+      ("School website & own app", "A website on your own domain and an Android app with your name for parents, students and teachers, with push notifications. (Premium)"),
+      ("Online tests & AI paper checking", "Online tests with auto marks and rank. Photograph answer sheets and AI marks them against your model answer; teachers review before it's final. (Premium)"),
+      ("Question paper maker", "Pick chapters, marks and difficulty; get a printable paper with your school's name from our question bank. (Premium)"),
+      ("Notes, videos & live classes", "Study material and recorded lectures by class, live classes, flashcards and practice questions. (Premium)"),
     ]
     fg = "".join(f'<div class="feat"><span class="dot" style="background:#e8f4ee;color:#1f7a4d">{ICON["grad"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
     pains = [("Fee collection takes weeks of phone calls", "Fees are raised on their months with late fees after the due date. Parents get a reminder with a pay link and pay online in a minute."),
@@ -457,13 +483,13 @@ def school():
 <section class="hero" style="padding:72px 0 88px;background:linear-gradient(180deg,#eaf5ef,#fff)"><div class="wrap" style="grid-template-columns:1fr">
   <div><span class="kicker" style="color:#1f7a4d"><span class="dot" style="background:#1f7a4d;color:#fff;width:32px;height:32px;border-radius:10px">{ICON["grad"]}</span>School management software</span>
   <h1 style="max-width:19ch">Fees collected online, report cards in minutes, parents always informed.</h1>
-  <p class="lede" style="margin-top:20px">For pre-schools and K-12 schools. Admissions, fee structure with online payment, attendance, exams and report cards, homework, transport, TC and ID cards, all in one place, with a link for every parent. We set it up with your fee structure.</p>
-  <div class="cta"><a class="btn primary" href="#splans">See the 2 plans</a><a class="btn line" href="/demo?for=school">Book a free demo</a></div></div>
+  <p class="lede" style="margin-top:20px">For pre-schools, K-12 schools and colleges. Admissions, fees with online payment, attendance, exams and report cards, timetable, library, transport, staff salary and accounts, up to your own website and app with AI paper checking. We set it up with your fee structure.</p>
+  <div class="cta"><a class="btn primary" href="#splans">See the 3 plans</a><a class="btn line" href="/demo?for=school">Book a free demo</a></div></div>
 </div></section>
 <section><div class="wrap"><div class="sec-head"><h2>What it fixes</h2></div><div class="feat-grid">{pg}</div></div></section>
 <section style="background:#f7f8fc"><div class="wrap"><div class="sec-head"><h2>Everything the school office runs on</h2></div><div class="feat-grid">{fg}</div></div></section>
 <section id="splans"><div class="wrap">
-  <div class="sec-head"><h2>Two plans. No per-student charges.</h2><p class="lede" style="margin-top:16px">School runs admissions, fees, attendance, report cards, homework and transport. School Pro adds accounts, teacher salary and WhatsApp broadcasts to every parent.</p>
+  <div class="sec-head"><h2>Three plans. No per-student charges.</h2><p class="lede" style="margin-top:16px">School runs the whole office: admissions, fees, attendance, exams, timetable, library and transport. Pro adds staff salary, accounts, hostel and live bus tracking. Premium gives you your own website and app, online tests and AI paper checking.</p>
   <div class="bill-toggle" role="group" aria-label="Billing"><button type="button" data-bill="monthly" aria-pressed="true">Monthly</button><button type="button" data-bill="yearly" aria-pressed="false">Yearly <em>2 months free</em></button></div></div>
   <p class="trial-pill" data-trialnote hidden></p>
   <div class="plans" data-plans="school"><p class="muted">Loading prices…</p></div>
@@ -481,7 +507,7 @@ def school():
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn primary" href="#splans">See plans</a><a class="btn wa" data-wa="Hi Branditude, I'd like a demo of the school software." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    return head("School Management Software: Fees, Report Cards & Parent App | Branditude", "Online fee collection, fee structure with late fees, attendance, report cards, homework, transport, TC and ID cards for schools in India. Flat price from ₹999/month.", "#ffffff", path="/school", crumbs=[("School management software","/school")], extra=[offer("School management software","Fees with online payment, attendance, report cards, homework, transport and certificates for schools.","/school",999)]) + "\n" + body
+    return head("School Management Software: Fees, Report Cards & Parent App | Branditude", "Fees with online payment, attendance, report cards, timetable, library, transport, staff salary, school website and app, online tests and AI paper checking for schools in India. Flat price from ₹799/month.", "#ffffff", path="/school", crumbs=[("School management software","/school")], extra=[offer("School management software","Fees with online payment, attendance, report cards, homework, transport and certificates for schools.","/school",799)]) + "\n" + body
 
 def video(name, poster_alt):
     YT = {"loyalty-card":"rjPXKH472gU","reviews":"PDeeu6PB3qo","staff-attendance":"z2e94Q4m0bI","qr-menu":"tsuF1ozTq7k","gaming":"ttekcWY9nN0","restaurant-app":"TJZzpsDMr9s"}
