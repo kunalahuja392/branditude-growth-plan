@@ -482,7 +482,7 @@ footer .wrap{grid-template-columns:1.4fr repeat(4,1fr)}
 .fw-blob.b2{width:420px;height:420px;background:#f3a1c0;bottom:-180px;left:-120px;animation:fwfloat 18s ease-in-out infinite reverse}
 .fw-hero-in{position:relative;display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
 .fw-brand{display:flex;align-items:center;gap:10px;margin:0 0 18px}.fw-brand b{font-size:22px;background:var(--fwg);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800}
-.fw-brand small{color:#8a5a44;font-weight:600}.fw-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:var(--fwg);font-size:22px;box-shadow:0 10px 24px -8px rgba(176,18,74,.5)}
+.fw-brand small{color:#8a5a44;font-weight:600}.fw-mark{width:46px;height:auto;object-fit:contain}
 .fw-hero h1{font-size:clamp(34px,4.6vw,56px);line-height:1.05;letter-spacing:-.02em;color:#2a1410;max-width:17ch}
 .fw-hero .lede{margin-top:18px;color:#5a3a2e;max-width:52ch}
 .fw-btn{background:var(--fwg);color:#fff;border:0;box-shadow:0 14px 30px -12px rgba(176,18,74,.6)}.fw-btn:hover{filter:brightness(1.06)}

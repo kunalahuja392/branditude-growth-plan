@@ -563,7 +563,7 @@ def foodiewoodie():
 <section class="fw-hero"><div class="fw-blob b1" aria-hidden="true"></div><div class="fw-blob b2" aria-hidden="true"></div>
  <div class="wrap fw-hero-in">
   <div class="fw-copy">
-   <p class="fw-brand"><span class="fw-mark" aria-hidden="true">🍲</span><b>FoodieWoodie</b><small>by Branditude</small></p>
+   <p class="fw-brand"><img class="fw-mark" src="/assets/img/promo/fw-mark.png" alt="" width="42" height="42"><b>FoodieWoodie</b><small>by Branditude</small></p>
    <h1>Billing, KOT, reviews and your own delivery app. One app for your restaurant.</h1>
    <p class="lede">FoodieWoodie is the restaurant and café POS that also brings guests back: more Google reviews, a loyalty card, staff salary, GST accounts and your own ordering app, all set up for you.</p>
    <div class="cta"><a class="btn fw-btn" href="#fwplans">See plans from ₹499</a><a class="btn line" href="#enquire">Get a free demo</a></div>
