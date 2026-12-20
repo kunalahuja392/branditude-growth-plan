@@ -868,3 +868,16 @@ body.pos-mode{background:#eef0f3}
 .gm-ck{display:flex;align-items:center}.gm-star{border:0;background:none;font-size:18px;line-height:1;color:#b8b8b8;cursor:pointer;padding:0}.gm-star.on{color:#f2a900}
 @media (max-width:760px){.gm{grid-template-columns:1fr}.gm-side{position:static}.gm-side nav{display:flex;overflow-x:auto;gap:4px}.gm-f{width:auto;border-radius:20px;white-space:nowrap}.gm-addr{display:none}
   .gm-row{grid-template-columns:22px 22px 1fr auto !important}.gm-row .in-msub{grid-column:3/-1;grid-row:2}}
+/* Intern portal on phones: one-line header, labelled tab strip, stacked task rows, no iOS zoom on inputs */
+@media (max-width:640px){
+  .in-top{flex-wrap:nowrap;padding:10px 12px}.in-top>.row:first-child{min-width:0}.in-top>.row:first-child b{white-space:nowrap}
+  .in-top>.row:last-child{flex:none;flex-wrap:nowrap}.in-top .btn.sm{padding:6px 8px;font-size:13px}
+  .in-top{position:static}.in-tabs{top:0;padding:6px 8px;gap:2px}
+  .in-tabs a{flex-direction:column;gap:2px;padding:6px 8px;min-width:58px;border-radius:12px;font-size:10.5px;line-height:1.2}
+  .in-tabs a span,.in-tabs a.on span{display:block;max-width:76px;overflow:hidden;text-overflow:ellipsis}
+  .in-tabs a{position:relative}.in-tabs a .in-badge{position:absolute;top:2px;right:6px}
+  .in-body input:not([type=checkbox]):not([type=radio]),.in-body select,.in-body textarea,#modal-root input:not([type=checkbox]):not([type=radio]),#modal-root select,#modal-root textarea{font-size:16px}
+  .in-my{flex-wrap:wrap;row-gap:6px}.in-my .grow{flex:1 1 100%}.in-my .in-ok,.in-my .in-no{flex:1}
+  .my-add .my-area,.my-add .my-t{flex:1 1 100%!important;width:100%!important}.my-add .my-at{flex:1 1 auto;width:auto}
+  .in-body{padding-left:12px;padding-right:12px}
+}
