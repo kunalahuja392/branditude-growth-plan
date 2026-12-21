@@ -257,7 +257,7 @@ def home():
   <div><span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>For restaurants <span class="new-tag">New</span></span>
   <h2>Your own food ordering app. Riders on tap.</h2><p class="lede" style="margin-top:14px">Take delivery orders on your own app with 0% commission. Orders come to you, and the fastest delivery partner at a fair price is booked for you.</p>
   <div class="row-cta"><a class="btn primary" href="/restaurant-app">See how it works</a><a class="btn line" data-wa="Hi Branditude, I'd like a free demo of the restaurant ordering app with partner delivery." href="https://wa.me/918855837148" target="_blank" rel="noopener">Book a free demo</a></div></div>
-  <div><span style="font-weight:700;color:var(--ink-3)">₹6,999 setup, then</span><div class="big">₹2,999<span style="font-size:20px;color:var(--ink-3)">/month</span></div><p class="muted" style="font-size:14px">0% commission. Own Android &amp; iOS apps: ₹29,999 setup.</p></div>
+  <div><span style="font-weight:700;color:var(--ink-3)">No setup fee</span><div class="big">₹3,999<span style="font-size:20px;color:var(--ink-3)">/month</span></div><p class="muted" style="font-size:14px">Website + web app + Porter delivery + full POS. Play Store / App Store app only if you want it: ₹29,999 once.</p></div>
 </div></div></section>
 
 <section class="plans-sec" id="plans"><div class="wrap">
@@ -417,7 +417,7 @@ def coaching():
       ("WhatsApp AI follow-ups", "AI answers enquiries on WhatsApp about fees, timings and batches, and books demo classes. (Pro)"),
       ("Hiring teachers", "Openings, applications and interviews; hired teachers move straight into staff. (Pro)"),
       ("Syllabus & lesson plans", "Chapters per batch; teachers mark what was taught, you see completion %. (Pro)"),
-      ("Your own website & app", "A website plus Android and iPhone apps under your institute's name on Play Store and App Store, with fees, notes, tests and push notifications. (Premium)"),
+      ("Your own website & web app", "A website and web app under your institute's name with fees, notes, tests and push notifications, included in Premium. Android & iPhone app on Play Store / App Store: ₹4,999 one-time, optional."),
       ("Online tests & test series", "MCQ and written tests on the phone with a timer, auto marks, rank and topic-wise analysis. Sell test series to outside students under your brand. (Premium)"),
       ("AI paper checking", "Photograph answer sheets; AI marks each answer against your model answer with step-wise scores and feedback. Teachers review before it's final. (Premium)"),
       ("Question paper maker", "Pick chapters, marks and difficulty; get a printable paper with answers from our question bank. (Premium)"),
@@ -446,6 +446,7 @@ def coaching():
   <p class="trial-pill" data-trialnote hidden></p>
   <div class="plans" data-plans="coaching"><p class="muted">Loading prices…</p></div>
   <p class="gst-note" data-gst></p>
+  <p class="xtra"><b>Extra, only if you use them:</b> WhatsApp message credits (≈₹1.20–1.45 per promotional message, ₹0.16–0.19 per fee reminder or alert) · SMS credits · online fee payment charges of your payment gateway · AI paper checking beyond the pages included in Premium · Play Store / App Store app ₹4,999 one-time (website + web app are included in Premium).</p>
 </div></section>
 <section id="faq"><div class="wrap"><div class="sec-head"><h2>Questions from class owners</h2></div><div class="faq">{faq([
   ("Do parents need to install an app?", "No. Each parent gets a private link that opens in the phone's browser, with attendance, marks, fees due and receipts."),
@@ -496,7 +497,7 @@ def school():
       ("Live bus tracking", "Parents see the bus on a map with a 'bus is near' alert, using the driver's phone: no GPS device to buy. (Pro)"),
       ("Inventory & assets", "Sell books and uniforms with a bill, track stock, and keep an asset register. (Pro)"),
       ("Syllabus & lesson plans", "Teachers mark what was taught each day; the principal sees syllabus completion %. (Pro)"),
-      ("School website & own app", "A website on your own domain and Android and iPhone apps under your school's name on Play Store and App Store, for parents, students and teachers, with push notifications. (Premium)"),
+      ("School website & web app", "A website on your own domain and a web app for parents, students and teachers with push notifications, included in Premium. Android & iPhone app on Play Store / App Store: ₹9,999 one-time, optional."),
       ("Online tests & AI paper checking", "Online tests with auto marks and rank. Photograph answer sheets and AI marks them against your model answer; teachers review before it's final. (Premium)"),
       ("Question paper maker", "Pick chapters, marks and difficulty; get a printable paper with your school's name from our question bank. (Premium)"),
       ("Notes, videos & live classes", "Study material and recorded lectures by class, live classes, flashcards and practice questions. (Premium)"),
@@ -524,6 +525,7 @@ def school():
   <p class="trial-pill" data-trialnote hidden></p>
   <div class="plans" data-plans="school"><p class="muted">Loading prices…</p></div>
   <p class="gst-note" data-gst></p>
+  <p class="xtra"><b>Extra, only if you use them:</b> WhatsApp message credits (≈₹1.20–1.45 per promotional message, ₹0.16–0.19 per fee reminder or alert) · SMS credits · online fee payment charges of your payment gateway · AI paper checking beyond the pages included in Premium · Play Store / App Store app ₹9,999 one-time (website + web app are included in Premium).</p>
 </div></section>
 <section id="faq"><div class="wrap"><div class="sec-head"><h2>Questions from schools</h2></div><div class="faq">{faq([
   ("Do parents need to install an app?", "No. Each parent gets a private link that opens in the phone's browser, with attendance, report card, homework, bus details, fees due and receipts."),
@@ -548,7 +550,7 @@ def foodiewoodie():
              ("💳","Loyalty card & offers","Digital stamp card, birthday offers and win-back messages on WhatsApp bring guests back."),
              ("🕘","Staff attendance & salary","Check in only at your outlet. Late passes, overtime with approval and salary slips worked out for you."),
              ("📊","Accounts & GST","Every bill lands in your sales and GST reports. Expenses, profit and day close in one place."),
-             ("🛵","Your own ordering app","Your own website and Android & iPhone app. Delivery partners booked in one tap, no 25% commission."),
+             ("🛵","Your own ordering app","Your own ordering website and web app, included in Full App. Porter riders booked in one tap, no 25% commission. Play Store / App Store app optional."),
              ("🔗","Zomato & Swiggy in one place","Their orders in your POS with commission reports, so you see what each platform really pays you."),
              ("📦","Inventory & recipes","Stock in and out with recipes, so you know what each dish costs and when to reorder."),
              ("🖨️","Works with your printer","Bluetooth, USB or Wi-Fi thermal printers, and a Windows app for the counter PC.")]
@@ -588,13 +590,15 @@ def foodiewoodie():
    <li><b>Staff attendance &amp; salary</b><span>Check-in at your outlet, salary slips</span><em>₹199/month</em></li>
    <li><b>Accounts &amp; GST</b><span>Profit, expenses and GST reports</span><em>₹199/month</em></li></ul></div>
   <p class="gst-note" data-gst></p>
+  <p class="xtra"><b>Extra, only if you use them:</b> WhatsApp message credits (≈₹1.20–1.45 per offer, ₹0.16–0.19 per bill/reminder) · Porter &amp; partner delivery fares at actuals · online payment charges (4% on our gateway, or your own Razorpay at their rates) · Play Store / App Store app ₹29,999 one-time · thermal printer (free on yearly Complete / Full App).</p>
 </div></section>
 <section id="faq"><div class="wrap"><div class="sec-head"><h2>Questions from restaurant owners</h2></div><div class="faq">{faq([
   ("What is FoodieWoodie?", "FoodieWoodie by Branditude is a restaurant and café POS with KOT, tables, QR menu and inventory, plus growth tools: Google reviews, loyalty card, staff attendance and salary, GST accounts and your own ordering app."),
   ("Which printers work with it?", "Any 58 mm or 80 mm thermal printer over Bluetooth, USB or Wi-Fi. The Windows app prints silently from the counter PC."),
   ("Can I use it on my phone?", "Yes. It works on Android phones, tablets, iPads and PCs. Waiters use the waiter app on their own phones."),
   ("Do you connect Zomato and Swiggy?", "Yes, for ₹4,000 a year. Their orders come into your POS with commission reports. Fully automatic sync turns on once the platforms approve the connection for your outlet."),
-  ("How much is the full restaurant app?", "Your own website plus Android and iPhone apps with delivery and everything in FoodieWoodie Complete is ₹29,999 one-time setup and ₹3,999 a month."),
+  ("How much is the full restaurant app?", "₹3,999 a month, no setup fee: your own ordering website and web app, Porter delivery and everything in FoodieWoodie Complete. Only if you want your own app on Play Store and App Store: ₹29,999 one-time."),
+  ("What costs extra?", "Only usage at actuals: WhatsApp message credits (about ₹1.20–1.45 per offer message, ₹0.16–0.19 per bill or reminder), Porter or partner delivery fares, online payment charges, and the printer unless you pay yearly for Complete or Full App."),
   ("Do I get a printer?", "Yes. Take FoodieWoodie Complete or the Full App on yearly billing and we give you a thermal bill printer free, set up with your POS."),
   ("Is there a contract?", "No. Pay monthly and stop any month, or pay yearly and get 2 months free.")])}</div></div></section>
 </main>
@@ -624,7 +628,7 @@ def restaurant():
              ("Orders go into your POS and accounts","Every online order lands on your kitchen board and POS, with its bill in your sales and GST accounts. No double entry."),
              ("Online payment or cash","UPI, cards and netbanking through our gateway (4%, nothing to set up) or your own Razorpay / Cashfree account at its actual charges. Cash for pickup and own riders."),
              ("Coupons, banners and your customers","Run coupons and offer banners like Zomato, and every order builds your own customer list for WhatsApp offers and loyalty stamps."),
-             ("Your own Android & iOS app","On the bigger plan your restaurant gets its own app on Google Play and the App Store. Your team takes orders in the same app.")]
+             ("Website + web app included","Customers order from your own website and web app, which works on every phone. Want your own Android & iPhone app on Play Store and App Store? ₹29,999 one-time, only if you want it.")]
     fg = "".join(f'<div class="feat"><span class="dot" style="background:#fff1e8;color:#c2510f">{ICON["bike" if "elivery" in t or "tracking" in t else "rest"]}</span><h3>{t}</h3><p>{d}</p></div>' for t, d in feats)
     steps = [("Pay once, your store goes live","Your ordering site opens on your own link the moment the setup is paid. Add your menu and photos, or we load it for you."),("Customers order and pay","From your link, QR, Instagram or Google profile. They pay online or cash and track the order live."),("You accept, cook and send","It rings on your phone or tablet. Accept, mark ready, then book a partner rider or send your own.")]
     st = "".join(f'<div class="step"><h3>{t}</h3><p>{d}</p></div>' for t, d in steps)
@@ -636,9 +640,9 @@ def restaurant():
   <span class="kicker"><span class="dot" style="background:var(--c);color:#fff;width:32px;height:32px;border-radius:10px">{ICON["rest"]}</span>Restaurant app + partner delivery <span class="new-tag">New</span></span>
   <h1 style="font-size:clamp(38px,5.4vw,64px)">Your own food ordering app. Riders on tap.</h1>
   <p class="lede" style="margin-top:18px">Take delivery orders on your own app instead of paying 20–30% commission to food apps. Customers order and pay, you cook, and the fastest delivery partner at a fair price is booked for you.</p>
-  <div class="buybox"><div class="row"><div class="amt"><span style="display:block;font-size:14px;color:var(--ink-3);font-weight:700">Website &amp; web app</span><b class="num">₹6,999</b> <span>setup + <span data-price="food-web">₹2,999</span>/month</span></div>
-  <a class="btn primary" href="#fplans">See the 2 plans</a></div>
-  <p class="note"><b>0% commission</b> on your orders. With your own Android &amp; iOS apps: ₹29,999 setup + ₹2,999/month. Delivery partner trips are billed to you at actual rates.</p></div></div>
+  <div class="buybox"><div class="row"><div class="amt"><span style="display:block;font-size:14px;color:var(--ink-3);font-weight:700">FoodieWoodie Full App · website + web app included</span><b class="num"><span data-price="food-app">₹3,999</span></b> <span>/month, no setup fee</span></div>
+  <a class="btn primary" href="#fplans">See the plan</a></div>
+  <p class="note"><b>0% commission</b> on your orders. Includes your ordering website and web app, Porter and partner delivery, and the full FoodieWoodie POS. Want your own app on Play Store &amp; App Store? ₹29,999 one-time, only if you want it. Delivery trips are billed at actual rates.</p></div></div>
   {ph}
 </div></section>
 
@@ -651,12 +655,12 @@ def restaurant():
   <div class="sec-head"><h2>Keep the commission. Keep your customers.</h2><p class="lede" style="margin-top:14px">An example for a restaurant doing ₹1,00,000 of delivery orders a month.</p></div>
   <div class="compare">
     <div class="cbox bad"><span>Food delivery app</span><b>₹20,000–30,000</b><p>20–30% commission every month, and the customer's details stay with the app.</p></div>
-    <div class="cbox good"><span>Your own app with Branditude</span><b>₹2,999</b><p>A month, after a one-time setup. Plus delivery trips and payment charges. You can add a delivery fee to the bill, and every customer is yours.</p></div>
+    <div class="cbox good"><span>Your own app with Branditude</span><b>₹3,999</b><p>A month, no setup fee, with the full POS included. Plus delivery trips and payment charges. You can add a delivery fee to the bill, and every customer is yours.</p></div>
   </div>
   <p class="muted" style="font-size:14px;margin-top:10px">Commission rates vary by app and city. This is an example, not a quote.</p>
 </div></section>
 
-<section id="fplans" style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Two plans. Pay the setup once, then monthly.</h2><p class="lede" style="margin-top:14px">Your store goes live on your own link as soon as the setup is paid. Moving up to the apps later costs only the difference.</p></div>
+<section id="fplans" style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>One plan. Everything included.</h2><p class="lede" style="margin-top:14px">Your store goes live on your own link with your website and web app. Store apps on Play Store and App Store are optional, ₹29,999 one-time.</p></div>
   <div class="plans" data-plans="food"><p class="muted">Loading prices…</p></div><p class="muted" data-gst style="font-size:14px;margin-top:10px"></p>
 </div></section>
 
@@ -679,12 +683,12 @@ def restaurant():
 
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Questions from restaurant owners</h2></div><div class="faq">{faq([
   ("Is this like Swiggy or Zomato?","It's your own ordering app, not a marketplace. Customers come to it from your link, QR codes, Instagram, Google profile and WhatsApp. You don't pay commission on the orders."),
-  ("Who delivers the food?","Your choice: one tap on the order screen compares Borzo, Shadowfax and Shiprocket Quick and books the fastest rider at a fair price (the customer gets live tracking), or send it with your own rider, or let customers pick up. Partners take prepaid orders only, so cash on delivery works with your own riders."),
+  ("Who delivers the food?","Your choice: one tap on the order screen books Porter or compares Borzo, Shadowfax and Shiprocket Quick and books the fastest rider at a fair price (the customer gets live tracking), or send it with your own rider, or let customers pick up. Partners take prepaid orders only, so cash on delivery works with your own riders."),
   ("What does delivery cost?","The delivery partner's charge for each trip, at actual rates, depending on distance. You can add a delivery fee to the customer's bill to cover it."),
   ("How do customers pay?","UPI, cards or netbanking. Use our gateway with nothing to set up: 4% per online order, and we send the rest to your bank every week. Or connect your own Razorpay or Cashfree account and pay only their actual charges. Cash at the counter or on delivery with your own riders."),
-  ("What does it cost?","Website & web app: ₹6,999 one-time setup + ₹2,999 a month. With your own Android & iOS apps: ₹29,999 one-time setup + ₹2,999 a month. GST extra if applicable. Apple and Google charge their own developer fees for publishing apps (Google ₹2,100 once, Apple $99 a year)."),
+  ("What does it cost?","₹3,999 a month with no setup fee: your ordering website, web app, Porter and partner delivery and the full FoodieWoodie POS. Only if you want your own Android & iPhone app on Play Store and App Store: ₹29,999 one-time. Extra at actuals: delivery trips, online payment charges and WhatsApp message credits. Apple and Google charge their own developer fees for publishing apps (Google ₹2,100 once, Apple $99 a year)."),
   ("Do online orders show in my POS and accounts?","Yes. It's the same system as your POS, QR menu and kitchen board: every online order gets a bill, counts in today's sales and goes into your GST accounts and customer list automatically."),
-  ("When can I start?","Today. Pay the setup and your store is live on your own link at once. Add your menu or send us your menu card and we load it for you.")])}</div></div></section>
+  ("When can I start?","Today. Subscribe and your store is live on your own link at once. Add your menu or send us your menu card and we load it for you.")])}</div></div></section>
 
 <section style="padding-top:0"><div class="wrap"><div class="sec-head"><h2>Also for restaurants</h2></div><div class="picker" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">{"".join(f'<a class="pick {P[o]["cls"]}" href="/{P[o]["file"][:-5]}"><span class="dot">{ICON[o]}</span><b>{P[o]["name"]}</b><span>{P[o]["tile"]}</span><i>From <span data-price="{P[o]["slug"]}">{PRICE[P[o]["slug"]]}</span>/month</i></a>' for o in ["qr","loy","rev"])}</div></div></section>
 {CONTACT}

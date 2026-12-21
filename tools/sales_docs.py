@@ -15,19 +15,22 @@ def inr(n):
     if head: parts.insert(0, head)
     return "₹" + ",".join(parts) + "," + tail
 
+APPFEE = {'food-app':'₹29,999 once','school-premium':'₹9,999 once','coaching-premium':'₹4,999 once'}
+EXTRAS = {'fw': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert', "Porter & partner delivery: each trip's fare at actual rates (you can add a delivery fee to the customer's bill)", 'Online payments: 4% per order on our gateway, or your own Razorpay/Cashfree at their rates', 'Own Android & iPhone app on Play Store / App Store: ₹29,999 one-time, only if wanted (website + web app are included in Full App). Google ₹2,100 once and Apple $99/year developer fees are paid to them', 'Zomato & Swiggy integration: ₹4,000/year', 'Thermal printer: free with Complete or Full App on yearly billing, otherwise bought separately'], 'school': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert', 'SMS to parents not on WhatsApp: SMS credits', "Online fee payments: your payment gateway's charges", 'AI paper checking beyond 500 pages a month (Premium)', 'Android & iPhone app on Play Store / App Store: ₹9,999 one-time, optional (website + web app included in Premium)', 'Biometric or RFID hardware, if wanted, bought separately'], 'coaching': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert', 'SMS credits', "Online fee payments: your payment gateway's charges", 'AI paper checking beyond 300 pages a month (Premium)', 'Android & iPhone app on Play Store / App Store: ₹4,999 one-time, optional (website + web app included in Premium)'], 'gaming': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert (bills and time-up reminders on Premium)', 'Bill printer, if wanted, bought separately'], 'loyalty': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert (birthday and win-back offers)'], 'reviews': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert (review requests sent on WhatsApp)', 'Printed QR standees, if wanted'], 'attendance': ['WhatsApp messages: prepaid credits, ≈₹1.20–1.45 per offer/promotional message, ₹0.16–0.19 per bill, reminder or alert (salary slips and alerts on WhatsApp)'], 'qr': ['Printed QR table tents, if wanted', 'Online payments, if guests pay from the menu: gateway charges']}
 PRODUCTS = [
  dict(key="fw", name="FoodieWoodie", sub="Restaurant & café POS", color="#b0124a", c2="#ff6a1a", url="scale.branditudeglobal.com/restaurant",
   ad=f"{ROOT}/ads/foodiewoodie-ad-poster.jpg", logo=f"{ROOT}/ads/foodiewoodie-logo.png",
-  who="Restaurants, cafés, QSRs, bakeries, sweet shops, cloud kitchens, hotels and dhabas that bill every day.",
+  app_note="Full App = your own ordering website + web app (opens on every phone, can be added to the home screen) + Porter delivery + the full FoodieWoodie POS, for ₹3,999/month with no setup fee. Customers order and pay online; one tap on the order screen books a Porter rider (or Borzo, Shadowfax, Shiprocket Quick) and the customer gets live tracking. Only if the restaurant wants its own app on Play Store and App Store: ₹29,999 one-time (Google ₹2,100 once and Apple $99/year developer fees are paid to them directly).", who="Restaurants, cafés, QSRs, bakeries, sweet shops, cloud kitchens, hotels and dhabas that bill every day.",
   pains=["Bills on paper or an old billing machine: slow at rush hour, mistakes, no reports", "Zomato & Swiggy take 20–30% of every order", "Few Google reviews, guests don't come back, staff come late"],
   hooks=["Still billing on paper? You're losing money every night.", "What if every bill also brought you a Google review?", "Your own ordering app. No 25% commission."],
   plans=["fw-pos", "fw-pos-reviews", "fw-complete", "food-app"],
-  addons=[("Zomato & Swiggy integration", "₹4,000 / year"), ("Google reviews", "₹199 / month"), ("Loyalty card", "₹199 / month"), ("Staff attendance & salary", "₹199 / month"), ("Accounts & GST", "₹199 / month")],
+  addons=[("Play Store + App Store app (optional)", "₹29,999 once"), ("Zomato & Swiggy integration", "₹4,000 / year"), ("Google reviews", "₹199 / month"), ("Loyalty card", "₹199 / month"), ("Staff attendance & salary", "₹199 / month"), ("Accounts & GST", "₹199 / month")],
   offer="FREE thermal bill printer with Complete or Full App on yearly billing",
   objections=[("We already use Petpooja.", "FoodieWoodie bills the same way and starts at ₹499. It also brings guests back: review QR, loyalty and WhatsApp offers are built in, not extra."),
+              ("Do I have to pay ₹29,999 for the app?", "No. Your website and web app are included in ₹3,999 a month and work on every phone. The ₹29,999 is only if you want your own app on Play Store and App Store."),
               ("I don't have a printer.", "Take Complete on yearly billing and the printer is free. Any 58 or 80 mm thermal printer also works."),
               ("My staff can't learn new software.", "We set up the menu, tables and printer for them, the same day. Billing is tap, tap, print.")],
-  vs="Petpooja, Posist and DotPe charge ₹10,000+ a year for billing alone. FoodieWoodie Complete adds reviews, loyalty, staff salary and accounts for ₹11,990 a year, with a free printer."),
+  vs="Porter delivery: one tap on the order screen books a Porter rider (or Borzo, Shadowfax, Shiprocket Quick); customers get live tracking. Petpooja, Posist and DotPe charge ₹10,000+ a year for billing alone. FoodieWoodie Complete adds reviews, loyalty, staff salary and accounts for ₹11,990 a year, with a free printer."),
  dict(key="school", name="Branditude School", sub="Schools & colleges", color="#0e4d34", c2="#f2c94c", url="scale.branditudeglobal.com/school",
   ad=f"{ROOT}/hook/ad-school-fees-pending.jpg",
   who="Pre-schools, K-12 schools (CBSE, ICSE, State board), junior colleges and degree colleges.",
@@ -117,10 +120,14 @@ def plan_cards(p, brochure=False):
         price = f'<b>{inr(x["m"])}</b><span>/month</span>'
         yr = f'{inr(x["y"])}/year' + (f' · setup {inr(x["s"])}' if float(x["s"]) else "")
         feats = x["f"] or []
-        if brochure: feats = feats[:5]
+        if brochure: feats = feats[:4 if len(p['plans']) > 3 else 5]
         out.append(f'''<div class="plan"><h4>{e(x["name"])}</h4><p class="tag">{e(x.get("tagline") or "")}</p>
           <div class="price">{price}</div><p class="yr">{yr}</p><ul>{"".join(f"<li>{e(f)}</li>" for f in feats)}</ul></div>''')
     return f'<div class="plans n{len(out)}">{"".join(out)}</div>'
+
+def extras_html(p):
+    a = f'<div class="appn"><b>About the app:</b> {e(p["app_note"])}</div>' if p.get("app_note") else ""
+    return a + f'<div class="xtra"><p class="lbl">Extra charges, only if they use them</p><ul>{"".join(f"<li>{e(x)}</li>" for x in EXTRAS[p["key"]])}</ul></div>'
 
 def kit():
     css = FONTS + """
@@ -150,6 +157,7 @@ table.glance tr.g td{background:#f3f5fb;font:700 10pt P;color:#0f1733}table.glan
 .plans.n1 .plan ul{columns:2;column-gap:6mm}
 .row3{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:5mm}.obj p{margin:0 0 2.5mm;font-size:9pt}.obj b{display:block;font:700 9.4pt P}
 .offer{background:var(--c);color:#fff;border-radius:3mm;padding:3mm 4mm;font:700 10pt P;margin-top:4mm}.addons li{display:flex;justify-content:space-between;font-size:9pt;padding:1mm 0;border-bottom:1px dashed #e3e7f0}
+.appn{font-size:9.2pt;background:#eef3ff;border-radius:3mm;padding:3mm 4mm;margin-top:4mm}.xtra{margin-top:4mm;border:1px dashed #c9cfdd;border-radius:3mm;padding:3mm 4mm}.xtra li{font-size:8.6pt;padding:.6mm 0 .6mm 4mm;position:relative}.xtra li:before{content:"+";position:absolute;left:0;color:#8a90a3;font-weight:700}
 .vs{font-size:9pt;background:#fff8e6;border-radius:3mm;padding:3mm 4mm;margin-top:3mm}
 """
     pages = []
@@ -164,13 +172,13 @@ table.glance tr.g td{background:#f3f5fb;font:700 10pt P;color:#0f1733}table.glan
     for g, sl in groups:
         rows.append(f'<tr class="g"><td colspan="4">{e(g)}</td></tr>')
         for s in sl:
-            x = PL[s]; rows.append(f'<tr><td><b>{e(x["name"])}</b></td><td class="r">{inr(x["m"])}/mo</td><td class="r">{inr(x["y"])}/yr</td><td class="r">{inr(x["s"]) if float(x["s"]) else "–"}</td></tr>')
+            x = PL[s]; rows.append(f'<tr><td><b>{e(x["name"])}</b></td><td class="r">{inr(x["m"])}/mo</td><td class="r">{inr(x["y"])}/yr</td><td class="r">{APPFEE.get(s, "–")}</td></tr>')
     pages.append(f'''<section class="page pad"><h2 class="sec">How we sell</h2><p class="lead">Five steps, every time. Lead with the customer's problem.</p>
       <div class="steps">{"".join(f'<div><b>{i+1}</b><h4>{t}</h4><p>{d}</p></div>' for i,(t,d) in enumerate(steps))}</div>
       <div class="two"><div class="box"><h3>Offers you can use</h3><ul><li>3-day free trial on every plan</li><li>We set everything up for them, free</li><li>Yearly billing = 2 months free</li><li>FoodieWoodie Complete or Full App yearly: <b>free thermal bill printer</b></li><li>Schools: flat price, no per-student charges</li></ul></div>
       <div class="box"><h3>Your tools</h3><ul><li><b>Website leads</b> (portal): people who filled "Contact us". Take one, call within 15 minutes</li><li><b>Quotation</b> (portal → Clients): prices and setup fees fill in by themselves</li><li><b>Ad graphics</b>: one per product, for WhatsApp status and Instagram</li><li><b>Product links</b>: send the page for their business, never the home page</li></ul></div></div>
       <div class="foot"><span>Branditude Sales Kit · Dec 2026</span><span>Questions: Kunal · +91 88558 37148</span></div></section>
-      <section class="page pad"><h2 class="sec">All prices at a glance</h2><p class="lead">Monthly prices. Yearly billing gives 2 months free. Every plan has a 3-day free trial.</p><table class="glance"><tr><th>Plan</th><th style="text-align:right">Monthly</th><th style="text-align:right">Yearly</th><th style="text-align:right">One-time setup</th></tr>{"".join(rows)}</table>
+      <section class="page pad"><h2 class="sec">All prices at a glance</h2><p class="lead">Monthly prices. Yearly billing gives 2 months free. Every plan has a 3-day free trial.</p><table class="glance"><tr><th>Plan</th><th style="text-align:right">Monthly</th><th style="text-align:right">Yearly</th><th style="text-align:right">Optional store app</th></tr>{"".join(rows)}</table>
       <div class="foot"><span>Branditude Sales Kit · Dec 2026</span><span>Questions: Kunal · +91 88558 37148</span></div></section>''')
     for p in PRODUCTS:
         long = sum(len(PL[x]["f"] or []) for x in p["plans"] if x in PL) > 13
@@ -185,11 +193,15 @@ table.glance tr.g td{background:#f3f5fb;font:700 10pt P;color:#0f1733}table.glan
             <p class="link">{e(p["url"])}</p></div><div></div></div>
           {"" if long else plan_cards(p)}
           <div class="row3"><div class="obj"><p class="lbl">If they say…</p>{"".join(f"<p><b>“{e(q)}”</b>{e(a)}</p>" for q,a in p["objections"])}</div>
-            <div><div class="offer">🎁 {e(p["offer"])}</div>{addons}{vs}</div></div></div>
+            <div><div class="offer">🎁 {e(p["offer"])}</div>{addons}{vs}</div></div>
+          {"" if long else extras_html(p)}</div>
           <div class="foot"><span>{e(p["name"])} · {e(p["url"])}</span><span>3-day free trial · yearly = 2 months free</span></div></section>''')
         if long:
             pages.append(f'''<section class="page" style="--c:{p["color"]}"><div class="band slim" style="background:linear-gradient(120deg,{p["color"]},{p["color"]} 55%,{p["c2"]})"><h1>{e(p["name"])}: plans</h1><p>Everything in each plan. Monthly prices; yearly = 2 months free.</p></div>
-              <div class="body">{plan_cards(p)}</div><div class="foot"><span>{e(p["name"])} · {e(p["url"])}</span><span>3-day free trial on every plan</span></div></section>''')
+              <div class="body">{plan_cards(p)}{"" if p.get("app_note") else extras_html(p)}</div><div class="foot"><span>{e(p["name"])} · {e(p["url"])}</span><span>3-day free trial on every plan</span></div></section>''')
+        if p.get("app_note"):
+            pages.append(f'''<section class="page" style="--c:{p["color"]}"><div class="band slim" style="background:linear-gradient(120deg,{p["color"]},{p["color"]} 55%,{p["c2"]})"><h1>{e(p["name"])}: app, delivery & extras</h1><p>What's included, and what costs extra only if they use it.</p></div>
+              <div class="body">{extras_html(p)}</div><div class="foot"><span>{e(p["name"])} · {e(p["url"])}</span><span>3-day free trial on every plan</span></div></section>''')
     return f"<!doctype html><meta charset=utf-8><title>Branditude Sales Kit</title><style>{css}</style>{''.join(pages)}"
 
 def brochure():
@@ -209,13 +221,13 @@ def brochure():
 .plan{border:1px solid #e3e7f0;border-radius:3mm;padding:3.5mm;border-top:1.4mm solid var(--c)}.plan h4{font-size:10.5pt}.plan .tag{display:none}.plan .price b{font:700 15pt P;color:var(--c)}.plan .price span{font-size:8.5pt;color:#6a7086}
 .plan .yr{font-size:8pt;color:#6a7086;margin:0 0 2mm}.plan li{font-size:8pt;padding:.7mm 0 .7mm 3.6mm;position:relative;line-height:1.3}.plan li:before{content:"";position:absolute;left:0;top:2.1mm;width:1.6mm;height:1.6mm;border-radius:50%;background:var(--c)}
 .plans.n1 .plan ul{columns:2;column-gap:6mm}
-.cta{position:absolute;left:16mm;right:16mm;bottom:12mm;display:flex;align-items:center;gap:6mm;background:#f4f6fb;border-radius:4mm;padding:4mm 5mm}
+.bx{position:absolute;left:16mm;right:16mm;bottom:45mm;font-size:8.6pt;color:#5c6378;margin:0}.cta{position:absolute;left:16mm;right:16mm;bottom:12mm;display:flex;align-items:center;gap:6mm;background:#f4f6fb;border-radius:4mm;padding:4mm 5mm}
 .cta .q{background:#fff;padding:1.5mm;border-radius:2mm;line-height:0}.cta h4{font-size:12pt}.cta p{margin:1mm 0 0;font-size:9.5pt;color:#4a5068}.cta .offer{margin-left:auto;background:var(--c);color:#fff;font:700 9.5pt P;padding:2.5mm 4mm;border-radius:20mm;max-width:62mm;text-align:center}
 .last{background:#0b1230;color:#fff}.last .in{padding:24mm 16mm}.last h2{font-size:30pt}.last .why{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:10mm 0}
 .last .why div{background:rgba(255,255,255,.07);border-radius:4mm;padding:5mm}.last .why h4{font-size:12.5pt;margin-bottom:1.5mm}.last .why p{margin:0;color:#c6cff0;font-size:10pt}
 .last .contact{display:flex;gap:7mm;align-items:center;background:#fff;color:#151a2d;border-radius:5mm;padding:6mm}.last .contact h3{font-size:16pt}.last .contact p{margin:1.5mm 0 0;color:#4a5068}
 """
-    BEN = {"fw": ["Bill in seconds, KOT straight to the kitchen", "Tables, waiter app and QR menu", "More Google reviews from every bill", "Loyalty card and WhatsApp offers", "Staff attendance, salary and GST accounts", "Your own ordering app, no commission"],
+    BEN = {"fw": ["Bill in seconds, KOT straight to the kitchen", "Tables, waiter app and QR menu", "More Google reviews from every bill", "Loyalty card and WhatsApp offers", "Staff attendance, salary and GST accounts", "Own website + web app with Porter delivery, no commission"],
            "school": ["Fees collected online, reminders on WhatsApp", "Report cards, TC and ID cards in minutes", "Timetable, library, transport and hostel", "Live bus tracking for parents", "Staff attendance and salary", "School website and app, AI paper checking"],
            "coaching": ["Fees, receipts and reminders on WhatsApp", "Attendance with alerts to parents", "Tests, ranks and results", "Teacher salary and accounts", "Your own Android & iPhone app", "Test series and AI paper checking"],
            "gaming": ["Live timers on every station", "LP (loser pays) billing in one tap", "Happy-hour and weekend pricing", "Bookings, memberships and snacks", "Bills and reminders on WhatsApp", "Staff attendance and salary"],
@@ -232,6 +244,7 @@ def brochure():
         pages.append(f'''<section class="page" style="--c:{p["color"]}"><div class="top" style="background:linear-gradient(135deg,{p["color"]},{p["color"]} 60%,{p["c2"]})">
           <div class="tt"><h2>{e(p["name"])}</h2><p class="sub">{e(p["sub"])}</p><p class="hk">“{e(p["hooks"][0])}”</p></div><img class="adx" src="{im(p["ad"])}"></div>
           <div class="cont"><ul class="bens">{"".join(f"<li>{e(b)}</li>" for b in BEN[p["key"]])}</ul>{plan_cards(p, True)}</div>
+          <p class="bx"><b>Extra, only if used:</b> {e(" · ".join(x.split(":")[0] if ":" in x else x for x in EXTRAS[p["key"]]))}</p>
           <div class="cta"><div class="q" id="{qid}" data-u="https://{p["url"]}"></div><div><h4>Book a free demo</h4><p>{e(p["url"])}<br>WhatsApp +91 88558 37148</p></div><div class="offer">🎁 {e(p["offer"])}</div></div></section>''')
     pages.append(f'''<section class="page last"><div class="in"><h2>Why businesses choose Branditude</h2>
       <div class="why"><div><h4>We set it up for you</h4><p>Menu, fee structure, staff, printer and Google profile: our team does it, usually the same day.</p></div>

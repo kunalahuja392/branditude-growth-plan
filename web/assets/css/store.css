@@ -507,3 +507,4 @@ footer .wrap{grid-template-columns:1.4fr repeat(4,1fr)}
 .nav a,.navbtn{white-space:nowrap}
 .fw-offer{background:linear-gradient(90deg,#ff7a2e,#c2185b);color:#fff}.fw-offer .wrap{display:flex;align-items:center;gap:14px;padding:14px 20px;flex-wrap:wrap}
 .fw-offer span{font-size:26px}.fw-offer p{margin:0;flex:1;min-width:220px}.fw-offer .fw-btn{background:#fff;color:#b0124a}
+.xtra{margin-top:14px;font-size:14px;color:var(--ink-3,#5b6075);background:#f6f7fb;border-radius:12px;padding:12px 16px;line-height:1.55}
