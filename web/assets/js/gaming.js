@@ -1121,12 +1121,17 @@ async function billModal(b) {
     <table class="gc-tot" style="width:100%;min-width:0"><tbody><tr><td>Subtotal</td><td class="num">${inr2(b.subtotal)}</td></tr>${+b.discount ? `<tr><td>Discount</td><td class="num">−${inr2(b.discount)}</td></tr>` : ""}<tr><td>GST</td><td class="num">${inr2(b.tax)}</td></tr><tr class="g"><td>Total</td><td class="num">${inr(b.total)}</td></tr>
       <tr><td>Paid</td><td class="num">${inr2(b.paid)}</td></tr>${b.due > 0 ? `<tr><td style="color:var(--bad)">Pending</td><td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td></tr>` : ""}</tbody></table>
     ${b.lp ? `<h3>🏆 LP split</h3><div class="table-wrap"><table><tbody>${b.lp.players.map((p) => `<tr><td>${esc(p.player)}</td><td>${p.wins} win${p.wins === 1 ? "" : "s"}</td><td class="num"><b>${inr(p.payable)}</b></td></tr>`).join("")}</tbody></table></div>` : ""}
-    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button>` : ""}</p>` : ""}
+    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button> <button class="btn sm" id="g-unp">↩ Mark unpaid</button>` : ""}</p>` : ""}
     <div class="modal-foot" style="justify-content:flex-start;flex-wrap:wrap"><a class="btn" target="_blank" href="${url}">📄 Open</a><a class="btn" target="_blank" href="${url}&print=thermal">🖨️ Thermal</a>
       ${b.customer_phone ? `<button class="btn wa" id="g-wb">💬 Send bill</button>` : ""}${b.due > 0 && b.status !== "void" && b.customer_phone ? `<button class="btn wa" id="g-wd">💬 Payment reminder</button>` : ""}
       ${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>${canDisc() ? `<button class="btn" id="g-dsc">％ ${+b.discount > 0 ? "Change discount" : "Discount"}</button>` : ""}` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
   const on = (id, fn) => { const x = $(id, m); if (x) x.onclick = () => guard(x, fn); };
   on("#g-pm", async () => payModeModal(b, pays));
+  on("#g-unp", async () => {
+    if (!(await confirmBox(`Mark ${b.number} unpaid?`, `The ${inr(b.paid)} received (${pays.map((p) => p.mode.toUpperCase() + " " + inr(p.amount)).join(" + ")}) will be removed and the bill goes back to Unpaid bills to collect later. A note is kept on the bill.`, "↩ Mark unpaid", { danger: true }))) return;
+    await rpc("gc_bill_mark_unpaid", { p_bill: b.id }); toast(`${b.number} is unpaid again · ${inr(b.total)} to collect`);
+    if (A.isRoute("gbills")) drawBills(); refreshDues(); billModal((await q(sb.from("gc_bills").select("*").eq("id", b.id)))[0]);
+  });
   on("#g-wb", async () => sendWA("bill", b.id, b.customer_phone, await billText(b)));
   on("#g-wd", async () => sendWA("due", b.id, b.customer_phone, await dueText(b)));
   on("#g-pay", async () => payModal(b, () => { drawBills(); refreshDues(); }));
