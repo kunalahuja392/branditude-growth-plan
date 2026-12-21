@@ -560,7 +560,7 @@ function printQuote(qt, ag, feats = {}) {
   // [ink, accent 1, accent 2, tint, soft line]
   const P = fw ? ["#2a1720", "#ff6a1a", "#b0124a", "#fff5ee", "#f3e4dc"] : /School/.test(names) ? ["#0f2a1f", "#2bb673", "#0e4d34", "#eef8f2", "#d9eee2"]
     : /Coaching/.test(names) ? ["#141b3d", "#ff8a1f", "#1b2b63", "#eef1fb", "#dde3f5"] : /Game/.test(names) ? ["#1a1033", "#22d3ee", "#5b21b6", "#f3efff", "#e2dbf7"] : ["#121a33", "#2f80ed", "#1f3a8a", "#eef3ff", "#dbe4f7"];
-  const QB = (localStorage.getItem("bgp_qstyle") || "a") === "b", [INK, A1, A2, TINT, LINE] = P, brand = fw ? "FoodieWoodie" : "Branditude Global";
+  const [INK, A1, A2, TINT, LINE] = P, brand = fw ? "FoodieWoodie" : "Branditude Global";
   const recur = qt.lines.filter((l) => /per (month|year)/.test(l.per)), once = qt.lines.filter((l) => !/per (month|year)/.test(l.per)), sumOf = (x) => x.reduce((t, l) => t + +l.amount, 0);
   // full feature list: "Everything in <plan>" is replaced by that plan's own features (recursively); offer lines are covered in "Included"
   const byId = feats.byId || feats, byName = feats.byName || {};
@@ -602,18 +602,6 @@ function printQuote(qt, ag, feats = {}) {
   ol{margin:0;padding-left:5mm;font-size:8.8pt;color:${INK}cc}ol li{margin-bottom:1mm}.note{margin-top:5mm;border-left:3px solid ${A1};background:${TINT};padding:3mm 4mm;font-size:9.2pt;border-radius:0 3mm 3mm 0}
   .sign{display:grid;grid-template-columns:1fr 1fr;gap:20mm;margin-top:16mm;break-inside:avoid}.sign div{border-top:1.2px solid ${INK};padding-top:2mm;font-size:8.8pt;color:${INK}aa}.sign b{color:${INK}}
   .ft{margin:9mm 15mm 0;padding-top:3mm;border-top:1px solid ${LINE};font-size:8pt;color:${INK}88;display:flex;justify-content:space-between}
-  ${QB ? `.lh{background:${INK};padding:9mm 15mm}.lh .co,.lh .co b{color:#fff}.lh .co{color:#ffffffcc}.lh .co .by{color:${A1}}
-  .lgfw,.lgb{background:#fff;border-radius:5mm;padding:2.5mm 4mm;height:34mm}.lgb{height:24mm}
-  .ttl{margin:10mm 0 7mm}.ttl h1{font-size:40pt;font-weight:500}.meta{gap:0}.meta div{border:0;border-left:1px solid ${LINE};border-radius:0;padding:0 5mm}
-  .box.to{background:#fff;border:1.5px solid ${INK}}.box small{color:${A1}}
-  table.it th{background:none;color:${INK}99;border-bottom:2px solid ${INK};border-radius:0!important;font-size:7.8pt;letter-spacing:.1em}table.it td{padding:4mm 3mm}
-  .tag{background:none;border:1px solid ${A1};color:${A1}}
-  .tot{background:${INK};border-radius:5mm;position:relative;overflow:hidden}.tot:before{content:"";position:absolute;right:-12mm;top:-12mm;width:40mm;height:40mm;border-radius:50%;background:linear-gradient(135deg,${A1},${A2});opacity:.35}
-  .tot>div{position:relative}.tot .g b{font-size:24pt;color:#fff}.words{border:0;background:${TINT}}
-  h2{font-size:15pt}h2:after{height:2px;background:linear-gradient(90deg,${A1},transparent)}
-  .sc{border:0;border-radius:0;border-left:3px solid ${A1}}.sc .hd{background:none;padding:1mm 4.5mm;font-size:11pt}.sc ul{columns:3;column-gap:6mm;padding-top:2mm}
-  .sc li:before{background:none;border:1.4px solid ${A1}}.sc li:after{border-color:${A1};left:1mm}
-  .card.g{background:${INK};color:#fff}.card.g h3{color:${A1}}.card.x{border:1.5px solid ${INK}}` : ""}
   </style></head><body><div class="pg">
   <div class="lh">${logo}<div class="co"><b>${brand}</b>${fw ? `<span class="by">BY BRANDITUDE GLOBAL</span><br>` : ""}${esc(addr)}<br>${esc(phone)} · ${esc(email)}<br>${fw ? "scale.branditudeglobal.com/restaurant" : "www.branditudeglobal.com"}</div></div>
   <div class="wrap"><div class="ttl"><h1 class="serif">Quotation<span>.</span></h1><div class="meta"><div><small>NUMBER</small><b>${qno}</b></div><div><small>DATE</small><b>${fmtDate(qt.created_at)}</b></div><div><small>VALID TILL</small><b>${fmtDate(qt.valid_till)}</b></div></div></div>
