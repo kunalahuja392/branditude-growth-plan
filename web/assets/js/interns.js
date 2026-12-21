@@ -549,13 +549,18 @@ function inWords(n) {
   return out.join(" ");
 }
 // The printed quotation: a professional A4 document (print dialog → Save as PDF). Lists every feature of each selected plan.
+// Restaurant / POS quotes are branded FoodieWoodie only; everything else is Branditude. Colours follow the product.
 function printQuote(qt, ag, feats = {}) {
   const me = S.me.person || {}, by = me.name || "Branditude team", w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to download the quotation", "error");
   const phone = ag.phone || ag.whatsapp || "+91 88558 37148", email = ag.email || "kunal@branditudeglobal.com", addr = ag.address || "Khamla Road, New Sneh Nagar, Nagpur, Maharashtra 440015";
   const O = "https://scale.branditudeglobal.com", names = qt.lines.map((l) => l.name).join(" ");
-  const fw = /FoodieWoodie/.test(names), edu = /School|Coaching/.test(names), yearly = qt.lines.some((l) => l.per === "per year");
+  const fw = qt.lines.every((l) => /FoodieWoodie|Zomato|Swiggy|QR Menu|Online Ordering|Accounts|Loyalty|Review|Staff/.test(l.name)) && /FoodieWoodie|Online Ordering/.test(names);
+  const edu = /School|Coaching/.test(names), yearly = qt.lines.some((l) => l.per === "per year");
   const printer = /FoodieWoodie (Complete|Full App)/.test(names) && yearly;
-  const A = fw ? "#b0124a" : /School/.test(names) ? "#0e4d34" : /Coaching/.test(names) ? "#1b2b63" : /Game/.test(names) ? "#4c1d95" : "#1f3a8a";
+  // [ink, accent 1, accent 2, tint, soft line]
+  const P = fw ? ["#2a1720", "#ff6a1a", "#b0124a", "#fff5ee", "#f3e4dc"] : /School/.test(names) ? ["#0f2a1f", "#2bb673", "#0e4d34", "#eef8f2", "#d9eee2"]
+    : /Coaching/.test(names) ? ["#141b3d", "#ff8a1f", "#1b2b63", "#eef1fb", "#dde3f5"] : /Game/.test(names) ? ["#1a1033", "#22d3ee", "#5b21b6", "#f3efff", "#e2dbf7"] : ["#121a33", "#2f80ed", "#1f3a8a", "#eef3ff", "#dbe4f7"];
+  const [INK, A1, A2, TINT, LINE] = P, brand = fw ? "FoodieWoodie" : "Branditude Global";
   const recur = qt.lines.filter((l) => /per (month|year)/.test(l.per)), once = qt.lines.filter((l) => !/per (month|year)/.test(l.per)), sumOf = (x) => x.reduce((t, l) => t + +l.amount, 0);
   // full feature list: "Everything in <plan>" is replaced by that plan's own features (recursively); offer lines are covered in "Included"
   const byId = feats.byId || feats, byName = feats.byName || {};
@@ -563,48 +568,55 @@ function printQuote(qt, ag, feats = {}) {
       if (nm && !seen.has(nm)) { seen.add(nm); return expand(byName[nm], seen); } return [x]; })
     .filter((x) => !/^🎁|^Optional/.test(x));
   const scope = qt.lines.filter((l) => l.kind !== "setup").map((l) => ({ name: l.name, per: l.per, f: [...new Set(expand(byId[l.id] || []))] }));
-  const incl = ["3-day free trial before the first payment", "Complete setup by our team (menu / data, staff, printer, Google profile)", "Training for the owner and staff", "Support on WhatsApp and phone", "Free updates to every feature in the plan", ...(printer ? ["Thermal bill printer, free with yearly Complete / Full App"] : []), ...(yearly ? ["Yearly billing: 12 months for the price of 10"] : [])];
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1), qno = "QTN-" + String(qt.no).padStart(4, "0");
+  const incl = ["3-day free trial before the first payment", `Complete setup by our team (${fw ? "menu, tables, printer, staff" : "data, staff, Google profile"})`, "Training for the owner and staff", "Support on WhatsApp and phone", "Free updates to every feature in the plan", ...(printer ? ["Thermal bill printer, free with yearly Complete / Full App"] : []), ...(yearly ? ["Yearly billing: 12 months for the price of 10"] : [])];
   const extras = ["WhatsApp messages: prepaid credits, about ₹1.20–1.45 per promotional message and ₹0.16–0.19 per bill, reminder or alert",
-    ...(fw ? ["Porter / partner delivery fares, at actual rates per trip", "Online payment charges: 4% on Branditude's gateway, or your own Razorpay / Cashfree at their rates", "Own Android & iPhone app on Play Store / App Store, only if required (one-time); Google and Apple developer fees are paid to them", ...(printer ? [] : ["Thermal bill printer (free with Complete or Full App on yearly billing)"])] : []),
+    ...(fw ? ["Porter / partner delivery fares, at actual rates per trip", "Online payments: 4% on our gateway, or your own Razorpay / Cashfree at their rates", "Own Android & iPhone app on Play Store / App Store, only if required (one-time); Google and Apple developer fees are paid to them", ...(printer ? [] : ["Thermal bill printer (free with Complete or Full App on yearly billing)"])] : []),
     ...(edu ? ["SMS credits for parents not on WhatsApp", "Online fee payment gateway charges", "Android & iPhone app on Play Store / App Store, only if required (one-time)", "Biometric / RFID hardware, if required"] : [])];
   const terms = [`Prices are in Indian Rupees${+qt.gst ? " and include GST as shown" : "; GST will be added if applicable"}.`,
     `Plans are billed ${yearly ? "yearly" : "monthly"} in advance and renew automatically; they can be stopped any time before the next renewal. No long-term contract.`,
     "One-time items are payable once, along with the first payment.", "Setup starts after confirmation; most businesses are live the same day.",
-    "Usage-based charges listed above are billed only if those services are used.", `This quotation is valid till ${fmtDate(qt.valid_till)}.`];
-  const row = (l, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(l.name)}</b></td><td class="c">${esc(l.per.charAt(0).toUpperCase() + l.per.slice(1))}</td><td class="c">${l.qty}</td><td class="r">${inr(l.price)}</td><td class="r"><b>${inr(l.amount)}</b></td></tr>`;
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Quotation ${qt.no} - ${esc(qt.to_business || qt.to_name || "")} - Branditude Global</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
-  @page{size:A4;margin:14mm 14mm 16mm}*{box-sizing:border-box}html,body{margin:0}body{font:10pt/1.5 Inter,"Segoe UI",Arial,sans-serif;color:#1c2333;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .lh{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:5mm;border-bottom:2.5px solid ${A}}.lh img{height:20mm}.lh .co{text-align:right;font-size:8.8pt;color:#4b5468;line-height:1.55}.lh .co b{font-size:11.5pt;color:#1c2333;display:block;margin-bottom:1mm}
-  .ttl{display:flex;justify-content:space-between;align-items:flex-end;margin:7mm 0 5mm}.ttl h1{margin:0;font-size:22pt;font-weight:800;letter-spacing:.06em;color:${A}}
-  .ttl table{font-size:9pt;border-collapse:collapse}.ttl td{padding:.6mm 0 .6mm 6mm;text-align:right}.ttl td:first-child{color:#6b7385}.ttl td:last-child{font-weight:600}
-  .parties{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-bottom:6mm}.box{border:1px solid #dfe3ea;border-radius:2.5mm;padding:4mm 5mm}.box .h{font-size:7.8pt;font-weight:700;letter-spacing:.08em;color:#6b7385;margin-bottom:1.5mm}.box b{font-size:11pt}.box div{color:#3b4357}
-  table.it{width:100%;border-collapse:collapse;font-size:9.4pt}table.it th{background:${A};color:#fff;font-weight:600;padding:2.4mm 3mm;text-align:left}table.it th.c,table.it td.c{text-align:center}table.it th.r,table.it td.r{text-align:right}
-  table.it td{padding:2.6mm 3mm;border-bottom:1px solid #e6e9ef}table.it tr:nth-child(even) td{background:#f8f9fb}
-  .sum{display:flex;justify-content:space-between;gap:8mm;margin-top:4mm;align-items:flex-start}.words{font-size:9pt;color:#3b4357;max-width:95mm}.words b{display:block;color:#1c2333;margin-top:1mm}
-  .tot{min-width:72mm;font-size:9.6pt}.tot div{display:flex;justify-content:space-between;padding:1.2mm 0}.tot .g{border-top:2px solid #1c2333;margin-top:1mm;padding-top:2.5mm;font-size:13pt;font-weight:800;color:${A}}.tot .m{color:#6b7385;font-size:8.6pt}
-  h2{font-size:12pt;margin:9mm 0 3mm;padding-bottom:1.5mm;border-bottom:1px solid #dfe3ea;color:#1c2333}h2 small{font-weight:500;color:#6b7385;font-size:9pt;margin-left:2mm}
-  .sc{break-inside:avoid;margin-bottom:4mm;border:1px solid #e6e9ef;border-radius:2.5mm;overflow:hidden}.sc .hd{background:#f4f6f9;padding:2.4mm 4mm;display:flex;justify-content:space-between;font-weight:700}.sc .hd span{font-weight:500;color:#6b7385;font-size:9pt}
-  .sc ul{margin:0;padding:3mm 4mm 3mm 4mm;list-style:none;columns:2;column-gap:8mm}.sc li{position:relative;padding:0 0 1.4mm 5mm;font-size:9.2pt;break-inside:avoid;color:#2b3346}.sc li:before{content:"";position:absolute;left:0;top:1.6mm;width:2.4mm;height:1.3mm;border-left:1.6px solid ${A};border-bottom:1.6px solid ${A};transform:rotate(-45deg)}
-  .two{display:grid;grid-template-columns:1fr 1fr;gap:6mm}.two ul{margin:0;padding-left:4.5mm;font-size:9.2pt}.two li{margin-bottom:1.2mm;color:#2b3346}
-  ol{margin:0;padding-left:5mm;font-size:9pt;color:#3b4357}ol li{margin-bottom:1mm}.note{margin-top:4mm;border-left:3px solid ${A};background:#f8f9fb;padding:3mm 4mm;font-size:9.4pt}
-  .sign{display:grid;grid-template-columns:1fr 1fr;gap:20mm;margin-top:14mm;break-inside:avoid}.sign div{border-top:1px solid #1c2333;padding-top:2mm;font-size:9pt;color:#3b4357}.sign b{color:#1c2333}
-  .ft{margin-top:8mm;padding-top:3mm;border-top:1px solid #dfe3ea;font-size:8.2pt;color:#6b7385;display:flex;justify-content:space-between}
-  </style></head><body>
-  <div class="lh"><div style="display:flex;gap:5mm;align-items:center"><img src="${O}/assets/img/branditude-logo.png" alt="Branditude">${fw ? `<img src="${O}/assets/img/promo/foodiewoodie-logo-512.png" alt="FoodieWoodie" style="height:17mm">` : ""}</div><div class="co"><b>Branditude Global</b>${esc(addr)}<br>${esc(phone)} · ${esc(email)}<br>www.branditudeglobal.com</div></div>
-  <div class="ttl"><h1>QUOTATION</h1><table><tr><td>Quotation no.</td><td>QTN-${String(qt.no).padStart(4, "0")}</td></tr><tr><td>Date</td><td>${fmtDate(qt.created_at)}</td></tr><tr><td>Valid till</td><td>${fmtDate(qt.valid_till)}</td></tr></table></div>
-  <div class="parties"><div class="box"><div class="h">QUOTATION FOR</div><b>${esc(qt.to_business || qt.to_name || "")}</b>${qt.to_business ? `<div>Attn: ${esc(qt.to_name || "")}</div>` : ""}<div>Mobile: ${esc(qt.to_phone || "")}</div></div>
-    <div class="box"><div class="h">PREPARED BY</div><b>${esc(by)}</b><div>Branditude Global${me.phone ? " · " + esc(me.phone) : ""}</div><div>${esc(phone)}</div></div></div>
-  <table class="it"><thead><tr><th class="c" style="width:9mm">#</th><th>Product / plan</th><th class="c">Billing</th><th class="c">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>${qt.lines.map(row).join("")}</tbody></table>
-  <div class="sum"><div class="words">Amount in words<b>Rupees ${inWords(qt.total)} only</b>${recur.length ? `<div style="margin-top:3mm">Recurring: ${inr(sumOf(recur))} ${yearly ? "per year" : "per month"}${once.length ? ` · One-time: ${inr(sumOf(once))}` : ""}</div>` : ""}</div>
-    <div class="tot"><div><span>Subtotal</span><span>${inr(qt.subtotal)}</span></div>${+qt.discount ? `<div><span>Discount (${esc(qt.coupon)})</span><span>−${inr(qt.discount)}</span></div>` : ""}${+qt.gst ? `<div><span>GST</span><span>${inr(qt.gst)}</span></div>` : `<div class="m"><span>GST</span><span>Extra, if applicable</span></div>`}<div class="g"><span>Total payable</span><span>${inr(qt.total)}</span></div></div></div>
+    "Usage-based charges are billed only if those services are used.", `This quotation is valid till ${fmtDate(qt.valid_till)}.`];
+  const row = (l, i) => `<tr><td class="c n">${String(i + 1).padStart(2, "0")}</td><td><b>${esc(l.name)}</b></td><td class="c"><span class="tag">${esc(cap(l.per))}</span></td><td class="c">${l.qty}</td><td class="r">${inr(l.price)}</td><td class="r"><b>${inr(l.amount)}</b></td></tr>`;
+  const logo = fw ? `<img class="lgfw" src="${O}/assets/img/promo/foodiewoodie-logo-t.png" alt="FoodieWoodie">` : `<img class="lgb" src="${O}/assets/img/branditude-logo.png" alt="Branditude">`;
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Quotation ${qno} - ${esc(qt.to_business || qt.to_name || "")} - ${brand}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,700&display=swap" rel="stylesheet"><style>
+  @page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}body{font:9.8pt/1.55 "Plus Jakarta Sans","Segoe UI",Arial,sans-serif;color:${INK};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pg{padding:0 0 12mm}.wrap{padding:0 15mm}.serif{font-family:Fraunces,Georgia,serif}
+  .lh{background:${TINT};padding:10mm 15mm 8mm;display:flex;justify-content:space-between;align-items:center;position:relative}.lh:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1.6mm;background:linear-gradient(90deg,${A1},${A2})}
+  .lgfw{height:30mm}.lgb{height:21mm}.lh .co{text-align:right;font-size:8.6pt;color:${INK}cc;line-height:1.6}.lh .co b{font:700 12pt "Plus Jakarta Sans";color:${INK};display:block}.lh .co .by{font-size:8pt;color:${A2};font-weight:700;letter-spacing:.06em}
+  .ttl{display:flex;justify-content:space-between;align-items:flex-end;margin:9mm 0 6mm}.ttl h1{margin:0;font:700 34pt/1 Fraunces,Georgia,serif;letter-spacing:-.01em}.ttl h1 span{color:${A2}}
+  .meta{display:flex;gap:2.5mm}.meta div{border:1px solid ${LINE};border-radius:3mm;padding:2mm 3.5mm;text-align:left;min-width:28mm}.meta small{display:block;font-size:7.4pt;font-weight:700;letter-spacing:.08em;color:${INK}88}.meta b{font-size:10pt}
+  .parties{display:grid;grid-template-columns:1.15fr 1fr;gap:5mm;margin-bottom:7mm}.box{border-radius:4mm;padding:4.5mm 5mm;border:1px solid ${LINE}}.box.to{background:${TINT};border-color:transparent}
+  .box small{display:block;font-size:7.4pt;font-weight:800;letter-spacing:.1em;color:${A2};margin-bottom:1.5mm}.box b{font-size:12.5pt;display:block}.box div{color:${INK}bb;font-size:9.2pt}
+  table.it{width:100%;border-collapse:separate;border-spacing:0;font-size:9.4pt}table.it th{background:${INK};color:#fff;font-weight:600;font-size:8.4pt;letter-spacing:.04em;padding:3mm;text-align:left}table.it th:first-child{border-radius:3mm 0 0 3mm}table.it th:last-child{border-radius:0 3mm 3mm 0}
+  table.it th.c,table.it td.c{text-align:center}table.it th.r,table.it td.r{text-align:right}table.it td{padding:3.2mm 3mm;border-bottom:1px solid ${LINE};font-variant-numeric:tabular-nums}td.n{color:${INK}77;font-weight:700}
+  .tag{display:inline-block;background:${TINT};color:${A2};border-radius:20mm;padding:.5mm 2.6mm;font-size:8pt;font-weight:700}
+  .sum{display:grid;grid-template-columns:1fr 74mm;gap:7mm;margin-top:5mm;align-items:stretch}.words{border:1px dashed ${LINE};border-radius:4mm;padding:4mm 5mm;font-size:8.8pt;color:${INK}aa}.words b{display:block;color:${INK};font-size:10pt;margin-top:1mm}
+  .tot{border-radius:4mm;background:linear-gradient(135deg,${A1},${A2});color:#fff;padding:4.5mm 5mm}.tot div{display:flex;justify-content:space-between;font-size:9pt;opacity:.92;padding:.6mm 0}.tot .g{opacity:1;border-top:1px solid #ffffff55;margin-top:2mm;padding-top:2.5mm;align-items:baseline}.tot .g span{font-weight:700}.tot .g b{font:700 21pt Fraunces,Georgia,serif}
+  h2{font:700 13pt Fraunces,Georgia,serif;margin:9mm 0 3.5mm;display:flex;align-items:center;gap:3mm}h2:after{content:"";flex:1;height:1px;background:${LINE}}
+  .sc{break-inside:avoid;margin-bottom:4mm;border:1px solid ${LINE};border-radius:4mm;overflow:hidden}.sc .hd{padding:2.8mm 4.5mm;display:flex;justify-content:space-between;align-items:center;background:${TINT};font-weight:800;font-size:10.2pt}.sc .hd span{font-weight:600;color:${A2};font-size:8.4pt}
+  .sc ul{margin:0;padding:3.5mm 4.5mm 2.5mm;list-style:none;columns:2;column-gap:9mm}.sc li{position:relative;padding:0 0 1.6mm 5.5mm;font-size:9pt;break-inside:avoid}
+  .sc li:before{content:"";position:absolute;left:0;top:1.2mm;width:3.2mm;height:3.2mm;border-radius:50%;background:linear-gradient(135deg,${A1},${A2})}.sc li:after{content:"";position:absolute;left:1mm;top:2mm;width:1.3mm;height:.7mm;border-left:1.2px solid #fff;border-bottom:1.2px solid #fff;transform:rotate(-45deg)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:5mm;break-inside:avoid}.card{border-radius:4mm;padding:4mm 5mm}.card.g{background:${TINT}}.card.x{border:1px dashed ${LINE}}.card h3{margin:0 0 2mm;font:700 11pt Fraunces,Georgia,serif}.card ul{margin:0;padding-left:4.5mm;font-size:8.9pt}.card li{margin-bottom:1.2mm}
+  ol{margin:0;padding-left:5mm;font-size:8.8pt;color:${INK}cc}ol li{margin-bottom:1mm}.note{margin-top:5mm;border-left:3px solid ${A1};background:${TINT};padding:3mm 4mm;font-size:9.2pt;border-radius:0 3mm 3mm 0}
+  .sign{display:grid;grid-template-columns:1fr 1fr;gap:20mm;margin-top:16mm;break-inside:avoid}.sign div{border-top:1.2px solid ${INK};padding-top:2mm;font-size:8.8pt;color:${INK}aa}.sign b{color:${INK}}
+  .ft{margin:9mm 15mm 0;padding-top:3mm;border-top:1px solid ${LINE};font-size:8pt;color:${INK}88;display:flex;justify-content:space-between}
+  </style></head><body><div class="pg">
+  <div class="lh">${logo}<div class="co"><b>${brand}</b>${fw ? `<span class="by">BY BRANDITUDE GLOBAL</span><br>` : ""}${esc(addr)}<br>${esc(phone)} · ${esc(email)}<br>${fw ? "scale.branditudeglobal.com/restaurant" : "www.branditudeglobal.com"}</div></div>
+  <div class="wrap"><div class="ttl"><h1 class="serif">Quotation<span>.</span></h1><div class="meta"><div><small>NUMBER</small><b>${qno}</b></div><div><small>DATE</small><b>${fmtDate(qt.created_at)}</b></div><div><small>VALID TILL</small><b>${fmtDate(qt.valid_till)}</b></div></div></div>
+  <div class="parties"><div class="box to"><small>PREPARED FOR</small><b>${esc(qt.to_business || qt.to_name || "")}</b>${qt.to_business ? `<div>Attn: ${esc(qt.to_name || "")}</div>` : ""}<div>Mobile: ${esc(qt.to_phone || "")}</div></div>
+    <div class="box"><small>PREPARED BY</small><b>${esc(by)}</b><div>${brand}${me.phone ? " · " + esc(me.phone) : ""}</div><div>${esc(phone)}</div></div></div>
+  <table class="it"><thead><tr><th class="c" style="width:10mm">#</th><th>PRODUCT / PLAN</th><th class="c">BILLING</th><th class="c">QTY</th><th class="r">UNIT PRICE</th><th class="r">AMOUNT</th></tr></thead><tbody>${qt.lines.map(row).join("")}</tbody></table>
+  <div class="sum"><div class="words">Amount in words<b>Rupees ${inWords(qt.total)} only</b>${recur.length ? `<div style="margin-top:2.5mm">Recurring: <b style="display:inline;font-size:9pt">${inr(sumOf(recur))}</b> ${yearly ? "per year" : "per month"}${once.length ? ` · One-time: <b style="display:inline;font-size:9pt">${inr(sumOf(once))}</b>` : ""}</div>` : ""}</div>
+    <div class="tot"><div><span>Subtotal</span><span>${inr(qt.subtotal)}</span></div>${+qt.discount ? `<div><span>Discount (${esc(qt.coupon)})</span><span>−${inr(qt.discount)}</span></div>` : ""}<div><span>GST</span><span>${+qt.gst ? inr(qt.gst) : "Extra, if applicable"}</span></div><div class="g"><span>Total payable</span><b>${inr(qt.total)}</b></div></div></div>
   ${qt.note ? `<div class="note"><b>Note:</b> ${esc(qt.note)}</div>` : ""}
-  <h2>Scope: features included<small>in the products quoted above</small></h2>
-  ${scope.map((x) => `<div class="sc"><div class="hd">${esc(x.name)}<span>${esc(x.per.charAt(0).toUpperCase() + x.per.slice(1))} · ${x.f.length} feature${x.f.length === 1 ? "" : "s"}</span></div>${x.f.length ? `<ul>${x.f.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : `<ul style="columns:1"><li>As described above</li></ul>`}</div>`).join("")}
-  <div class="two" style="break-inside:avoid"><div><h2>Included at no extra cost</h2><ul>${incl.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div><h2>Charged only if used</h2><ul>${extras.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>
+  <h2>What's included</h2>
+  ${scope.map((x) => `<div class="sc"><div class="hd">${esc(x.name)}<span>${esc(cap(x.per))} · ${x.f.length} feature${x.f.length === 1 ? "" : "s"}</span></div><ul${x.f.length < 3 ? ' style="columns:1"' : ""}>${(x.f.length ? x.f : ["As described above"]).map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`).join("")}
+  <div class="two"><div class="card g"><h3>At no extra cost</h3><ul>${incl.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div class="card x"><h3>Charged only if used</h3><ul>${extras.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>
   <div style="break-inside:avoid"><h2>Terms &amp; conditions</h2><ol>${terms.map((x) => `<li>${x}</li>`).join("")}</ol>
-  <div class="sign"><div><b>Accepted by customer</b><br>Name, signature &amp; date</div><div style="text-align:right"><b>For Branditude Global</b><br>${esc(by)}</div></div></div>
-  <div class="ft"><span>Branditude Global · www.branditudeglobal.com · ${esc(phone)}</span><span>QTN-${String(qt.no).padStart(4, "0")}</span></div>
+  <div class="sign"><div><b>Accepted by customer</b><br>Name, signature &amp; date</div><div style="text-align:right"><b>For ${brand}</b><br>${esc(by)}</div></div></div></div>
+  <div class="ft"><span>${brand}${fw ? " by Branditude Global" : ""} · ${esc(phone)} · ${esc(email)}</span><span>${qno}</span></div></div>
   <script>window.onload=()=>setTimeout(()=>print(),700)<\/script></body></html>`);
   w.document.close();
 }
