@@ -537,55 +537,72 @@ async function quoteForm(client) {
     } catch (x) { g("#qt-err").textContent = x.message; b.disabled = false; } };
   paint();
 }
-// The printed quotation (A4, opens the print dialog → Save as PDF)
+// The printed quotation (A4, opens the print dialog → Save as PDF). Modern, a little playful, coloured by the product being quoted.
 function printQuote(qt, ag, feats = {}) {
   const me = S.me.person || {}, by = me.name || "Branditude team", w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to download the quotation", "error");
-  const phone = ag.phone || ag.whatsapp || "+91 88558 37148", email = ag.email || "kunal@branditudeglobal.com", addr = ag.address || "Khamla Road, New Sneh Nagar, Nagpur, Maharashtra";
+  const phone = ag.phone || ag.whatsapp || "+91 88558 37148", email = ag.email || "kunal@branditudeglobal.com";
   const O = "https://scale.branditudeglobal.com", names = qt.lines.map((l) => l.name).join(" ");
-  const fw = /FoodieWoodie/.test(names), edu = /School|Coaching/.test(names), yearly = qt.lines.some((l) => l.per === "per year");
-  const printer = /FoodieWoodie (Complete|Full App)/.test(names) && yearly;
-  const recur = qt.lines.filter((l) => /per (month|year)/.test(l.per)), once = qt.lines.filter((l) => !/per (month|year)/.test(l.per));
-  const sumOf = (a) => a.reduce((t, l) => t + +l.amount, 0);
-  const extras = [ "WhatsApp messages: prepaid credits, about ₹1.20–1.45 per offer and ₹0.16–0.19 per bill or reminder",
-    ...(fw ? ["Porter / partner delivery fares at actual rates", "Online payments: 4% on our gateway, or your own Razorpay at their rates", "Play Store / App Store app: only if you want it (one-time)"] : []),
-    ...(edu ? ["SMS credits for parents not on WhatsApp", "Online fee payments: your gateway's charges", "Play Store / App Store app: only if you want it (one-time)"] : []),
-    ...(fw && !printer ? ["Thermal bill printer (free with Complete or Full App on yearly billing)"] : [])];
-  const incl = ["3-day free trial before you pay", "Complete setup by our team, usually the same day", "Training for you and your staff", "Support on WhatsApp", ...(printer ? ["🎁 Free thermal bill printer (yearly Complete / Full App)"] : []), ...(yearly ? ["Yearly billing: 2 months free"] : [])];
-  const row = (l, i) => { const f = (feats[l.id] || []).filter((x) => !/^🎁/.test(x)).slice(0, 6);
-    return `<tr><td class="n">${String(i + 1).padStart(2, "0")}</td><td><b>${esc(l.name)}</b>${f.length && l.kind === "package" ? `<ul>${f.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</td><td class="c">${esc(l.per)}</td><td class="r">${inr(l.price)}</td><td class="c">${l.qty}</td><td class="r b">${inr(l.amount)}</td></tr>`; };
+  const fw = /FoodieWoodie/.test(names), school = /School/.test(names), coach = /Coaching/.test(names), game = /Game Club/.test(names), edu = school || coach;
+  const yearly = qt.lines.some((l) => l.per === "per year"), printer = /FoodieWoodie (Complete|Full App)/.test(names) && yearly;
+  const T = fw ? ["#ff6a1a", "#b0124a", "#fff4ec"] : school ? ["#14824f", "#0e4d34", "#eefaf3"] : coach ? ["#ff8a1f", "#1b2b63", "#eef2ff"] : game ? ["#22d3ee", "#7c3aed", "#f2efff"] : ["#2f4fb8", "#7c3aed", "#eef2ff"];
+  const icon = (n) => /FoodieWoodie|Online Ordering/.test(n) ? "🍲" : /School/.test(n) ? "🏫" : /Coaching/.test(n) ? "📚" : /Game/.test(n) ? "🎮" : /Loyalty/.test(n) ? "💳" : /Review/.test(n) ? "⭐" : /Staff/.test(n) ? "🕘" : /QR/.test(n) ? "📱" : /Zomato|Swiggy/.test(n) ? "🛵" : /App deployment/.test(n) ? "📲" : /Accounts/.test(n) ? "📊" : "✨";
+  const first = String(qt.to_name || "").trim().split(/\s+/)[0] || "there";
+  const recur = qt.lines.filter((l) => /per (month|year)/.test(l.per)), once = qt.lines.filter((l) => !/per (month|year)/.test(l.per)), sumOf = (a) => a.reduce((t, l) => t + +l.amount, 0);
+  const free = ["🎁 3-day free trial", "🛠️ Free setup", "🎓 Staff training", "💬 WhatsApp support", ...(printer ? ["🖨️ Free bill printer"] : []), ...(yearly ? ["🗓️ 2 months free"] : [])];
+  const extras = ["WhatsApp messages: ≈₹1.20–1.45 per offer, ₹0.16–0.19 per bill/reminder",
+    ...(fw ? ["Porter / partner delivery fares at actuals", "Online payments: 4% on our gateway, or your own Razorpay", "Play Store / App Store app, only if you want it"] : []),
+    ...(edu ? ["SMS credits", "Online fee payment gateway charges", "Play Store / App Store app, only if you want it"] : []),
+    ...(fw && !printer ? ["Thermal printer (free on yearly Complete / Full App)"] : [])];
+  const card = (l) => { const f = (feats[l.id] || []).filter((x) => !/^🎁|^Optional/.test(x)).slice(0, 6);
+    return `<div class="it"><div class="ic">${icon(l.name)}</div><div class="nm"><h3>${esc(l.name)}</h3><span class="pill">${esc(l.per)}${l.qty > 1 ? ` · ×${l.qty}` : ""}</span>
+      ${f.length && l.kind === "package" ? `<div class="chips">${f.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}</div><div class="am"><b>${inr(l.amount)}</b>${l.qty > 1 ? `<small>${inr(l.price)} each</small>` : ""}</div></div>`; };
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Quotation ${qt.no} · ${esc(qt.to_name || "")} · Branditude</title>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet"><style>
-  @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font:12.5px/1.5 Inter,system-ui,sans-serif;color:#151a2d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  h1,h2,h3{font-family:Poppins,sans-serif;margin:0}.pg{width:210mm;min-height:297mm;position:relative;display:flex;flex-direction:column}
-  .hd{background:linear-gradient(120deg,#0f1733 0%,#1b2b63 60%,#2f4fb8 100%);color:#fff;padding:13mm 15mm 11mm;display:flex;justify-content:space-between;align-items:flex-start}
-  .hd .lg{display:flex;align-items:center;gap:12px}.hd .lg img{height:68px;background:#fff;border-radius:12px;padding:6px 8px}.hd h1{font-size:30px;letter-spacing:.5px}.hd .meta{text-align:right;font-size:12px;color:#cdd6f6;line-height:1.7}.hd .meta b{color:#fff;font-size:14px}
-  .bd{padding:8mm 15mm 6mm;flex:1}.cards{display:grid;grid-template-columns:1.2fr 1fr;gap:5mm;margin-bottom:6mm}.card{border:1px solid #e3e7f0;border-radius:12px;padding:12px 14px}
-  .lbl{font:600 10px Inter;color:#8a90a3;letter-spacing:.4px;margin-bottom:4px}.card h2{font-size:17px}.card p{margin:2px 0 0;color:#4a5068}
-  table{width:100%;border-collapse:separate;border-spacing:0}th{font:600 10.5px Inter;color:#fff;background:#0f1733;padding:8px 9px;text-align:left}th:first-child{border-radius:8px 0 0 8px}th:last-child{border-radius:0 8px 8px 0;text-align:right}
-  td{padding:9px;border-bottom:1px solid #edf0f6;vertical-align:top}td.n{color:#8a90a3;font-weight:600;width:26px}td.c{text-align:center;white-space:nowrap;color:#4a5068}td.r{text-align:right;white-space:nowrap}td.b{font-weight:700}
-  td ul{margin:5px 0 0;padding:0;list-style:none;columns:2;column-gap:14px}td li{font-size:10.5px;color:#5c6378;padding-left:11px;position:relative;break-inside:avoid}td li:before{content:"✓";position:absolute;left:0;color:#1c9a5e;font-weight:700}
-  .tot{display:grid;grid-template-columns:1fr 78mm;gap:6mm;margin-top:6mm;align-items:start}.split{font-size:11.5px;color:#4a5068}.split div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed #e3e7f0}
-  .box{background:#f4f6fb;border-radius:12px;padding:12px 14px}.box div{display:flex;justify-content:space-between;padding:3px 0}.box .g{border-top:2px solid #0f1733;margin-top:6px;padding-top:8px;font:700 18px Poppins;color:#0f1733}
-  .two{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:6mm}.two h3{font-size:12.5px;margin-bottom:5px}.two li{font-size:11px;margin:2px 0;color:#3a4057}.two ul{margin:0;padding-left:16px}
-  .inc li::marker{color:#1c9a5e}.ext li::marker{color:#c47a12}.note{margin-top:5mm;background:#fff8e6;border-radius:10px;padding:10px 12px;font-size:11.5px}
-  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin-top:6mm}.steps div{border:1px solid #e3e7f0;border-radius:10px;padding:9px 11px;font-size:11px}.steps b{display:block;font:700 12px Poppins;color:#2f4fb8}
-  .sig{display:flex;justify-content:space-between;align-items:flex-end;margin-top:7mm;font-size:11px;color:#4a5068}.sig .s{text-align:center;border-top:1px solid #151a2d;padding-top:5px;min-width:60mm}
-  .ft{background:#0f1733;color:#cdd6f6;font-size:10.5px;padding:5mm 15mm;display:flex;justify-content:space-between}
-  </style></head><body><div class="pg">
-  <div class="hd"><div><div class="lg"><img src="${O}/assets/img/branditude-logo.png" alt="Branditude">${fw ? `<img src="${O}/assets/img/promo/foodiewoodie-logo-512.png" alt="FoodieWoodie">` : ""}</div><h1 style="margin-top:12px">Quotation</h1></div>
-    <div class="meta"><b>#${qt.no}</b><br>Date: ${fmtDate(qt.created_at)}<br>Valid till: ${fmtDate(qt.valid_till)}<br>${esc(phone)} · ${esc(email)}</div></div>
-  <div class="bd"><div class="cards"><div class="card"><div class="lbl">PREPARED FOR</div><h2>${esc(qt.to_name || "")}</h2>${qt.to_business ? `<p><b>${esc(qt.to_business)}</b></p>` : ""}<p>${esc(qt.to_phone || "")}</p></div>
-    <div class="card"><div class="lbl">PREPARED BY</div><h2>${esc(by)}</h2><p>Branditude Global${me.phone ? " · " + esc(me.phone) : ""}</p><p>${esc(addr)}</p></div></div>
-    <table><thead><tr><th>#</th><th>Plan / service</th><th style="text-align:center">Billing</th><th style="text-align:right">Price</th><th style="text-align:center">Qty</th><th>Amount</th></tr></thead><tbody>${qt.lines.map(row).join("")}</tbody></table>
-    <div class="tot"><div class="split">${recur.length ? `<div><span>Recurring (${yearly ? "per year" : "per month"})</span><b>${inr(sumOf(recur))}</b></div>` : ""}${once.length ? `<div><span>One-time</span><b>${inr(sumOf(once))}</b></div>` : ""}<div style="border:0"><span>All prices in Indian rupees${+qt.gst ? "" : ". GST extra if applicable"}.</span></div></div>
-      <div class="box"><div><span>Subtotal</span><span>${inr(qt.subtotal)}</span></div>${+qt.discount ? `<div><span>Discount (${esc(qt.coupon)})</span><span>−${inr(qt.discount)}</span></div>` : ""}${+qt.gst ? `<div><span>GST</span><span>${inr(qt.gst)}</span></div>` : ""}<div class="g"><span>First payment</span><span>${inr(qt.total)}</span></div></div></div>
-    <div class="two"><div class="inc"><h3>Included at no extra cost</h3><ul>${incl.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
-      <div class="ext"><h3>Extra, only if you use them</h3><ul>${extras.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>
-    ${qt.note ? `<div class="note"><b>Note:</b> ${esc(qt.note)}</div>` : ""}
-    <div class="steps"><div><b>1 · Confirm</b>Reply "Yes" on WhatsApp to ${esc(phone)}</div><div><b>2 · Free trial</b>We set everything up; use it free for 3 days</div><div><b>3 · Go live</b>Pay the first payment and keep growing</div></div>
-    <div class="sig"><div>Plans renew ${yearly ? "yearly" : "monthly"} in advance and can be stopped any time before renewal.<br>This quotation is valid till ${fmtDate(qt.valid_till)}.</div><div class="s">For Branditude Global<br><b>${esc(by)}</b></div></div></div>
-  <div class="ft"><span>Branditude Global · scale.branditudeglobal.com</span><span>Thank you for choosing Branditude</span></div></div>
-  <script>window.onload=()=>setTimeout(()=>print(),700)<\/script></body></html>`);
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+  @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;font:12px/1.5 Inter,system-ui,sans-serif;color:#1a1d2e;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  h1,h2,h3{font-family:Poppins,sans-serif;margin:0}.pg{width:210mm;min-height:297mm;padding:9mm 10mm 8mm;position:relative;overflow:hidden}
+  .blob{position:absolute;border-radius:50%;filter:blur(2px);opacity:.07;z-index:0}.b1{width:90mm;height:90mm;background:${T[0]};right:-30mm;top:120mm}.b2{width:70mm;height:70mm;background:${T[1]};left:-28mm;bottom:20mm}
+  .z{position:relative;z-index:1}
+  .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5mm}.top .lg{display:flex;gap:10px;align-items:center}.top img{height:58px}.top .who{text-align:right;font-size:10.5px;color:#6a6f85}
+  .hero{border-radius:22px;padding:9mm 9mm 8mm;color:#fff;background:linear-gradient(125deg,${T[0]} 0%,${T[1]} 100%);position:relative;overflow:hidden}
+  .hero:before,.hero:after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.12)}.hero:before{width:70mm;height:70mm;right:-18mm;top:-30mm}.hero:after{width:34mm;height:34mm;right:40mm;bottom:-16mm}
+  .hero .hi{font:600 14px Poppins;opacity:.95}.hero h1{font-size:30px;line-height:1.1;margin:2mm 0 4mm;max-width:120mm}.hero .tags{display:flex;gap:6px;flex-wrap:wrap}
+  .hero .tags span{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:3px 10px;font-size:10.5px;font-weight:600}
+  .hero .to{position:absolute;right:9mm;bottom:8mm;text-align:right;background:#fff;color:#1a1d2e;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,.18);max-width:70mm}
+  .hero .to b{font:600 13px Poppins;display:block}.hero .to span{font-size:10.5px;color:#5b6075;display:block}
+  h2.s{font-size:14px;margin:7mm 0 3mm;display:flex;align-items:center;gap:8px}h2.s:after{content:"";flex:1;height:2px;border-radius:2px;background:linear-gradient(90deg,${T[0]}55,transparent)}
+  .it{display:grid;grid-template-columns:13mm 1fr auto;gap:4mm;align-items:start;background:#fff;border:1.5px solid #eceef5;border-radius:16px;padding:4mm;margin-bottom:3mm;break-inside:avoid}
+  .ic{width:13mm;height:13mm;border-radius:12px;background:${T[2]};display:grid;place-items:center;font-size:22px}.nm h3{font-size:13.5px}.pill{display:inline-block;margin-top:2px;font-size:10px;font-weight:600;color:${T[1]};background:${T[2]};border-radius:99px;padding:1px 8px}
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.chips span{font-size:9.6px;background:#f5f6fa;border-radius:8px;padding:2px 7px;color:#454a62}
+  .am{text-align:right}.am b{font:800 16px Poppins;color:#1a1d2e;white-space:nowrap}.am small{display:block;color:#8a8fa3;font-size:10px}
+  .tot{display:grid;grid-template-columns:1fr 78mm;gap:5mm;margin-top:4mm;align-items:stretch}
+  .free{border-radius:16px;background:${T[2]};padding:4mm}.free h4{margin:0 0 6px;font:600 12px Poppins}.free .st{display:flex;flex-wrap:wrap;gap:5px}
+  .free .st span{background:#fff;border-radius:10px;padding:4px 9px;font-size:10.5px;font-weight:600;box-shadow:0 2px 0 ${T[0]}33;transform:rotate(-1deg)}.free .st span:nth-child(even){transform:rotate(1.2deg)}
+  .pay{border-radius:18px;background:#1a1d2e;color:#fff;padding:5mm;position:relative;overflow:hidden}.pay:after{content:"";position:absolute;right:-12mm;top:-12mm;width:34mm;height:34mm;border-radius:50%;background:linear-gradient(135deg,${T[0]},${T[1]});opacity:.55}
+  .pay div{display:flex;justify-content:space-between;font-size:11px;color:#c7cadb;position:relative;z-index:1;padding:1px 0}.pay .g{margin-top:3mm;padding-top:3mm;border-top:1px dashed #4a4e66;color:#fff;align-items:flex-end}.pay .g b{font:800 26px Poppins}
+  .ex{margin-top:4mm;border:1.5px dashed #d9dce8;border-radius:14px;padding:3mm 4mm;font-size:10.5px;color:#4a4f66}.ex b{color:#1a1d2e}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-top:4mm}.steps div{border-radius:14px;padding:3mm 4mm;background:#f7f8fc;font-size:10.5px}.steps i{font-style:normal;font-size:18px;display:block}.steps b{font:600 12px Poppins;display:block;margin:1px 0}
+  .note{margin-top:4mm;background:#fff8e6;border-radius:12px;padding:3mm 4mm;font-size:11px}
+  .bot{display:flex;justify-content:space-between;align-items:center;margin-top:5mm;padding:4mm;border-radius:16px;border:1.5px solid #eceef5}.bot .q{line-height:0;padding:4px;background:#fff;border-radius:8px}.bot h3{font-size:14px}.bot p{margin:2px 0 0;color:#5b6075;font-size:10.5px}
+  .fine{margin-top:3mm;font-size:9.5px;color:#8a8fa3;text-align:center}
+  </style></head><body><div class="pg"><div class="blob b1"></div><div class="blob b2"></div><div class="z">
+  <div class="top"><div class="lg"><img src="${O}/assets/img/branditude-logo.png" alt="Branditude">${fw ? `<img src="${O}/assets/img/promo/foodiewoodie-logo-512.png" alt="FoodieWoodie">` : ""}</div>
+    <div class="who">Quotation <b>#${qt.no}</b> · ${fmtDate(qt.created_at)}<br>Valid till <b>${fmtDate(qt.valid_till)}</b></div></div>
+  <div class="hero"><div class="hi">Hi ${esc(first)} 👋</div><h1>Here's your plan to grow${qt.to_business ? " " + esc(qt.to_business) : ""}.</h1>
+    <div class="tags"><span>✨ Set up for you</span><span>🎁 3-day free trial</span><span>🚫 No contract</span></div>
+    <div class="to"><span>Prepared for</span><b>${esc(qt.to_name || "")}</b>${qt.to_business ? `<span>${esc(qt.to_business)}</span>` : ""}<span>${esc(qt.to_phone || "")}</span></div></div>
+  <h2 class="s">What you get</h2>${qt.lines.map(card).join("")}
+  <div class="tot"><div class="free"><h4>On the house 🎉</h4><div class="st">${free.map((x) => `<span>${esc(x)}</span>`).join("")}</div>
+      <div style="margin-top:3mm;font-size:10.5px;color:#4a4f66">${recur.length ? `Renews ${yearly ? "yearly" : "monthly"}: <b>${inr(sumOf(recur))}</b>` : ""}${recur.length && once.length ? " · " : ""}${once.length ? `One-time: <b>${inr(sumOf(once))}</b>` : ""}</div></div>
+    <div class="pay"><div><span>Subtotal</span><span>${inr(qt.subtotal)}</span></div>${+qt.discount ? `<div><span>Discount (${esc(qt.coupon)})</span><span>−${inr(qt.discount)}</span></div>` : ""}${+qt.gst ? `<div><span>GST</span><span>${inr(qt.gst)}</span></div>` : ""}
+      <div class="g"><span>You pay now</span><b>${inr(qt.total)}</b></div><div style="font-size:9.5px;margin-top:2px">${+qt.gst ? "Including GST" : "GST extra if applicable"}</div></div></div>
+  <div class="ex"><b>Only if you use them:</b> ${extras.map(esc).join(" · ")}</div>
+  ${qt.note ? `<div class="note">📝 ${esc(qt.note)}</div>` : ""}
+  <div class="steps"><div><i>👍</i><b>Say yes</b>Reply "Yes" on WhatsApp</div><div><i>🛠️</i><b>We set it up</b>Free trial for 3 days</div><div><i>🚀</i><b>Go live</b>Pay and start growing</div></div>
+  <div class="bot"><div><h3>Questions? Let's talk 💬</h3><p>${esc(by)} · Branditude Global${me.phone ? " · " + esc(me.phone) : ""}</p><p>WhatsApp ${esc(phone)} · ${esc(email)}</p></div><div class="q" id="qr"></div></div>
+  <p class="fine">Prices in Indian rupees. Plans renew ${yearly ? "yearly" : "monthly"} in advance and can be stopped any time before renewal. Valid till ${fmtDate(qt.valid_till)}.</p>
+  </div></div><script>(function(){var done=false,go=function(){if(done)return;done=true;setTimeout(function(){print()},600)};var sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+sc.onload=function(){try{new QRCode(document.getElementById("qr"),{text:"https://wa.me/${String(phone).replace(/\D/g, "")}?text=${encodeURIComponent("Hi Branditude, about quotation #" + qt.no)}",width:74,height:74,colorDark:"#1a1d2e",colorLight:"#ffffff"})}catch(e){}go()};sc.onerror=go;document.head.appendChild(sc);setTimeout(go,4000)})()<\/script></body></html>`);
   w.document.close();
 }
 
