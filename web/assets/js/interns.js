@@ -558,7 +558,7 @@ function printQuote(qt, ag, feats = {}) {
   @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font:12.5px/1.5 Inter,system-ui,sans-serif;color:#151a2d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   h1,h2,h3{font-family:Poppins,sans-serif;margin:0}.pg{width:210mm;min-height:297mm;position:relative;display:flex;flex-direction:column}
   .hd{background:linear-gradient(120deg,#0f1733 0%,#1b2b63 60%,#2f4fb8 100%);color:#fff;padding:13mm 15mm 11mm;display:flex;justify-content:space-between;align-items:flex-start}
-  .hd .lg{display:flex;align-items:center;gap:12px}.hd .lg img{height:44px;background:#fff;border-radius:10px;padding:5px}.hd h1{font-size:30px;letter-spacing:.5px}.hd .meta{text-align:right;font-size:12px;color:#cdd6f6;line-height:1.7}.hd .meta b{color:#fff;font-size:14px}
+  .hd .lg{display:flex;align-items:center;gap:12px}.hd .lg img{height:68px;background:#fff;border-radius:12px;padding:6px 8px}.hd h1{font-size:30px;letter-spacing:.5px}.hd .meta{text-align:right;font-size:12px;color:#cdd6f6;line-height:1.7}.hd .meta b{color:#fff;font-size:14px}
   .bd{padding:8mm 15mm 6mm;flex:1}.cards{display:grid;grid-template-columns:1.2fr 1fr;gap:5mm;margin-bottom:6mm}.card{border:1px solid #e3e7f0;border-radius:12px;padding:12px 14px}
   .lbl{font:600 10px Inter;color:#8a90a3;letter-spacing:.4px;margin-bottom:4px}.card h2{font-size:17px}.card p{margin:2px 0 0;color:#4a5068}
   table{width:100%;border-collapse:separate;border-spacing:0}th{font:600 10.5px Inter;color:#fff;background:#0f1733;padding:8px 9px;text-align:left}th:first-child{border-radius:8px 0 0 8px}th:last-child{border-radius:0 8px 8px 0;text-align:right}
