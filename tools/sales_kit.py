@@ -11,8 +11,10 @@ F='/usr/share/fonts/truetype/google-fonts/'
 pdfmetrics.registerFont(TTFont('P', F+'Poppins-Regular.ttf')); pdfmetrics.registerFont(TTFont('PB', F+'Poppins-Bold.ttf')); pdfmetrics.registerFont(TTFont('PM', F+'Poppins-Medium.ttf'))
 W,H=A4; M=40; INK=HexColor('#16182b'); MUTE=HexColor('#5b6075'); LINE=HexColor('#e3e6ef')
 ADS='/home/claude/bgp2/out/'
-def img(path, size=760):
-    im=Image.open(path).convert('RGB'); im.thumbnail((size,size)); return ImageReader(im)
+import tempfile, os
+def img(path, size=700):
+    # embed as JPEG (not lossless) so the kit stays small enough to open on a phone
+    im=Image.open(path).convert('RGB'); im.thumbnail((size,size)); t=os.path.join(tempfile.gettempdir(), 'kit_'+os.path.basename(path)+'.jpg'); im.save(t,'JPEG',quality=80); return t
 def wrap(c, text, x, y, w, font='P', size=10.5, lead=15, color=MUTE):
     c.setFont(font,size); c.setFillColor(color); words=text.split(); line=''
     for wd in words:
