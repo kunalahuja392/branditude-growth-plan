@@ -627,7 +627,7 @@ const chCheer = (n, of) => (n >= of ? "Target smashed! You're on the promotion t
   : n / of < 0.5 ? "Good start. Keep the momentum going 🚀" : n / of < 0.8 ? "More than halfway there. Push on! 🔥" : "So close. Finish it this week! ⚡");
 // Challenges are set here (Kunal, Dec 2026). A client counts in the week it first reaches one of `counts` (from the client's history).
 const CHALLENGES = [{
-  title: "Sales challenge", starts: "2026-12-21", weeks: 2, per_week: 10, counts: ["continued"],
+  title: "Sales challenge", starts: "2026-12-21", weeks: 3, per_week: 10, counts: ["continued"],
   people: ["444037b0-7bf0-4f36-ba1e-e1c7a0d0fa53", "b35da982-ad0c-4857-8ede-042017c593fa", "8739412f-4e5c-4f2a-a8a6-e442a47b226f", "5d32abc6-6b86-4626-9ab3-f6856d94533b", "f899c36f-f3d5-4a5b-8e10-b8d1205f9bbb"],
   reward: "You are among our top 5. We are trusting you with sales, so don't let us down! Hit 10 clients a week for 3 weeks in a row and your promotion is 100% confirmed, as per your internship letter: your stipend goes up to ₹4,000 after just 1 month instead of 2.",
   rule: "Fair play: if the target is missed 2 weeks in a row, you'll move to other work. Add every client you choose to Clients so it counts.",
@@ -662,7 +662,7 @@ async function chBanner() {
     <div class="in-ch-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${c.per_week}" aria-valuenow="${done}"><i style="width:${chPct(done, c.per_week)}%"></i></div>
     <p class="in-ch-cheer">${chCheer(done, c.per_week)}${left && daysLeft ? ` <span>${left} to go · ${daysLeft} day${daysLeft > 1 ? "s" : ""} left</span>` : ""}</p>
     ${c.today !== null && wk.state === "now" ? `<div class="in-ch-today"><span>Today <b>${c.today} / ${c.daily}</b></span><div class="in-ch-bar sm"><i style="width:${chPct(c.today, c.daily)}%"></i></div></div>` : ""}
-    <div class="in-ch-weeks">${c.weeks.map((w) => `<div class="${w.state}${w.done >= c.per_week ? " won" : ""}"><small>Week ${w.n}</small><b>${w.done >= c.per_week ? "✓ " : ""}${w.done}/${c.per_week}</b></div>`).join("")}<div class="next gift"><small>Week ${c.weeks.length + 1}</small><b>🎁</b></div></div>
+    <div class="in-ch-weeks">${c.weeks.map((w) => `<div class="${w.state}${w.done >= c.per_week ? " won" : ""}"><small>Week ${w.n}</small><b>${w.done >= c.per_week ? "✓ " : ""}${w.done}/${c.per_week}</b></div>`).join("")}<div class="next gift"><small>Reward</small><b>🎁</b></div></div>
     ${c.reward ? `<p class="in-ch-reward">${esc(c.reward)}</p>` : ""}${c.rule ? `<p class="in-ch-rule">${esc(c.rule)}</p>` : ""}
     ${streak ? `<p class="in-ch-rule">🔥 ${streak} week${streak > 1 ? "s" : ""} in a row so far.</p>` : ""}</div>`;
   $("#ch-add").onclick = () => go("clients");
