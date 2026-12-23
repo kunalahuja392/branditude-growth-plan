@@ -1,4 +1,4 @@
--- Mark unpaid: allowed for every login of the club (any day); bills marked unpaid show first in Unpaid bills.
+-- Mark unpaid: allowed for every login of the club, today's bills only; bills marked unpaid show first in Unpaid bills.
 alter table public.gc_bills add column if not exists unpaid_at timestamptz;
 create or replace function public.gc_bill_mark_unpaid(p_bill uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -9,6 +9,7 @@ begin
   if bl.status = 'void' then raise exception 'This bill is cancelled'; end if;
   if bl.paid <= 0 then raise exception 'This bill is already unpaid'; end if;
   select min(created_at), string_agg(upper(mode) || ' ' || amount, ' + ' order by id) into t0, old from public.gc_payments where bill_id = bl.id;
+  if public.gc_bday(bl.business_id, bl.created_at) <> public.gc_bday(bl.business_id, now()) then raise exception 'Only today''s bills can be marked unpaid'; end if;
   bd := public.gc_bday(bl.business_id, coalesce(t0, bl.created_at));
   if exists (select 1 from public.gc_cash_days where business_id = bl.business_id and day = bd) then raise exception 'The cash book for % is already closed. Reopen that day first.', to_char(bd, 'DD Mon'); end if;
   delete from public.gc_payments where bill_id = bl.id;

@@ -18,6 +18,7 @@ const owner = () => A.can("settings");
 const dayEnd = () => String(G.board?.settings?.day_end || "00:00").slice(0, 5);
 const bizToday = () => { const [h, m] = dayEnd().split(":").map(Number); return new Date(Date.now() + 5.5 * 36e5 - (h * 60 + m) * 6e4).toISOString().slice(0, 10); };
 const dayStart = (d) => `${d}T${dayEnd()}:00+05:30`;
+const bdayOf = (t) => { const [h, m] = dayEnd().split(":").map(Number); return new Date(Date.parse(t) + 5.5 * 36e5 - (h * 60 + m) * 6e4).toISOString().slice(0, 10); };
 const nextDay = (d) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
 const canSales = () => A.can("g_sales"), canStock = () => A.can("g_stock"), canDisc = () => A.can("g_discount");
 const rpc = (fn, args) => q(sb.rpc(fn, args));
@@ -1121,7 +1122,7 @@ async function billModal(b) {
     <table class="gc-tot" style="width:100%;min-width:0"><tbody><tr><td>Subtotal</td><td class="num">${inr2(b.subtotal)}</td></tr>${+b.discount ? `<tr><td>Discount</td><td class="num">−${inr2(b.discount)}</td></tr>` : ""}<tr><td>GST</td><td class="num">${inr2(b.tax)}</td></tr><tr class="g"><td>Total</td><td class="num">${inr(b.total)}</td></tr>
       <tr><td>Paid</td><td class="num">${inr2(b.paid)}</td></tr>${b.due > 0 ? `<tr><td style="color:var(--bad)">Pending</td><td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td></tr>` : ""}</tbody></table>
     ${b.lp ? `<h3>🏆 LP split</h3><div class="table-wrap"><table><tbody>${b.lp.players.map((p) => `<tr><td>${esc(p.player)}</td><td>${p.wins} win${p.wins === 1 ? "" : "s"}</td><td class="num"><b>${inr(p.payable)}</b></td></tr>`).join("")}</tbody></table></div>` : ""}
-    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button> <button class="btn sm" id="g-unp">↩ Mark unpaid</button>` : ""}</p>` : ""}
+    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button>${bdayOf(b.created_at) === bizToday() ? ` <button class="btn sm" id="g-unp">↩ Mark unpaid</button>` : ""}` : ""}</p>` : ""}
     <div class="modal-foot" style="justify-content:flex-start;flex-wrap:wrap"><a class="btn" target="_blank" href="${url}">📄 Open</a><a class="btn" target="_blank" href="${url}&print=thermal">🖨️ Thermal</a>
       ${b.customer_phone ? `<button class="btn wa" id="g-wb">💬 Send bill</button>` : ""}${b.due > 0 && b.status !== "void" && b.customer_phone ? `<button class="btn wa" id="g-wd">💬 Payment reminder</button>` : ""}
       ${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>${canDisc() ? `<button class="btn" id="g-dsc">％ ${+b.discount > 0 ? "Change discount" : "Discount"}</button>` : ""}` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
