@@ -625,12 +625,12 @@ function printQuote(qt, ag, feats = {}) {
 const chPct = (n, of) => Math.max(0, Math.min(100, Math.round((n / Math.max(1, of)) * 100)));
 const chCheer = (n, of) => (n >= of ? "Target smashed! You're on the promotion track 🎉" : n === 0 ? "Let's get the first client today. You've got this 💪"
   : n / of < 0.5 ? "Good start. Keep the momentum going 🚀" : n / of < 0.8 ? "More than halfway there. Push on! 🔥" : "So close. Finish it this week! ⚡");
-// Challenges are set here (Kunal, Dec 2026). A client counts in the week it first reaches one of `counts` (from the client's history).
+// Challenges are set here (Kunal, Dec 2026). A client counts only while its status is one of `counts` (paid sales), in the week it last moved there.
 const CHALLENGES = [{
   title: "Sales challenge", starts: "2026-12-21", weeks: 3, per_week: 10, counts: ["continued"],
   people: ["444037b0-7bf0-4f36-ba1e-e1c7a0d0fa53", "b35da982-ad0c-4857-8ede-042017c593fa", "8739412f-4e5c-4f2a-a8a6-e442a47b226f", "5d32abc6-6b86-4626-9ab3-f6856d94533b", "f899c36f-f3d5-4a5b-8e10-b8d1205f9bbb"],
   reward: "You are among our top 5. We are trusting you with sales, so don't let us down! Hit 10 clients a week for 3 weeks in a row and your promotion is 100% confirmed, as per your internship letter: your stipend goes up to ₹4,000 after just 1 month instead of 2.",
-  rule: "Fair play: if the target is missed 2 weeks in a row, you'll move to other work. Add every client you choose to Clients so it counts.",
+  rule: "Fair play: if the target is missed 2 weeks in a row, you'll move to other work. Mark a client Continued only after they have paid: only paid sales count.",
 }];
 // progress per person and week, worked out from the clients and their status history the signed-in person can see
 async function chProgress(only) {
@@ -640,9 +640,9 @@ async function chProgress(only) {
     const people = ch.people.filter((p) => !only || p === only); if (!people.length) continue;
     const cl = await q(sb.from("in_clients").select("id,person_id,status").in("person_id", people).neq("status", "dropped"));
     const ids = cl.map((c) => c.id), logs = ids.length ? await q(sb.from("in_client_log").select("client_id,status,at").in("client_id", ids).in("status", ch.counts)) : [];
-    const first = {}; logs.forEach((l) => { if (!first[l.client_id] || l.at < first[l.client_id]) first[l.client_id] = l.at; });
+    const won = {}; logs.forEach((l) => { if (!won[l.client_id] || l.at > won[l.client_id]) won[l.client_id] = l.at; });
     const dayOf = (ts) => new Date(ts).toLocaleDateString("en-CA", { timeZone: IST });
-    const count = (pid, a, b) => cl.filter((c) => c.person_id === pid && first[c.id] && dayOf(first[c.id]) >= a && dayOf(first[c.id]) <= b).length;
+    const count = (pid, a, b) => cl.filter((c) => c.person_id === pid && ch.counts.includes(c.status) && won[c.id] && dayOf(won[c.id]) >= a && dayOf(won[c.id]) <= b).length;
     const dow = new Date(t + "T12:00:00").getDay();
     for (const pid of people) out.push({ title: ch.title, per_week: ch.per_week, daily: Math.ceil(ch.per_week / 6), reward: ch.reward, rule: ch.rule, statuses: ch.counts, person_id: pid, name: nameOf(pid),
       today: dow === 0 ? null : count(pid, t, t),
