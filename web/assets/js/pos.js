@@ -6,7 +6,7 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
 import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
-import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb, logoRaster } from "./btprint.js";
+import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb, logoRaster, bleAutoOk, BLE_FLAG } from "./btprint.js";
 
 let A;
 // printer status in the top bar follows the Bluetooth connection (it reconnects by itself)
@@ -172,7 +172,8 @@ const groups = () => { const g = new Map();
 const live = () => P.d.bills.filter((b) => b.status !== "void");
 // red bar under the top bar while the Bluetooth printer is not connected: one tap reconnects
 const prOk = () => { const m = printerCfg().mode; return m === "bluetooth" ? bleConnected() : m === "usb" ? usbConnected() : true; };
-const prBar = () => (!prOk() ? `<div class="pos-prbar" role="alert"><b>🖨️ Printer not connected</b><span>KOTs and bills won't print until it's back.</span><button type="button" class="btn sm" data-p="prfix">Reconnect printer</button></div>` : "");
+const prTip = () => (printerCfg().mode === "bluetooth" && !bleAutoOk() ? `<span class="small">To reconnect by itself after a restart: open <code>${BLE_FLAG}</code> in Chrome on this device, set it to <b>Enabled</b>, relaunch. One time only.</span>` : "");
+const prBar = () => (!prOk() ? `<div class="pos-prbar" role="alert"><b>🖨️ Printer not connected</b><span>KOTs and bills won't print until it's back.</span><button type="button" class="btn sm" data-p="prfix">Reconnect printer</button>${prTip()}</div>` : "");
 function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
   const by = (m) => L.reduce((t, b) => t + (b.payments || []).filter((p) => p.mode === m).reduce((s2, p) => s2 + +p.amount, 0), 0);
@@ -976,6 +977,7 @@ function printerForm() {
       <span class="small muted">Untick what another device prints. Example: counter laptop = Bills, kitchen tablet = KOT + Print station.</span></fieldset>
     <label class="check" style="margin-top:12px"><input type="checkbox" id="pr-station" ${station() ? "checked" : ""}> <span><b>Print station:</b> this device prints the KOT of every new QR-menu and online order by itself (keep the POS open on it)</span></label>
     <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "usb" ? (usbConnected() ? `✓ Connected to ${esc(printerName())} (USB)` : printerName() ? `Last used: ${esc(printerName())}. Plug it in, or tap Connect USB printer.` : "Not connected yet.") : c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
+    ${c.mode === "bluetooth" && !bleAutoOk() ? `<p class="small" style="margin:8px 0 0">⚠️ After Chrome or the device restarts, a Bluetooth printer needs one tap on <b>Reconnect printer</b>. To make it reconnect by itself: open <code>${BLE_FLAG}</code> in Chrome, set it to <b>Enabled</b>, relaunch Chrome, then connect the printer here once more.</p>` : ""}
     <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-usb">Connect USB printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
   const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "none";
   const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; $("#pr-usb", m).hidden = mode() !== "usb"; };
@@ -1075,7 +1077,7 @@ document.addEventListener("click", async (e) => {
     if (a === "stock") { P.favm = false; P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
     if (a === "prfix") { el.disabled = true; el.textContent = "Connecting…";
-      try { if (printerCfg().mode === "usb") { if (!(await restoreUsb().catch(() => false))) await connectUsb(); } else if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(); toast(`🖨️ Connected to ${printerName()}`); document.querySelector(".pos-prbar")?.remove(); draw(); }
+      try { if (printerCfg().mode === "usb") { if (!(await restoreUsb().catch(() => false))) await connectUsb(); } else if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(true); toast(`🖨️ Connected to ${printerName()}`); document.querySelector(".pos-prbar")?.remove(); draw(); }
       catch (err) { el.disabled = false; el.textContent = "Reconnect printer"; if (err.name !== "NotFoundError") toast(err.message || "Couldn't connect. Turn the printer on and try again.", "error"); }
       return; }
     if (a === "qrpaid") return guardBtn(el, () => qrPaid(id));

@@ -67,12 +67,21 @@ function schedule(ms = 4000) {
   retry = setTimeout(async () => { retry = null; if (dev?.gatt?.connected && ch) return;
     try { if (dev) await link(dev); else await restoreBle(); } catch { schedule(Math.min(ms * 2, 30000)); } }, ms);
 }
-export async function connectBle() {
+// quick = reconnect the saved printer: the chooser lists only that printer, so it's one pick
+export async function connectBle(quick = false) {
   if (!bleSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android or a computer, or the RawBT app.");
   wantOn = true;
-  const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+  const name = printerCfg().name;
+  const opts = quick && name && name !== "Bluetooth printer" ? { filters: [{ name }], optionalServices: SERVICES } : { acceptAllDevices: true, optionalServices: SERVICES };
+  let d;
+  try { d = await navigator.bluetooth.requestDevice(opts); }
+  catch (e) { if (opts.filters && e.name === "NotFoundError" && !/cancel/i.test(e.message || "")) d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES }); else throw e; }
   return link(d);
 }
+// Chrome can reconnect a Bluetooth printer by itself after a restart only when it can list remembered devices.
+// On most computers/phones that needs one Chrome setting (see bleAutoTip). USB printers are always remembered.
+export const bleAutoOk = () => !!navigator.bluetooth?.getDevices;
+export const BLE_FLAG = "chrome://flags/#enable-web-bluetooth-new-permissions-backend";
 // after a reload: find the printer this browser already has permission for and connect without asking again
 export async function restoreBle() {
   const c = printerCfg(); if (c.mode !== "bluetooth" || !bleSupported()) return false;
