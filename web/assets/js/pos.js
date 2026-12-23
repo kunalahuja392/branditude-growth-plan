@@ -6,7 +6,7 @@ import { $, $$, esc, inr, inr2, toast, openModal, closeModal, confirmBox, formMo
 import { printHTML } from "./staff.js";
 import { foodMark } from "./menu-admin.js";
 import { qrManager, pickQr, upiFor, qrDataUrl } from "./payqr.js";
-import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb, logoRaster, bleAutoOk, BLE_FLAG } from "./btprint.js";
+import { printReceipt, printerCfg, savePrinterCfg, connectBle, bleSupported, printerName, bleConnected, restoreBle, connectUsb, usbSupported, usbConnected, restoreUsb, logoRaster, bleAutoOk, BLE_FLAG, isDesktopApp, onWindows, DESKTOP_URL } from "./btprint.js";
 
 let A;
 // printer status in the top bar follows the Bluetooth connection (it reconnects by itself)
@@ -172,7 +172,9 @@ const groups = () => { const g = new Map();
 const live = () => P.d.bills.filter((b) => b.status !== "void");
 // red bar under the top bar while the Bluetooth printer is not connected: one tap reconnects
 const prOk = () => { const m = printerCfg().mode; return m === "bluetooth" ? bleConnected() : m === "usb" ? usbConnected() : true; };
-const prTip = () => (printerCfg().mode === "bluetooth" && !bleAutoOk() ? `<span class="small">To reconnect by itself after a restart: open <code>${BLE_FLAG}</code> in Chrome on this device, set it to <b>Enabled</b>, relaunch. One time only.</span>` : "");
+const winApp = () => (onWindows() && !isDesktopApp() ? ` <a class="btn sm" href="${DESKTOP_URL}" download>⬇ Get the Windows POS app (printer stays connected)</a>` : "");
+const flagTip = () => `open <code class="pr-flag" title="Tap to copy">${BLE_FLAG}</code> <button type="button" class="btn sm" data-p="prflag">Copy</button> in Chrome's address bar, set it to <b>Enabled</b>, relaunch`;
+const prTip = () => (printerCfg().mode === "bluetooth" && !bleAutoOk() ? `<span class="small">To make it reconnect by itself after a restart: ${flagTip()}. One time only.${winApp()}</span>` : winApp() && ["bluetooth", "usb"].includes(printerCfg().mode) ? `<span class="small">${winApp()}</span>` : "");
 const prBar = () => (!prOk() ? `<div class="pos-prbar" role="alert"><b>🖨️ Printer not connected</b><span>KOTs and bills won't print until it's back.</span><button type="button" class="btn sm" data-p="prfix">Reconnect printer</button>${prTip()}</div>` : "");
 function topBar() {
   const L = live(), sales = L.reduce((t, b) => t + +b.total, 0), due = [...L, ...P.d.unpaid].reduce((t, b) => t + +b.due, 0);
@@ -977,7 +979,8 @@ function printerForm() {
       <span class="small muted">Untick what another device prints. Example: counter laptop = Bills, kitchen tablet = KOT + Print station.</span></fieldset>
     <label class="check" style="margin-top:12px"><input type="checkbox" id="pr-station" ${station() ? "checked" : ""}> <span><b>Print station:</b> this device prints the KOT of every new QR-menu and online order by itself (keep the POS open on it)</span></label>
     <p class="small" id="pr-st" style="margin:10px 0 0">${c.mode === "usb" ? (usbConnected() ? `✓ Connected to ${esc(printerName())} (USB)` : printerName() ? `Last used: ${esc(printerName())}. Plug it in, or tap Connect USB printer.` : "Not connected yet.") : c.mode === "bluetooth" ? (bleConnected() ? `✓ Connected to ${esc(printerName())}` : printerName() ? `Last used: ${esc(printerName())}. Tap Connect.` : "Not connected yet.") : ""}</p>
-    ${c.mode === "bluetooth" && !bleAutoOk() ? `<p class="small" style="margin:8px 0 0">⚠️ After Chrome or the device restarts, a Bluetooth printer needs one tap on <b>Reconnect printer</b>. To make it reconnect by itself: open <code>${BLE_FLAG}</code> in Chrome, set it to <b>Enabled</b>, relaunch Chrome, then connect the printer here once more.</p>` : ""}
+    ${isDesktopApp() ? `<p class="small" style="margin:8px 0 0">✓ Windows POS app: the printer you connect here is remembered and reconnects by itself after every restart. A Windows printer (Wi-Fi / LAN) prints without the print window.</p>` : c.mode === "bluetooth" && !bleAutoOk() ? `<p class="small" style="margin:8px 0 0">⚠️ After Chrome or the device restarts, a Bluetooth printer needs one tap on <b>Reconnect printer</b>. To make it reconnect by itself: ${flagTip()}, then connect the printer here once more.</p>` : ""}
+    ${onWindows() && !isDesktopApp() ? `<p class="small" style="margin:8px 0 0">💻 On a Windows counter PC, use the <a href="${DESKTOP_URL}" download><b>Branditude POS app for Windows</b></a>: it starts with Windows, keeps the printer connected and prints without the print window.</p>` : ""}
     <div class="modal-foot"><button class="btn" id="pr-test">Test print</button><button class="btn primary" id="pr-con">Connect Bluetooth printer</button><button class="btn primary" id="pr-usb">Connect USB printer</button><button class="btn primary" id="pr-save">Save</button></div>`);
   const mode = () => m.querySelector('[name="pr-mode"]:checked')?.value || "none";
   const sync = () => { $("#pr-con", m).hidden = mode() !== "bluetooth"; $("#pr-usb", m).hidden = mode() !== "usb"; };
@@ -985,6 +988,7 @@ function printerForm() {
   m.querySelectorAll("[data-job]").forEach((c) => (c.onchange = () => { save(); toast(`${JOBS.find((j) => j[0] === c.dataset.job)[1]}: ${c.checked ? "prints on this device" : "won't print on this device"}`); }));
   sync(); m.querySelectorAll('[name="pr-mode"]').forEach((r) => (r.onchange = () => { save(); sync(); }));
   $("#pr-w", m).onchange = save;
+  m.querySelectorAll('[data-p="prflag"]').forEach((b) => (b.onclick = async (e) => { e.preventDefault(); try { await navigator.clipboard.writeText(BLE_FLAG); toast("Copied. Paste it in Chrome's address bar and press Enter."); } catch { toast(BLE_FLAG); } }));
   $("#pr-station", m).onchange = (e) => { try { localStorage.setItem("bgp_pos_station", e.target.checked ? "1" : "0"); } catch {} toast(e.target.checked ? "This device will print new QR and online orders by itself" : "Auto-print off on this device"); };
   $("#pr-usb", m).onclick = async () => { try { save(); const n = await connectUsb(); $("#pr-st", m).textContent = `✓ Connected to ${n} (USB)`; toast("USB printer connected"); } catch (err) { if (err.name !== "NotFoundError") toast(err.message, "error"); } };
   $("#pr-con", m).onclick = async () => { try { save(); const n = await connectBle(); $("#pr-st", m).textContent = `✓ Connected to ${n}`; toast("Printer connected"); } catch (err) { if (err.name !== "NotFoundError") toast(err.message, "error"); } };
@@ -1076,6 +1080,7 @@ document.addEventListener("click", async (e) => {
     if (a === "favm") { P.favm = !P.favm; P.stock = false; if (P.favm) P.cat = ""; toast(P.favm ? "Tap dishes to add them to ⭐ Favourites" : "Favourites saved"); return drawOrder(); }
     if (a === "stock") { P.favm = false; P.stock = !P.stock; toast(P.stock ? "Sold-out mode: tap a dish to switch it on or off" : "Back to billing"); return drawOrder(); }
     if (a === "printer") return printerForm();
+    if (a === "prflag") { try { await navigator.clipboard.writeText(BLE_FLAG); toast("Copied. Paste it in Chrome's address bar and press Enter."); } catch { toast(BLE_FLAG); } return; }
     if (a === "prfix") { el.disabled = true; el.textContent = "Connecting…";
       try { if (printerCfg().mode === "usb") { if (!(await restoreUsb().catch(() => false))) await connectUsb(); } else if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(true); toast(`🖨️ Connected to ${printerName()}`); document.querySelector(".pos-prbar")?.remove(); draw(); }
       catch (err) { el.disabled = false; el.textContent = "Reconnect printer"; if (err.name !== "NotFoundError") toast(err.message || "Couldn't connect. Turn the printer on and try again.", "error"); }

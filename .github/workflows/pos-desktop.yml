@@ -1,0 +1,39 @@
+# Builds the Branditude POS app for Windows (apps/pos-desktop) and publishes the installer at
+# https://github.com/kunalahuja392/branditude-growth-plan/releases/download/pos-desktop/Branditude-POS-Setup.exe
+name: POS app for Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/pos-desktop/**", ".github/workflows/pos-desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pos-desktop
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/pos-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Publish installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view pos-desktop >/dev/null 2>&1 || gh release create pos-desktop --title "Branditude POS for Windows" --notes "Download Branditude-POS-Setup.exe, open it, and the POS opens with the printer kept connected. If Windows shows 'Windows protected your PC', tap More info → Run anyway."
+          gh release upload pos-desktop dist/Branditude-POS-Setup.exe --clobber

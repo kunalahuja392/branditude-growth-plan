@@ -72,6 +72,7 @@ export async function connectBle(quick = false) {
   if (!bleSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android or a computer, or the RawBT app.");
   wantOn = true;
   const name = printerCfg().name;
+  if (!quick && window.bgpDesktop?.forgetPrinter) await window.bgpDesktop.forgetPrinter("bt").catch(() => {});   // Windows app: choosing again = new printer
   const opts = quick && name && name !== "Bluetooth printer" ? { filters: [{ name }], optionalServices: SERVICES } : { acceptAllDevices: true, optionalServices: SERVICES };
   let d;
   try { d = await navigator.bluetooth.requestDevice(opts); }
@@ -80,7 +81,17 @@ export async function connectBle(quick = false) {
 }
 // Chrome can reconnect a Bluetooth printer by itself after a restart only when it can list remembered devices.
 // On most computers/phones that needs one Chrome setting (see bleAutoTip). USB printers are always remembered.
-export const bleAutoOk = () => !!navigator.bluetooth?.getDevices;
+export const bleAutoOk = () => !!(navigator.bluetooth?.getDevices || window.bgpDesktop);
+export const isDesktopApp = () => !!window.bgpDesktop;
+export const onWindows = () => /Windows/i.test(navigator.userAgent);
+export const DESKTOP_URL = "https://github.com/kunalahuja392/branditude-growth-plan/releases/download/pos-desktop/Branditude-POS-Setup.exe";
+// The Windows app calls this on start and every 20 s, as if the owner tapped: reconnects the saved printer with no chooser.
+if (typeof window !== "undefined") window.__bgpAutoPrinter = async () => {
+  const m = printerCfg().mode;
+  if (m === "bluetooth" && !bleConnected()) { if (!(await restoreBle().catch(() => false)) || !bleConnected()) await connectBle(true).catch(() => {}); }
+  if (m === "usb" && !usbConnected()) await restoreUsb().catch(() => {});
+  return m === "bluetooth" ? bleConnected() : m === "usb" ? usbConnected() : true;
+};
 export const BLE_FLAG = "chrome://flags/#enable-web-bluetooth-new-permissions-backend";
 // after a reload: find the printer this browser already has permission for and connect without asking again
 export async function restoreBle() {
@@ -122,6 +133,7 @@ async function usbOpen(d) {
 }
 export async function connectUsb() {
   if (!usbSupported()) throw new Error("This browser can't use USB printers. Use Chrome on a computer or Android.");
+  if (window.bgpDesktop?.forgetPrinter) await window.bgpDesktop.forgetPrinter("usb").catch(() => {});
   return usbOpen(await navigator.usb.requestDevice({ filters: [] }));
 }
 // after a reload or when the cable is plugged back in: Chrome remembers USB printers, so this needs no tap

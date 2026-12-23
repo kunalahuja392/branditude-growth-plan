@@ -1,0 +1,19 @@
+{
+  "name": "branditude-pos",
+  "productName": "Branditude POS",
+  "version": "1.0.0",
+  "description": "Branditude POS for Windows: keeps the receipt printer connected and prints KOTs and bills without a print window",
+  "main": "main.js",
+  "author": "Branditude Global",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": { "start": "electron .", "dist": "electron-builder --win nsis --publish never" },
+  "devDependencies": { "electron": "^33.2.1", "electron-builder": "^25.1.8" },
+  "build": {
+    "appId": "com.branditudeglobal.pos",
+    "productName": "Branditude POS",
+    "files": ["main.js", "preload.js", "package.json"],
+    "win": { "target": "nsis", "artifactName": "Branditude-POS-Setup.exe" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "Branditude POS" }
+  }
+}
