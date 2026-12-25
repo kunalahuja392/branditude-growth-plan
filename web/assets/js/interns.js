@@ -716,6 +716,8 @@ const TRACK = {
 };
 // Day-off options (Kunal, Dec 2026). An option disappears once its date has passed; with none left, only roles and details are asked.
 const DAYS_OFF = ["2026-12-26", "2026-12-27"];
+// Questions on the form now are in ASK; the others were removed (Kunal, 26 Dec 2026) but answers already given are kept and still shown to the admin.
+const ASK = ["have"];
 const PQ = [
   ["have", "What do you have with you?", ["Laptop", "Good camera phone", "Two-wheeler", "Mic or tripod"]],
   ["langs", "Languages you can talk to clients in", ["Hindi", "Marathi", "English"]],
@@ -750,10 +752,7 @@ async function pickCard(edit = false) {
     <p class="muted">Pick one or as many as you're comfortable with. You don't need to be an expert: you'll learn on real client work, and people who understand the whole project grow the fastest.</p>
     <fieldset><legend>Roles you're comfortable with</legend><div class="in-roles">${ROLES.map(([k, l, i, t, why]) => `<label class="in-role"><input type="checkbox" name="roles" value="${k}" ${c?.roles.includes(k) ? "checked" : ""}><span class="in-role-i" aria-hidden="true">${i}</span><span><b>${esc(l)}</b><small>${esc(t)}</small>${why[tr] ? `<small class="in-why"><b>How it helps your role:</b> ${esc(why[tr])}</small>` : ""}</span></label>`).join("")}</div></fieldset>
     ${days.length ? `<fieldset><legend>Which day do you want off?</legend><div class="in-chips">${days.map((d) => chip("radio", "day_off", d, dayName(d), dayOff === d)).join("")}${chip("radio", "day_off", "", "No day off needed", !!c && !dayOff)}</div><p class="small muted" style="margin:6px 0 0">Your pick goes to Kunal sir for approval. You'll see the answer here.</p></fieldset>` : ""}
-    ${PQ.map(([k, l, o]) => `<fieldset><legend>${esc(l)}</legend><div class="in-chips">${o.map((x) => chip("checkbox", k, x, x, (det[k] || []).includes(x))).join("")}</div></fieldset>`).join("")}
-    <div class="fields"><div class="field"><label for="pk-exp">Any experience in these roles? (optional)</label><textarea id="pk-exp" rows="2" maxlength="600" placeholder="e.g. edited reels for my college fest">${esc(det.experience || "")}</textarea></div>
-      <div class="field"><label for="pk-learn">What do you most want to learn? (optional)</label><textarea id="pk-learn" rows="2" maxlength="600">${esc(det.learn || "")}</textarea></div>
-      <div class="field"><label for="pk-link">Link to your work (optional)</label><input id="pk-link" maxlength="300" placeholder="Instagram, Drive, YouTube…" value="${esc(det.link || "")}"></div></div>
+    ${PQ.filter(([k]) => ASK.includes(k)).map(([k, l, o]) => `<fieldset><legend>${esc(l)}</legend><div class="in-chips">${o.map((x) => chip("checkbox", k, x, x, (det[k] || []).includes(x))).join("")}</div></fieldset>`).join("")}
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn primary">Save my choices</button>${c ? `<button type="button" class="btn ghost" id="pk-x">Cancel</button>` : ""}</div></form>`;
   $("#pk-x") && ($("#pk-x").onclick = () => pickCard());
   $("#pk").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector(".btn.primary");
@@ -766,7 +765,7 @@ async function pickCard(edit = false) {
         if (want && !leaves.some((r) => r.id !== rq?.id && ["pending", "approved"].includes(r.status) && r.day_from <= want && r.day_to >= want))
           await rpc("in_request_create", { p: { kind: "leave", day_from: want, day_to: want, reason: PICK_REASON } });
       }
-      await rpc("in_feedback_post", { p_people: [], p: { body: pickText(f.getAll("roles"), { ...Object.fromEntries(PQ.map(([k]) => [k, f.getAll(k)])), experience: $("#pk-exp").value.trim(), learn: $("#pk-learn").value.trim(), link: $("#pk-link").value.trim() }) } });
+      await rpc("in_feedback_post", { p_people: [], p: { body: pickText(f.getAll("roles"), { ...Object.fromEntries(PQ.map(([k]) => [k, det[k] || []])), ...det, ...Object.fromEntries(ASK.map((k) => [k, f.getAll(k)])) }) } });
       toast("Saved. All the best!"); await pickCard(); box.scrollIntoView({ block: "nearest" });
     } catch (x) { toast(x.message, "error"); b.disabled = false; } };
 }
