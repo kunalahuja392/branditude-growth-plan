@@ -677,14 +677,43 @@ async function chAdmin() {
         <span class="small muted">${c.weeks.map((w) => `W${w.n} ${w.done >= c.per_week ? "✓" : w.done}`).join(" · ")}</span></div>`; }).join("")}</div>`;
 }
 /* ---------------------------------------------------------------- Interns choose extra roles, a day off and share a few details */
+// Each role: key, name, icon, what they learn, and how it links to the job they joined for (web, AI or data; see trackOf)
 const ROLES = [
-  ["sales", "Sales", "📈", "Learn to pitch, handle objections and close real clients. Confidence with people helps you in every career."],
-  ["ugc", "UGC creation", "🤳", "Learn hooks, scripting and being comfortable on camera. You build a content portfolio with your own face and voice."],
-  ["shoot", "Video shooting at client's place", "🎥", "Learn framing, lighting, sound and handling a live client shoot, so you leave with real on-set experience."],
-  ["edit", "Video editing", "🎬", "Learn cuts, captions, pacing and what makes people keep watching. Every edit you finish can go in your portfolio."],
-  ["legal", "Legal work for clients (form filling)", "📝", "Learn how businesses register and stay compliant, with forms like GST, FSSAI and Gumasta. Few students get to see this up close."],
-  ["setup", "Setting up products", "🛠️", "Learn to take a client live: account setup, menus and products, testing and training their staff. Great for problem solvers."],
+  ["sales", "Sales", "📈", "Learn to pitch, handle objections and close real clients.", {
+    web: "Talking to clients shows you what they really need from a website, so you build the right thing the first time.",
+    ai: "Sales calls show you which daily jobs clients want automated. That's where good AI projects begin.",
+    data: "You see how leads turn into paying clients, which is the data a business cares about most." }],
+  ["social", "Social media management", "📱", "Learn content planning, posting, captions and reading insights for real brands.", {
+    web: "A website needs visitors. Social media is how people find the sites you build, so you learn launch as well as code.",
+    ai: "Planning, captions and replies are great places to use AI tools and automation on real accounts.",
+    data: "Reach, engagement and clicks are live data. You learn to read them and suggest what to do next." }],
+  ["ugc", "UGC creation", "🤳", "Learn hooks, scripting and being comfortable on camera.", {
+    web: "Real people on a page build trust. You learn what content makes a website visitor stop and act.",
+    ai: "You learn what makes a good script and hook, which helps you write better prompts and judge AI content.",
+    data: "Try different hooks, compare the results and see what works. It's hands-on testing with real numbers." }],
+  ["shoot", "Video shooting at client's place", "🎥", "Learn framing, lighting, sound and handling a live client shoot.", {
+    web: "Good photos and videos lift any website. You also see the client's business up close before you build for it.",
+    ai: "At a client's place you see how the work really happens, which helps you spot what can be automated.",
+    data: "You see where a business's numbers come from: its customers, busy hours and best products." }],
+  ["edit", "Video editing", "🎬", "Learn cuts, captions, pacing and what keeps people watching.", {
+    web: "Website banners, product demos and launch videos all need editing, and it sharpens your eye for design.",
+    ai: "Auto captions, voice and clip tools are changing editing fast. You learn them on real work.",
+    data: "Watch time shows exactly where viewers leave. You edit, check the numbers and improve." }],
+  ["legal", "Legal work for clients (form filling)", "📝", "Learn how businesses register and stay compliant, with forms like GST, FSSAI and Gumasta.", {
+    web: "To take payments on a website, gateways like Razorpay ask for business documents such as GST. Knowing this helps you take a site fully live.",
+    ai: "Forms and documents repeat a lot, so they're ideal to automate. First you learn how the process works.",
+    data: "Forms need clean, correct data. You learn to collect, check and organise real business records." }],
+  ["setup", "Setting up products", "🛠️", "Learn to take a client live: account setup, menus and products, testing and training their staff.", {
+    web: "It's the last mile of development: setup, testing and handover, on software that clients really use.",
+    ai: "You set up the systems that AI and automation plug into, and see what clients struggle with.",
+    data: "Products, prices and categories are the base of every report. Set them up well and the data makes sense." }],
 ];
+const trackOf = (team) => (/web|full.?stack|front|back.?end|develop/i.test(team || "") ? "web" : /\bai\b|automation/i.test(team || "") ? "ai" : /data|analyst/i.test(team || "") ? "data" : "");
+const TRACK = {
+  web: "A website is more than code. It also needs clients, content, promotion, payments and paperwork. Each role below supports the web development you joined for.",
+  ai: "Good AI and automation starts with knowing how a business really works. Each role below supports the AI work you joined for.",
+  data: "Numbers make sense when you know the business behind them. Each role below supports the data work you joined for.",
+};
 // Day-off options (Kunal, Dec 2026). An option disappears once its date has passed; with none left, only roles and details are asked.
 const DAYS_OFF = ["2026-12-26", "2026-12-27"];
 const PQ = [
@@ -702,11 +731,12 @@ async function pickCard(edit = false) {
     box.innerHTML = `<div class="card in-pick-done"><div class="grow"><b>✓ Your roles:</b> ${c.roles.map((r) => esc(roleName(r))).join(", ")}${c.day_off && c.day_off >= todayIST() ? `<div class="small muted">Day off: ${dayName(c.day_off)}${rq ? ` · ${esc((RQS[rq.status] || [rq.status])[0])}` : ""}</div>` : ""}</div><button class="btn sm" id="pk-edit">Change</button></div>`;
     $("#pk-edit").onclick = () => pickCard(true).catch((e) => toast(e.message, "error")); return;
   }
-  const det = c?.details || {}, locked = rq?.status === "approved", days = locked ? [] : DAYS_OFF.filter((d) => d >= todayIST());
+  const tr = trackOf(S.me.person.team), det = c?.details || {}, locked = rq?.status === "approved", days = locked ? [] : DAYS_OFF.filter((d) => d >= todayIST());
   const chip = (type, name, val, label, on) => `<label class="in-chip"><input type="${type}" name="${name}" value="${esc(val)}" ${on ? "checked" : ""}><span>${esc(label)}</span></label>`;
   box.innerHTML = `<form class="card in-pick" id="pk"><h2>Choose what you want to work on</h2>
-    <p class="muted">These are extra roles on top of the role you joined for. Pick one or as many as you're comfortable with. You don't need to be an expert: you'll learn on real client work, and trying more than one is the quickest way to find what you're great at.</p>
-    <fieldset><legend>Roles you're comfortable with</legend><div class="in-roles">${ROLES.map(([k, l, i, t]) => `<label class="in-role"><input type="checkbox" name="roles" value="${k}" ${c?.roles.includes(k) ? "checked" : ""}><span class="in-role-i" aria-hidden="true">${i}</span><span><b>${esc(l)}</b><small>${esc(t)}</small></span></label>`).join("")}</div></fieldset>
+    <p>${TRACK[tr] || "Each role below adds to the work you joined for."} Your main role${S.me.person.team ? `, <b>${esc(S.me.person.team)}</b>,` : ""} stays the same.</p>
+    <p class="muted">Pick one or as many as you're comfortable with. You don't need to be an expert: you'll learn on real client work, and people who understand the whole project grow the fastest.</p>
+    <fieldset><legend>Roles you're comfortable with</legend><div class="in-roles">${ROLES.map(([k, l, i, t, why]) => `<label class="in-role"><input type="checkbox" name="roles" value="${k}" ${c?.roles.includes(k) ? "checked" : ""}><span class="in-role-i" aria-hidden="true">${i}</span><span><b>${esc(l)}</b><small>${esc(t)}</small>${why[tr] ? `<small class="in-why"><b>How it helps your role:</b> ${esc(why[tr])}</small>` : ""}</span></label>`).join("")}</div></fieldset>
     ${days.length ? `<fieldset><legend>Which day do you want off?</legend><div class="in-chips">${days.map((d) => chip("radio", "day_off", d, dayName(d), c?.day_off === d)).join("")}${chip("radio", "day_off", "", "No day off needed", !!c && !c.day_off)}</div><p class="small muted" style="margin:6px 0 0">Your pick goes to Kunal sir for approval. You'll see the answer here.</p></fieldset>` : ""}
     ${PQ.map(([k, l, o]) => `<fieldset><legend>${esc(l)}</legend><div class="in-chips">${o.map((x) => chip("checkbox", k, x, x, (det[k] || []).includes(x))).join("")}</div></fieldset>`).join("")}
     <div class="fields"><div class="field"><label for="pk-exp">Any experience in these roles? (optional)</label><textarea id="pk-exp" rows="2" maxlength="600" placeholder="e.g. edited reels for my college fest">${esc(det.experience || "")}</textarea></div>

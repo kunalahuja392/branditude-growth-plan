@@ -22,7 +22,7 @@ begin
   if me is null then raise exception 'You are not on the intern list'; end if;
   select coalesce(array_agg(distinct x), '{}') into r from jsonb_array_elements_text(coalesce(p->'roles', '[]')) x;
   if cardinality(r) = 0 then raise exception 'Choose at least one role'; end if;
-  if not r <@ array['sales', 'ugc', 'shoot', 'edit', 'legal', 'setup'] then raise exception 'Choose roles from the list'; end if;
+  if not r <@ array['sales', 'ugc', 'shoot', 'edit', 'legal', 'setup', 'social'] then raise exception 'Choose roles from the list'; end if;
   det := coalesce(p->'details', '{}');
   if jsonb_typeof(det) <> 'object' or length(det::text) > 4000 then raise exception 'Please keep your answers shorter'; end if;
   perform 1 from public.in_people where id = me for update;
