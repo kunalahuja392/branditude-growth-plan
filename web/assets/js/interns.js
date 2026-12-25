@@ -92,6 +92,7 @@ function draw() {
       <div><b>Branditude Interns</b><div class="small muted">${esc(p ? `${p.name}${p.team ? " · " + p.team : ""}${p.group_id ? " · " + grpLabel(p.group_id) : ""}` : "Branditude team")}${isMgr() ? ` <span class="pill info">Admin</span>` : ""}</div></div></div>
       <div class="row" style="gap:4px"><button class="btn ghost sm" id="in-pw"><span class="long">Change </span>Password</button><button class="btn ghost sm" id="in-out">Sign out</button></div></header>
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
+    <section id="in-pick"></section>
     <section id="in-ch"></section>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
   $("#in-out").onclick = () => logout().then(() => { S.me = null; signIn(); });
@@ -99,7 +100,7 @@ function draw() {
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
       const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
-  if (!isMgr()) chBanner().catch(() => {});
+  if (!isMgr()) { chBanner().catch(() => {}); pickCard().catch(() => {}); }
   repBadge().catch(() => {}); mailBadge().catch(() => {}); reqBadge().catch(() => {}); alertBadge().catch(() => {});
   VIEWS()[S.tab]().catch((e) => (view().innerHTML = empty(esc(e.message))));
 }
@@ -675,15 +676,73 @@ async function chAdmin() {
       return `<div class="in-ch-adm"><b>${esc(c.name)}</b><div class="in-ch-bar sm"><i style="width:${chPct(wk.done, c.per_week)}%"></i></div><span class="small">${wk.done}/${c.per_week}${c.today !== null && wk.state === "now" ? ` · today ${c.today}` : ""}</span>
         <span class="small muted">${c.weeks.map((w) => `W${w.n} ${w.done >= c.per_week ? "✓" : w.done}`).join(" · ")}</span></div>`; }).join("")}</div>`;
 }
+/* ---------------------------------------------------------------- Interns choose extra roles, a day off and share a few details */
+const ROLES = [
+  ["sales", "Sales", "📈", "Learn to pitch, handle objections and close real clients. Confidence with people helps you in every career."],
+  ["ugc", "UGC creation", "🤳", "Learn hooks, scripting and being comfortable on camera. You build a content portfolio with your own face and voice."],
+  ["shoot", "Video shooting at client's place", "🎥", "Learn framing, lighting, sound and handling a live client shoot, so you leave with real on-set experience."],
+  ["edit", "Video editing", "🎬", "Learn cuts, captions, pacing and what makes people keep watching. Every edit you finish can go in your portfolio."],
+  ["legal", "Legal work for clients (form filling)", "📝", "Learn how businesses register and stay compliant, with forms like GST, FSSAI and Gumasta. Few students get to see this up close."],
+  ["setup", "Setting up products", "🛠️", "Learn to take a client live: account setup, menus and products, testing and training their staff. Great for problem solvers."],
+];
+// Day-off options (Kunal, Dec 2026). An option disappears once its date has passed; with none left, only roles and details are asked.
+const DAYS_OFF = ["2026-12-26", "2026-12-27"];
+const PQ = [
+  ["have", "What do you have with you?", ["Laptop", "Good camera phone", "Two-wheeler", "Mic or tripod"]],
+  ["langs", "Languages you can talk to clients in", ["Hindi", "Marathi", "English"]],
+  ["when", "When can you usually work?", ["Morning", "Afternoon", "Evening", "Weekends"]],
+];
+const roleName = (k) => ROLES.find((r) => r[0] === k)?.[1] || k;
+const dayName = (d) => { const n = new Date(d + "T12:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }); return d === todayIST() ? `Today, ${n}` : d === addDays(todayIST(), 1) ? `Tomorrow, ${n}` : n; };
+async function pickCard(edit = false) {
+  const box = $("#in-pick"); if (!box || !myId() || S.me.person.role !== "intern") return;
+  const [c] = await q(sb.from("in_choices").select("*").eq("person_id", myId()));
+  const [rq] = c?.request_id ? await q(sb.from("in_requests").select("status").eq("id", c.request_id)) : [];
+  if (c && !edit) {
+    box.innerHTML = `<div class="card in-pick-done"><div class="grow"><b>✓ Your roles:</b> ${c.roles.map((r) => esc(roleName(r))).join(", ")}${c.day_off && c.day_off >= todayIST() ? `<div class="small muted">Day off: ${dayName(c.day_off)}${rq ? ` · ${esc((RQS[rq.status] || [rq.status])[0])}` : ""}</div>` : ""}</div><button class="btn sm" id="pk-edit">Change</button></div>`;
+    $("#pk-edit").onclick = () => pickCard(true).catch((e) => toast(e.message, "error")); return;
+  }
+  const det = c?.details || {}, locked = rq?.status === "approved", days = locked ? [] : DAYS_OFF.filter((d) => d >= todayIST());
+  const chip = (type, name, val, label, on) => `<label class="in-chip"><input type="${type}" name="${name}" value="${esc(val)}" ${on ? "checked" : ""}><span>${esc(label)}</span></label>`;
+  box.innerHTML = `<form class="card in-pick" id="pk"><h2>Choose what you want to work on</h2>
+    <p class="muted">These are extra roles on top of the role you joined for. Pick one or as many as you're comfortable with. You don't need to be an expert: you'll learn on real client work, and trying more than one is the quickest way to find what you're great at.</p>
+    <fieldset><legend>Roles you're comfortable with</legend><div class="in-roles">${ROLES.map(([k, l, i, t]) => `<label class="in-role"><input type="checkbox" name="roles" value="${k}" ${c?.roles.includes(k) ? "checked" : ""}><span class="in-role-i" aria-hidden="true">${i}</span><span><b>${esc(l)}</b><small>${esc(t)}</small></span></label>`).join("")}</div></fieldset>
+    ${days.length ? `<fieldset><legend>Which day do you want off?</legend><div class="in-chips">${days.map((d) => chip("radio", "day_off", d, dayName(d), c?.day_off === d)).join("")}${chip("radio", "day_off", "", "No day off needed", !!c && !c.day_off)}</div><p class="small muted" style="margin:6px 0 0">Your pick goes to Kunal sir for approval. You'll see the answer here.</p></fieldset>` : ""}
+    ${PQ.map(([k, l, o]) => `<fieldset><legend>${esc(l)}</legend><div class="in-chips">${o.map((x) => chip("checkbox", k, x, x, (det[k] || []).includes(x))).join("")}</div></fieldset>`).join("")}
+    <div class="fields"><div class="field"><label for="pk-exp">Any experience in these roles? (optional)</label><textarea id="pk-exp" rows="2" maxlength="600" placeholder="e.g. edited reels for my college fest">${esc(det.experience || "")}</textarea></div>
+      <div class="field"><label for="pk-learn">What do you most want to learn? (optional)</label><textarea id="pk-learn" rows="2" maxlength="600">${esc(det.learn || "")}</textarea></div>
+      <div class="field"><label for="pk-link">Link to your work (optional)</label><input id="pk-link" maxlength="300" placeholder="Instagram, Drive, YouTube…" value="${esc(det.link || "")}"></div></div>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn primary">Save my choices</button>${c ? `<button type="button" class="btn ghost" id="pk-x">Cancel</button>` : ""}</div></form>`;
+  $("#pk-x") && ($("#pk-x").onclick = () => pickCard());
+  $("#pk").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector(".btn.primary");
+    if (!f.getAll("roles").length) return toast("Choose at least one role", "error");
+    if (days.length && !f.has("day_off")) return toast("Choose your day off", "error");
+    b.disabled = true;
+    try { await rpc("in_choices_save", { p: { roles: f.getAll("roles"), day_off: days.length ? f.get("day_off") : c?.day_off || "",
+        details: { ...Object.fromEntries(PQ.map(([k]) => [k, f.getAll(k)])), experience: $("#pk-exp").value.trim(), learn: $("#pk-learn").value.trim(), link: $("#pk-link").value.trim() } } });
+      toast("Saved. All the best!"); await pickCard(); box.scrollIntoView({ block: "nearest" });
+    } catch (x) { toast(x.message, "error"); b.disabled = false; } };
+}
+async function vPicks(el) {
+  const [people, list, reqs] = await Promise.all([q(sb.from("in_people").select("id,name,team").eq("status", "active").eq("role", "intern").order("name")), q(sb.from("in_choices").select("*")), q(sb.from("in_requests").select("id,status").eq("kind", "leave"))]);
+  const of = (id) => list.find((c) => c.person_id === id), left = people.filter((p) => !of(p.id));
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Who picked what</h3>${ROLES.map(([k, l, i]) => { const who = people.filter((p) => of(p.id)?.roles.includes(k)); return `<div style="padding:5px 0">${i} <b>${esc(l)}</b> <span class="pill">${who.length}</span> <span class="small muted">${who.map((p) => esc(p.name)).join(", ")}</span></div>`; }).join("")}
+      <p class="small" style="margin:10px 0 0">${left.length ? `<b>Not filled yet (${left.length}):</b> ${left.map((p) => esc(p.name)).join(", ")}` : "Everyone has filled it in ✓"}</p></div>
+    ${people.length > left.length ? `<div class="table-wrap"><table><thead><tr><th>Intern</th><th>Extra roles</th><th>Day off</th><th>Details</th></tr></thead><tbody>${people.filter((p) => of(p.id)).map((p) => { const c = of(p.id), d = c.details || {}, r = reqs.find((x) => x.id === c.request_id);
+      return `<tr><td><b>${esc(p.name)}</b><br><span class="small muted">${esc(p.team || "")}</span></td><td class="small">${c.roles.map((x) => esc(roleName(x))).join("<br>")}</td><td class="small">${c.day_off ? fmtShort(c.day_off) : "None"}${r ? `<br><span class="pill ${(RQS[r.status] || ["", ""])[1]}">${esc((RQS[r.status] || [r.status])[0])}</span>` : ""}</td>
+        <td class="small">${PQ.filter(([k]) => d[k]?.length).map(([k, l]) => `<span class="muted">${esc(l)}</span> ${d[k].map(esc).join(", ")}<br>`).join("")}${d.experience ? `<span class="muted">Experience</span> ${esc(d.experience)}<br>` : ""}${d.learn ? `<span class="muted">Wants to learn</span> ${esc(d.learn)}<br>` : ""}${d.link ? `<a href="${esc(hrefOf(d.link))}" target="_blank" rel="noopener">Their work</a>` : ""}</td></tr>`; }).join("")}</tbody></table></div>
+    <p class="small muted" style="margin-top:8px">Approve days off in Leave &amp; late requests.</p>` : ""}`;
+}
 /* ---------------------------------------------------------------- Interns (admin): list, attendance, progress & targets, leaderboard, college report */
 async function vInterns() {
   const el = view(), iv = S.iv;
-  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
+  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["picks", "Roles & day off"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
   $$("[data-iv]", el).forEach((b) => (b.onclick = () => { S.iv = b.dataset.iv; vInterns(); }));
   const box = $("#iv");
   if (iv === "att") return vAtt(box);
   if (iv === "req") return vRequests(box);
   if (iv === "progress") return vProgress(box);
+  if (iv === "picks") return vPicks(box);
   if (iv === "board") return vBoard(box);
   if (iv === "college") return vCollege(box);
   return vTeam(box);
