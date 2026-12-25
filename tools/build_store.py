@@ -2,7 +2,7 @@
 """Builds the public store pages (home, 4 product pages, gaming) from one template."""
 import sys, html, json, os
 OUT = sys.argv[1]
-PRICE = {"review-feedback":"₹299","loyalty-card":"₹199","staff-attendance":"₹299","qr-menu-6":"₹249"}
+PRICE = {"review-feedback":"₹199","loyalty-card":"₹199","staff-attendance":"₹199","qr-menu-6":"₹199"}
 IMG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "images.json"))) if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "images.json")) else {}
 
 ICON = {
@@ -53,10 +53,10 @@ P = {
    h1="A QR menu that takes orders at every table.",
    lede="Guests scan the QR on their table to see your menu with photos and order straight from their phone. Orders appear on your kitchen board with the table number. Change prices or hide sold-out items in seconds.",
    ticks=["<b>A QR for every table</b>, ready to print", "<b>Orders go to the kitchen board</b> with the table number", "<b>Change prices any time</b>, no reprinting menus"],
-   feats=[("Menu with photos","Add items with photos, prices and veg/non-veg tags. Upload your whole menu from Excel."),("QR per table","Every table gets its own QR, so you always know where the order came from."),("Kitchen board","New orders pop up on the kitchen screen with a sound. Mark them ready and served."),("Sold out in one tap","Hide an item when it runs out. Bring it back when it's ready."),("Counter & takeaway QR","A QR for the counter and the door for takeaway orders."),("₹249 per 6 tables","Small café or big restaurant, you only pay for the tables you have.")],
+   feats=[("Menu with photos","Add items with photos, prices and veg/non-veg tags. Upload your whole menu from Excel."),("QR per table","Every table gets its own QR, so you always know where the order came from."),("Kitchen board","New orders pop up on the kitchen screen with a sound. Mark them ready and served."),("Sold out in one tap","Hide an item when it runs out. Bring it back when it's ready."),("Counter & takeaway QR","A QR for the counter and the door for takeaway orders."),("₹199 per 6 tables","Small café or big restaurant, you only pay for the tables you have.")],
    how=[("Upload your menu","Type it in or upload an Excel file. We can do it for you."),("Print the table QRs","Download all QR codes at once and stick them on your tables."),("Take orders","Guests order from their phone. The kitchen board shows every order.")],
    who=["Cafés","Restaurants","Bakeries","Hotels & homestays","Food courts","Cloud kitchens"],
-   faq=[("How is the price worked out?","₹249 a month for up to 6 tables. 7 to 12 tables is ₹498, 13 to 18 is ₹747, and so on: ₹249 for every 6 tables."),("Do guests need an app?","No. They scan the QR with their phone camera and the menu opens in the browser."),("Can guests pay from the menu?","Guests order from the menu and pay at the counter as usual.")],
+   faq=[("How is the price worked out?","₹199 a month for up to 6 tables. 7 to 12 tables is ₹398, 13 to 18 is ₹597, and so on: ₹199 for every 6 tables."),("Do guests need an app?","No. They scan the QR with their phone camera and the menu opens in the browser."),("Can guests pay from the menu?","Guests order from the menu and pay at the counter as usual.")],
    bundle="The Pro plan includes the QR Menu for 6 tables, plus every other tool, for ₹1,699/month."),
 }
 ORDER = ["rev", "loy", "stf", "qr"]
@@ -295,7 +295,7 @@ def home():
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><a class="btn line" href="#plans">See prices</a><a class="btn wa" data-wa="Hi Branditude, I'd like to know more." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp us</a></div>
 {footer()}'''
-    return head("More Google Reviews, Loyalty Card & QR Menu | Branditude", "Get more Google reviews, a digital loyalty card, staff attendance & salary, and a QR menu with table orders for cafés, salons, clinics, gyms and shops in India. From ₹199/month, set up in 48 hours.", path="/", extra=[offer(P[k]["name"], P[k]["tile"], "/"+P[k]["file"][:-5], {"rev":299,"loy":199,"stf":299,"qr":249}[k]) for k in ORDER]) + "\n" + body
+    return head("More Google Reviews, Loyalty Card & QR Menu | Branditude", "Get more Google reviews, a digital loyalty card, staff attendance & salary, and a QR menu with table orders for cafés, salons, clinics, gyms and shops in India. From ₹199/month, set up in 48 hours.", path="/", extra=[offer(P[k]["name"], P[k]["tile"], "/"+P[k]["file"][:-5], {"rev":199,"loy":199,"stf":199,"qr":199}[k]) for k in ORDER]) + "\n" + body
 
 def product(k):
     p = P[k]
@@ -305,9 +305,9 @@ def product(k):
     ticks = "".join(f"<li><span>{t}</span></li>" for t in p["ticks"])
     if k == "qr":
         buy = '''<div class="tables" data-tables><label id="tl">Your tables</label><div class="stepper" role="group" aria-labelledby="tl"><button type="button" data-tstep="-1" aria-label="Fewer tables">−</button><output data-tables-out>Up to 6 tables</output><button type="button" data-tstep="1" aria-label="More tables">+</button></div></div>
-<div class="row"><div class="amt"><b class="num" data-tables-price>₹249</b> <span data-tables-per>/month</span></div><button class="btn primary" data-tables-buy data-buy="qr-menu-6">Get QR Menu</button></div>
+<div class="row"><div class="amt"><b class="num" data-tables-price>₹199</b> <span data-tables-per>/month</span></div><button class="btn primary" data-tables-buy data-buy="qr-menu-6">Get QR Menu</button></div>
 <p class="trial-pill" data-trialnote hidden></p>
-<p class="note">₹249 a month for every 6 tables. Pay yearly and get 2 months free.</p>'''
+<p class="note">₹199 a month for every 6 tables. Pay yearly and get 2 months free.</p>'''
     else:
         buy = f'''<div class="row"><div class="amt"><b class="num" data-price="{p["slug"]}">{PRICE[p["slug"]]}</b> <span data-per>/month</span></div><button class="btn primary" data-buy="{p["slug"]}">Buy {p["name"]}</button></div>
 <p class="trial-pill" data-trialnote hidden></p>
@@ -357,9 +357,9 @@ def product(k):
 </main>
 <div class="mbar" id="mbar" aria-hidden="true"><button class="btn primary" data-buy="{p["slug"]}">Buy · <span data-price="{p["slug"]}">{PRICE[p["slug"]]}</span></button><a class="btn wa" data-wa="Hi Branditude, I'd like to know more about {p["name"]}." href="https://wa.me/918855837148" target="_blank" rel="noopener">WhatsApp</a></div>
 {footer()}'''
-    desc = f'{SEO_LEAD[k]} {p["tile"]} From ₹{ {"rev":299,"loy":199,"stf":299,"qr":249}[k] }/month, set up for you in 48 hours.'
+    desc = f'{SEO_LEAD[k]} {p["tile"]} From ₹{ {"rev":199,"loy":199,"stf":199,"qr":199}[k] }/month, set up for you in 48 hours.'
     path = "/" + p["file"][:-5]
-    return head(SEO_TITLE[k], desc, path=path, crumbs=[(p["name"], path)], extra=[offer(p["name"], desc, path, {"rev":299,"loy":199,"stf":299,"qr":249}[k])]) + "\n" + body
+    return head(SEO_TITLE[k], desc, path=path, crumbs=[(p["name"], path)], extra=[offer(p["name"], desc, path, {"rev":199,"loy":199,"stf":199,"qr":199}[k])]) + "\n" + body
 
 def gaming():
     feats = [("Live station timers","Start, pause, add time and move stations from any staff phone. No double bookings."),("LP (loser pays) matches","Player names, a split after every game, the winner noted, and each player's share on the bill."),("15-minute warning","Staff get a popup before booked time ends, with one-tap extend or a WhatsApp reminder."),("Happy hours & Sunday prices","Prices by day and time, worked out minute by minute, so a session across 4 pm is billed right."),("Snacks & stock","Drinks and snacks on the same bill, stock counted, low-stock alerts."),("Bills your way","Cash, UPI, card, split or pay later. Thermal and A4 bills with a UPI pay link.")]
@@ -730,7 +730,7 @@ def demo():
 # ---------- Industry, city and guide pages (SEO landing pages) ----------
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from landing_content import INDUSTRIES, CITY, GUIDES
-PRICE_N = {"rev":299,"loy":199,"stf":299,"qr":249}
+PRICE_N = {"rev":199,"loy":199,"stf":199,"qr":199}
 
 def tool_cards(items):
     return "".join(f'<a class="pick {P[k]["cls"]}" href="/{P[k]["file"][:-5]}"><span class="dot">{ICON[k]}</span><b>{P[k]["name"]}</b><span>{html.escape(why)}</span><i>From <span data-price="{P[k]["slug"]}">{PRICE[P[k]["slug"]]}</span>/month</i></a>' for k, why in items)

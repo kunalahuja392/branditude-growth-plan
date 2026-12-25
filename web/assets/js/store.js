@@ -81,7 +81,7 @@ function drawAddons() {
       <div class="g"><b>${esc(m.name)}</b><span>${esc(m.blurb)}${m.key === "menu" ? " Price is per 6 tables." : ""}${(m.categories || []).length ? " Restaurants, bakeries and hotels." : ""}</span></div>
       <div class="pr num">${inr(+m.addon_price * (billing === "yearly" ? 10 : 1))}<small>${per()}</small></div></div>`; }).join("");
 }
-// QR menu page: ₹249 per 6 tables
+// QR menu page: ₹199 per 6 tables
 const TIERS = () => PKGS.filter((p) => /^qr-menu-\d+$/.test(p.slug)).sort((a, b) => a.max_tables - b.max_tables);
 let tierIx = 0;
 function drawTables() {
