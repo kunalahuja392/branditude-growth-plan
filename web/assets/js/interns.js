@@ -92,6 +92,7 @@ function draw() {
       <div><b>Branditude Interns</b><div class="small muted">${esc(p ? `${p.name}${p.team ? " · " + p.team : ""}${p.group_id ? " · " + grpLabel(p.group_id) : ""}` : "Branditude team")}${isMgr() ? ` <span class="pill info">Admin</span>` : ""}</div></div></div>
       <div class="row" style="gap:4px"><button class="btn ghost sm" id="in-pw"><span class="long">Change </span>Password</button><button class="btn ghost sm" id="in-out">Sign out</button></div></header>
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
+    <section id="in-pick"></section>
     <section id="in-ch"></section>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
   $("#in-out").onclick = () => logout().then(() => { S.me = null; signIn(); });
@@ -99,7 +100,7 @@ function draw() {
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
       const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
-  if (!isMgr()) chBanner().catch(() => {});
+  if (!isMgr()) { chBanner().catch(() => {}); pickCard().catch(() => {}); }
   repBadge().catch(() => {}); mailBadge().catch(() => {}); reqBadge().catch(() => {}); alertBadge().catch(() => {});
   VIEWS()[S.tab]().catch((e) => (view().innerHTML = empty(esc(e.message))));
 }
@@ -675,15 +676,121 @@ async function chAdmin() {
       return `<div class="in-ch-adm"><b>${esc(c.name)}</b><div class="in-ch-bar sm"><i style="width:${chPct(wk.done, c.per_week)}%"></i></div><span class="small">${wk.done}/${c.per_week}${c.today !== null && wk.state === "now" ? ` · today ${c.today}` : ""}</span>
         <span class="small muted">${c.weeks.map((w) => `W${w.n} ${w.done >= c.per_week ? "✓" : w.done}`).join(" · ")}</span></div>`; }).join("")}</div>`;
 }
+/* ---------------------------------------------------------------- Interns choose extra roles, a day off and share a few details */
+// Each role: key, name, icon, what they learn, and how it links to the job they joined for (web, AI or data; see trackOf)
+const ROLES = [
+  ["sales", "Sales", "📈", "Learn to pitch, handle objections and close real clients.", {
+    web: "Talking to clients shows you what they really need from a website, so you build the right thing the first time.",
+    ai: "Sales calls show you which daily jobs clients want automated. That's where good AI projects begin.",
+    data: "You see how leads turn into paying clients, which is the data a business cares about most." }],
+  ["social", "Social media management", "📱", "Learn content planning, posting, captions and reading insights for real brands.", {
+    web: "A website needs visitors. Social media is how people find the sites you build, so you learn launch as well as code.",
+    ai: "Planning, captions and replies are great places to use AI tools and automation on real accounts.",
+    data: "Reach, engagement and clicks are live data. You learn to read them and suggest what to do next." }],
+  ["ugc", "UGC creation", "🤳", "Learn hooks, scripting and being comfortable on camera.", {
+    web: "Real people on a page build trust. You learn what content makes a website visitor stop and act.",
+    ai: "You learn what makes a good script and hook, which helps you write better prompts and judge AI content.",
+    data: "Try different hooks, compare the results and see what works. It's hands-on testing with real numbers." }],
+  ["shoot", "Video shooting at client's place", "🎥", "Learn framing, lighting, sound and handling a live client shoot.", {
+    web: "Good photos and videos lift any website. You also see the client's business up close before you build for it.",
+    ai: "At a client's place you see how the work really happens, which helps you spot what can be automated.",
+    data: "You see where a business's numbers come from: its customers, busy hours and best products." }],
+  ["edit", "Video editing", "🎬", "Learn cuts, captions, pacing and what keeps people watching.", {
+    web: "Website banners, product demos and launch videos all need editing, and it sharpens your eye for design.",
+    ai: "Auto captions, voice and clip tools are changing editing fast. You learn them on real work.",
+    data: "Watch time shows exactly where viewers leave. You edit, check the numbers and improve." }],
+  ["legal", "Legal work for clients (form filling)", "📝", "Learn how businesses register and stay compliant, with forms like GST, FSSAI and Gumasta.", {
+    web: "To take payments on a website, gateways like Razorpay ask for business documents such as GST. Knowing this helps you take a site fully live.",
+    ai: "Forms and documents repeat a lot, so they're ideal to automate. First you learn how the process works.",
+    data: "Forms need clean, correct data. You learn to collect, check and organise real business records." }],
+  ["setup", "Setting up products", "🛠️", "Learn to take a client live: account setup, menus and products, testing and training their staff.", {
+    web: "It's the last mile of development: setup, testing and handover, on software that clients really use.",
+    ai: "You set up the systems that AI and automation plug into, and see what clients struggle with.",
+    data: "Products, prices and categories are the base of every report. Set them up well and the data makes sense." }],
+];
+const trackOf = (team) => (/web|full.?stack|front|back.?end|develop/i.test(team || "") ? "web" : /\bai\b|automation/i.test(team || "") ? "ai" : /data|analyst/i.test(team || "") ? "data" : "");
+const TRACK = {
+  web: "A website is more than code. It also needs clients, content, promotion, payments and paperwork. Each role below supports the web development you joined for.",
+  ai: "Good AI and automation starts with knowing how a business really works. Each role below supports the AI work you joined for.",
+  data: "Numbers make sense when you know the business behind them. Each role below supports the data work you joined for.",
+};
+// Day-off options (Kunal, Dec 2026). An option disappears once its date has passed; with none left, only roles and details are asked.
+const DAYS_OFF = ["2026-12-26", "2026-12-27"];
+const PQ = [
+  ["have", "What do you have with you?", ["Laptop", "Good camera phone", "Two-wheeler", "Mic or tripod"]],
+  ["langs", "Languages you can talk to clients in", ["Hindi", "Marathi", "English"]],
+  ["when", "When can you usually work?", ["Morning", "Afternoon", "Evening", "Weekends"]],
+];
+const PTXT = [["experience", "Experience"], ["learn", "Wants to learn"], ["link", "Link to work"]];
+const roleName = (k) => ROLES.find((r) => r[0] === k)?.[1] || k;
+const dayName = (d) => { const n = new Date(d + "T12:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }); return d === todayIST() ? `Today, ${n}` : d === addDays(todayIST(), 1) ? `Tomorrow, ${n}` : n; };
+// Choices are kept without a table of their own: roles and details as a note to the admin in in_feedback (newest one counts),
+// the day off as a normal leave request, so the admin approves it in Leave & late requests.
+const PICK_HEAD = "🙋 My role choices", PICK_REASON = "Day off picked on the portal";
+const isPick = (f) => !f.to_person && f.body.startsWith(PICK_HEAD);
+const pickText = (roles, d) => [PICK_HEAD, `Roles: ${roles.map(roleName).join(", ")}`, ...PQ.filter(([k]) => d[k].length).map(([k, l]) => `${l}: ${d[k].join(", ")}`),
+  ...PTXT.filter(([k]) => d[k]).map(([k, l]) => `${l}: ${d[k].replace(/\s+/g, " ")}`)].join("\n");
+function readPick(f) {
+  const line = (l) => { const x = f.body.split("\n").find((y) => y.startsWith(l + ": ")); return x ? x.slice(l.length + 2) : ""; }, many = (l) => line(l).split(", ").filter(Boolean);
+  return { person_id: f.from_person, roles: many("Roles").map((n) => ROLES.find((r) => r[1] === n)?.[0]).filter(Boolean), details: { ...Object.fromEntries(PQ.map(([k, l]) => [k, many(l)])), ...Object.fromEntries(PTXT.map(([k, l]) => [k, line(l)])) } };
+}
+async function pickCard(edit = false) {
+  const box = $("#in-pick"); if (!box || !myId() || S.me.person.role !== "intern") return;
+  const [notes, leaves] = await Promise.all([q(sb.from("in_feedback").select("*").eq("from_person", myId()).order("created_at", { ascending: false }).limit(200)),
+    q(sb.from("in_requests").select("*").eq("person_id", myId()).eq("kind", "leave").order("created_at", { ascending: false }).limit(50))]);
+  const f0 = notes.find(isPick), c = f0 && readPick(f0), rq = leaves.find((r) => r.reason === PICK_REASON && r.status !== "cancelled"), dayOff = rq?.day_from || "";
+  if (c && !edit) {
+    box.innerHTML = `<div class="card in-pick-done"><div class="grow"><b>✓ Your roles:</b> ${c.roles.map((r) => esc(roleName(r))).join(", ")}${dayOff >= todayIST() ? `<div class="small muted">Day off: ${dayName(dayOff)} · ${esc((RQS[rq.status] || [rq.status])[0])}${rq.admin_note ? ` · ${esc(rq.admin_note)}` : ""}</div>` : ""}</div><button class="btn sm" id="pk-edit">Change</button></div>`;
+    $("#pk-edit").onclick = () => pickCard(true).catch((e) => toast(e.message, "error")); return;
+  }
+  const tr = trackOf(S.me.person.team), det = c?.details || {}, locked = rq?.status === "approved", days = locked ? [] : DAYS_OFF.filter((d) => d >= todayIST());
+  const chip = (type, name, val, label, on) => `<label class="in-chip"><input type="${type}" name="${name}" value="${esc(val)}" ${on ? "checked" : ""}><span>${esc(label)}</span></label>`;
+  box.innerHTML = `<form class="card in-pick" id="pk"><h2>Choose what you want to work on</h2>
+    <p>${TRACK[tr] || "Each role below adds to the work you joined for."} Your main role${S.me.person.team ? `, <b>${esc(S.me.person.team)}</b>,` : ""} stays the same.</p>
+    <p class="muted">Pick one or as many as you're comfortable with. You don't need to be an expert: you'll learn on real client work, and people who understand the whole project grow the fastest.</p>
+    <fieldset><legend>Roles you're comfortable with</legend><div class="in-roles">${ROLES.map(([k, l, i, t, why]) => `<label class="in-role"><input type="checkbox" name="roles" value="${k}" ${c?.roles.includes(k) ? "checked" : ""}><span class="in-role-i" aria-hidden="true">${i}</span><span><b>${esc(l)}</b><small>${esc(t)}</small>${why[tr] ? `<small class="in-why"><b>How it helps your role:</b> ${esc(why[tr])}</small>` : ""}</span></label>`).join("")}</div></fieldset>
+    ${days.length ? `<fieldset><legend>Which day do you want off?</legend><div class="in-chips">${days.map((d) => chip("radio", "day_off", d, dayName(d), dayOff === d)).join("")}${chip("radio", "day_off", "", "No day off needed", !!c && !dayOff)}</div><p class="small muted" style="margin:6px 0 0">Your pick goes to Kunal sir for approval. You'll see the answer here.</p></fieldset>` : ""}
+    ${PQ.map(([k, l, o]) => `<fieldset><legend>${esc(l)}</legend><div class="in-chips">${o.map((x) => chip("checkbox", k, x, x, (det[k] || []).includes(x))).join("")}</div></fieldset>`).join("")}
+    <div class="fields"><div class="field"><label for="pk-exp">Any experience in these roles? (optional)</label><textarea id="pk-exp" rows="2" maxlength="600" placeholder="e.g. edited reels for my college fest">${esc(det.experience || "")}</textarea></div>
+      <div class="field"><label for="pk-learn">What do you most want to learn? (optional)</label><textarea id="pk-learn" rows="2" maxlength="600">${esc(det.learn || "")}</textarea></div>
+      <div class="field"><label for="pk-link">Link to your work (optional)</label><input id="pk-link" maxlength="300" placeholder="Instagram, Drive, YouTube…" value="${esc(det.link || "")}"></div></div>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn primary">Save my choices</button>${c ? `<button type="button" class="btn ghost" id="pk-x">Cancel</button>` : ""}</div></form>`;
+  $("#pk-x") && ($("#pk-x").onclick = () => pickCard());
+  $("#pk").onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector(".btn.primary");
+    if (!f.getAll("roles").length) return toast("Choose at least one role", "error");
+    if (days.length && !f.has("day_off")) return toast("Choose your day off", "error");
+    b.disabled = true;
+    try { const want = days.length ? f.get("day_off") : dayOff;
+      if (want !== dayOff) {
+        if (rq?.status === "pending") await rpc("in_request_cancel", { p_id: rq.id });
+        if (want && !leaves.some((r) => r.id !== rq?.id && ["pending", "approved"].includes(r.status) && r.day_from <= want && r.day_to >= want))
+          await rpc("in_request_create", { p: { kind: "leave", day_from: want, day_to: want, reason: PICK_REASON } });
+      }
+      await rpc("in_feedback_post", { p_people: [], p: { body: pickText(f.getAll("roles"), { ...Object.fromEntries(PQ.map(([k]) => [k, f.getAll(k)])), experience: $("#pk-exp").value.trim(), learn: $("#pk-learn").value.trim(), link: $("#pk-link").value.trim() }) } });
+      toast("Saved. All the best!"); await pickCard(); box.scrollIntoView({ block: "nearest" });
+    } catch (x) { toast(x.message, "error"); b.disabled = false; } };
+}
+async function vPicks(el) {
+  const [people, notes, reqs] = await Promise.all([q(sb.from("in_people").select("id,name,team").eq("status", "active").eq("role", "intern").order("name")), q(sb.from("in_feedback").select("*").is("to_person", null).order("created_at", { ascending: false }).limit(1000)), q(sb.from("in_requests").select("person_id,day_from,status").eq("kind", "leave").eq("reason", PICK_REASON).neq("status", "cancelled").order("created_at", { ascending: false }))]);
+  const list = notes.filter(isPick).map(readPick);   // newest first, so find() gives each intern's latest
+  const of = (id) => list.find((c) => c.person_id === id), left = people.filter((p) => !of(p.id));
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Who picked what</h3>${ROLES.map(([k, l, i]) => { const who = people.filter((p) => of(p.id)?.roles.includes(k)); return `<div style="padding:5px 0">${i} <b>${esc(l)}</b> <span class="pill">${who.length}</span> <span class="small muted">${who.map((p) => esc(p.name)).join(", ")}</span></div>`; }).join("")}
+      <p class="small" style="margin:10px 0 0">${left.length ? `<b>Not filled yet (${left.length}):</b> ${left.map((p) => esc(p.name)).join(", ")}` : "Everyone has filled it in ✓"}</p></div>
+    ${people.length > left.length ? `<div class="table-wrap"><table><thead><tr><th>Intern</th><th>Extra roles</th><th>Day off</th><th>Details</th></tr></thead><tbody>${people.filter((p) => of(p.id)).map((p) => { const c = of(p.id), d = c.details || {}, r = reqs.find((x) => x.person_id === p.id);
+      return `<tr><td><b>${esc(p.name)}</b><br><span class="small muted">${esc(p.team || "")}</span></td><td class="small">${c.roles.map((x) => esc(roleName(x))).join("<br>")}</td><td class="small">${r ? fmtShort(r.day_from) : "None"}${r ? `<br><span class="pill ${(RQS[r.status] || ["", ""])[1]}">${esc((RQS[r.status] || [r.status])[0])}</span>` : ""}</td>
+        <td class="small">${PQ.filter(([k]) => d[k]?.length).map(([k, l]) => `<span class="muted">${esc(l)}</span> ${d[k].map(esc).join(", ")}<br>`).join("")}${d.experience ? `<span class="muted">Experience</span> ${esc(d.experience)}<br>` : ""}${d.learn ? `<span class="muted">Wants to learn</span> ${esc(d.learn)}<br>` : ""}${d.link ? `<a href="${esc(hrefOf(d.link))}" target="_blank" rel="noopener">Their work</a>` : ""}</td></tr>`; }).join("")}</tbody></table></div>
+    <p class="small muted" style="margin-top:8px">Approve days off in Leave &amp; late requests.</p>` : ""}`;
+}
 /* ---------------------------------------------------------------- Interns (admin): list, attendance, progress & targets, leaderboard, college report */
 async function vInterns() {
   const el = view(), iv = S.iv;
-  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
+  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["picks", "Roles & day off"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
   $$("[data-iv]", el).forEach((b) => (b.onclick = () => { S.iv = b.dataset.iv; vInterns(); }));
   const box = $("#iv");
   if (iv === "att") return vAtt(box);
   if (iv === "req") return vRequests(box);
   if (iv === "progress") return vProgress(box);
+  if (iv === "picks") return vPicks(box);
   if (iv === "board") return vBoard(box);
   if (iv === "college") return vCollege(box);
   return vTeam(box);
@@ -910,7 +1017,7 @@ async function vLeads() {
 }
 async function vFeedback() {
   const el = view(), mgr = isMgr(), me = myId();
-  const rows = await q(sb.from("in_feedback").select("*").order("created_at", { ascending: false }).limit(300));
+  const rows = (await q(sb.from("in_feedback").select("*").order("created_at", { ascending: false }).limit(300))).filter((f) => !isPick(f));   // role choices show in Interns > Roles & day off
   const card = (f, opts = {}) => `<article class="card in-fb ${!f.seen_at && opts.mine ? "unseen" : ""}" style="padding:12px 14px;margin-bottom:8px${!f.seen_at && opts.mine ? ";border-left:4px solid var(--brand)" : ""}">
     <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${f.to_person ? `<span class="pill ${FBK[f.kind][1]}">${FBK[f.kind][0]}</span> ` : ""}<span class="small muted">${opts.who ? esc(opts.who) + " · " : ""}${fbWhen(f.created_at)}</span></span>
       <span class="row" style="gap:6px">${opts.seen ? `<span class="small muted">${opts.seen}</span>` : ""}${!f.seen_at && opts.mine ? `<button class="btn sm" data-fbs="${f.id}">✓ Seen</button>` : ""}${mgr && opts.del ? `<button class="btn sm ghost" data-fbd="${opts.del}" aria-label="Delete">🗑</button>` : ""}</span></div>
