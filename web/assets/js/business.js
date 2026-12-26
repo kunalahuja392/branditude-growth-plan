@@ -63,7 +63,7 @@ const ROUTES = () => [
     item("fdstore", "Online store", "store"), item("fdoffers", "Coupons & banners", "tag"), item("fdmoney", "Online sales & payouts", "rupee")] }] : []),
   { label: EDU() ? "Office" : "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", EDU() ? "Parents & contacts" : "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
     ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("waiter", "Waiter app", "users"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food"), item("inventory", "Inventory", "box"), item("insights", "Menu insights & combos", "spark")] : []), item("staff", "Staff & attendance", "clock")] },
-  { label: "Grow", items: [item("offers", "Offers & coupons", "tag"), item("loyalty", "Loyalty card", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
+  { label: "Grow", items: [item("loyalty", "Loyalty card & coupons", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
 ].map((g) => ({ ...g, items: g.items.filter((i) => allowed(i[0]) && !typeHides(i[0]) && relevant(i[0])) })).filter((g) => g.items.length);
@@ -86,8 +86,10 @@ export async function mount(ctx) {
   let lastRoute = location.hash === "#password" ? "" : location.hash;
   window.addEventListener("hashchange", () => { if (location.hash === "#signout") return C.signOut();
     if (location.hash === "#password") { history.replaceState(null, "", lastRoute || location.pathname); render(); return changePassword(); }
-    lastRoute = location.hash; if (location.hash === "#templates") { WA.tab = "templates"; return (location.hash = "#whatsapp"); } render(); });
+    lastRoute = location.hash; if (location.hash === "#templates") { WA.tab = "templates"; return (location.hash = "#whatsapp"); }
+    if (location.hash === "#offers") { LYT = "coupons"; return (location.hash = "#loyalty"); } render(); });
   if (location.hash === "#templates") { WA.tab = "templates"; location.hash = "#whatsapp"; }
+  if (location.hash === "#offers") { LYT = "coupons"; history.replaceState(null, "", "#loyalty"); }
   if (location.hash === "#password") { history.replaceState(null, "", location.pathname); setTimeout(changePassword, 300); }
   await loadAll(); render(); mountAssistant();
   if (hasMod("food_online")) {
@@ -485,20 +487,28 @@ const typeOpts = (v) => [["percent", "% off"], ["flat", "₹ off"], ["free", "Fr
 const valLabel = (t) => (t === "percent" ? "Percent" : t === "flat" ? "Amount ₹" : "Worth up to ₹");
 VIEWS.loyalty = () => {
   if (!LD) LD = draftFrom(); const d = LD, N = d.stamps, L = compiled(), used = new Set(d.mids.map((r) => r.visit_no));
-  const holders = D.customers.filter((c) => c.stamps > 0 || c.cards_completed).sort((a, b) => b.stamps - a.stamps);
-  const tabs = [["counter", "Counter"], ["settings", "Card & points settings"], ["msgs", "Messages & offers"]];
-  const top = head("Loyalty card", "Give cards, add stamps and rewards at the counter, and set up the messages customers get, all from here.",
-    `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} New customer card</button>`) + `
-  <div class="grid g4" style="margin-bottom:16px">${kpi("Card holders", holders.length, `of ${D.customers.length} customers`)}${kpi("Rewards given · 30 days", D.visits.filter((v) => v.loyalty_reward && daysSince(v.created_at) < 30).length, "")}${kpi("Cards completed", D.customers.reduce((a, c) => a + c.cards_completed, 0), "")}${kpi("One visit from final reward", D.customers.filter((c) => c.stamps === (D.prog?.stamps || 0) - 1).length, "")}</div>
-  <div class="tabs" role="tablist" style="margin-bottom:16px;max-width:620px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${LYT === k}" data-lyt="${k}">${l}</button>`).join("")}</div>`;
+  const holders = D.customers.filter((c) => c.stamps > 0 || c.cards_completed || c.card_started || +c.points > 0).sort((a, b) => b.stamps - a.stamps || (b.points || 0) - (a.points || 0));
+  const tabs = [["counter", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["msgs", "Messages & reminders"], ["coupons", "Coupons"]];
+  if (!tabs.some((t) => t[0] === LYT)) LYT = "counter";
+  const top = head("Loyalty card", "Everything for your loyalty card is on this page: giving cards, stamps, points, scratch cards, rewards, coupons, messages and reminders.",
+    `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Give a new card</button>`) + `
+  <div class="grid g4" style="margin-bottom:16px">${kpi("Card holders", holders.length, `of ${D.customers.length} customers`)}${kpi("Rewards given · 30 days", D.visits.filter((v) => v.loyalty_reward && daysSince(v.created_at) < 30).length, "")}${ptsOn() ? kpi("Points with customers", nfmt(D.customers.reduce((a, c) => a + (+c.points || 0), 0)), `worth ${inr(D.customers.reduce((a, c) => a + (+c.points || 0), 0) * (+D.prog.point_value || 1))}`) : kpi("Cards completed", D.customers.reduce((a, c) => a + c.cards_completed, 0), "")}${kpi("One visit from final reward", loyOn() ? D.customers.filter((c) => c.stamps === (D.prog?.stamps || 0) - 1).length : "–", "")}</div>
+  <div class="tabs ly-tabs" role="tablist" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${LYT === k}" data-lyt="${k}">${l}</button>`).join("")}</div>`;
   if (LYT === "msgs") return top + `<div id="ly-msgs"><div class="loading"><span class="spinner"></span></div></div>`;
-  if (LYT === "counter") return top + lyCounter() + `
-  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Card holders</h2></div>${holders.length ? `<div class="list">${holders.slice(0, 50).map((c) => { const st = Math.min(c.stamps, D.prog.stamps), nx = nextReward(st, D.prog, D.rewards);
-    return `<div class="item"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${nx ? (nx.visit === st + 1 ? "Next visit: " : `Visit ${nx.visit}: `) + esc(rwLabel(nx.r)) : "Card complete"}${c.cards_completed ? ` · ${c.cards_completed} completed` : ""}</span><div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / D.prog.stamps) * 100)}%"></i></div></div><span class="num small">${st}/${D.prog.stamps}</span><button class="btn sm" data-a="card" data-id="${c.id}">View card</button></div>`; }).join("")}</div>` : `<div class="empty">Stamps appear as you log visits.</div>`}</div>`;
+  if (LYT === "scratch") return top + `<div id="ly-scratch"><div class="loading"><span class="spinner"></span></div></div>`;
+  if (LYT === "coupons") return top + lyCoupons();
+  if (LYT === "counter") return top + lyNextStep(holders) + lyCounter() + `
+  <div class="card" style="margin-top:16px"><div class="card-head"><h2>Card holders</h2><span class="muted small">${holders.length}</span></div>${holders.length ? `<div class="list">${holders.slice(0, 60).map((c) => { const st = Math.min(c.stamps, D.prog.stamps), nx = nextReward(st, D.prog, D.rewards);
+    return `<div class="item"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${ptsOn() ? `⭐ ${nfmt(c.points || 0)} pts${loyOn() ? " · " : ""}` : ""}${!loyOn() ? "" : nx ? (nx.visit === st + 1 ? "Next visit: " : `Visit ${nx.visit}: `) + esc(rwLabel(nx.r)) : "Card complete"}${c.cards_completed ? ` · ${c.cards_completed} completed` : ""}</span>${loyOn() ? `<div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / D.prog.stamps) * 100)}%"></i></div>` : ""}</div>${loyOn() ? `<span class="num small">${st}/${D.prog.stamps}</span>` : ""}<button class="btn sm" data-a="card" data-id="${c.id}">View card</button></div>`; }).join("")}</div>` : `<div class="empty">No card holders yet. Tap <b>Give a new card</b> to add your first one.</div>`}</div>`;
+  const kind = lyKind();
   return top + `
-  <div class="grid g2">
+  <div class="card" style="margin-bottom:16px"><div class="card-head"><h2>1. How customers collect</h2></div>
+    <div class="ly-kinds" role="radiogroup" aria-label="How customers collect">${[["stamps", "🎟️ Stamp card", "A stamp on every visit, a reward on chosen visits. Best for cafés and salons."], ["points", "⭐ Points (like malls)", "Points on every rupee spent, used as money off later. Best for shops with different bill sizes."], ["both", "🎟️ + ⭐ Both", "Stamps for visits and points on spend, together."]]
+      .map(([k, t, h]) => `<label class="ly-kind ${kind === k ? "on" : ""}"><input type="radio" name="ly-kind" value="${k}" ${kind === k ? "checked" : ""} ${canWrite() ? "" : "disabled"}><b>${t}</b><span class="small muted">${h}</span></label>`).join("")}</div>
+    ${kind === "off" ? `<p class="note" style="margin-top:12px">The loyalty card is off. Pick one above to switch it on.</p>` : ""}</div>
+  ${kind === "stamps" || kind === "both" ? `<div class="grid g2">
     <form class="card" id="ly-form" onsubmit="return false">
-      <div class="card-head"><h2>Card settings</h2><label class="check" style="margin:0"><input type="checkbox" id="ly-on" ${d.enabled ? "checked" : ""}> Program on</label></div>
+      <div class="card-head"><h2>2. Stamp card design & rewards</h2></div>
       <div class="fields"><div class="field"><label for="ly-name">Card name</label><input id="ly-name" value="${esc(d.name)}"></div><div class="field"><label for="ly-n">Visits to complete the card</label><input id="ly-n" type="number" min="2" max="20" value="${N}"></div></div>
       <div class="field" style="margin-top:14px"><label>Card colour</label><div class="row">${Object.entries(THEMES).map(([k, c]) => `<button type="button" class="swatch" data-a="ly-theme" data-id="${k}" aria-label="${k}" aria-pressed="${d.theme === k}" style="background:linear-gradient(140deg,${c[0]},${c[1]})"></button>`).join("")}</div></div>
       <h3 style="margin:22px 0 4px">Rewards along the way</h3><p class="small muted">e.g. 1st visit 10% off, 3rd visit ₹100 off, 5th visit a free dessert</p>
@@ -510,14 +520,88 @@ VIEWS.loyalty = () => {
       <div class="fields" style="margin-top:8px"><div class="field"><label for="ly-f-type">Type</label><select id="ly-f-type">${typeOpts(d.final.type)}</select></div><div class="field"><label for="ly-f-val">${valLabel(d.final.type)}</label><input id="ly-f-val" type="number" min="0" value="${esc(d.final.value)}"></div>
         ${d.final.type === "percent" ? `<div class="field"><label for="ly-f-max">Max discount ₹</label><input id="ly-f-max" type="number" min="0" value="${esc(+d.final.max_discount || "")}"></div>` : ""}
         <div class="field" style="grid-column:1/-1"><label for="ly-f-note">Shown to customer</label><input id="ly-f-note" value="${esc(d.final.note || "")}" placeholder="e.g. Free meal for two"></div></div>
-      <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="ly-save" ${canWrite() ? "" : "disabled"}>Save loyalty card</button><button type="button" class="btn ghost" data-a="ly-reset">Undo changes</button></div>
+      <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="ly-save" ${canWrite() ? "" : "disabled"}>Save stamp card</button><button type="button" class="btn ghost" data-a="ly-reset">Undo changes</button></div>
     </form>
     <div class="card"><div class="card-head"><h2>What customers see</h2><span class="muted small">example: 3 visits</span></div><div id="ly-preview" style="display:flex;justify-content:center">${loyaltyCard({ bizName: D.biz.name, prog: L, rewards: L.rewards, customer: sample(N) })}</div></div>
   </div>
-  ${rulesCard()}
-  ${pointsCard()}
+  ${rulesCard()}` : ""}
+  ${kind === "points" || kind === "both" ? pointsCard(kind === "both" ? 3 : 2) : ""}
+  ${kind !== "off" ? `<p class="small muted" style="margin-top:16px">Next: <a href="#loyalty" data-lyt-go="scratch">add scratch cards</a> (optional), <a href="#loyalty" data-lyt-go="msgs">set up messages & reminders</a>, then <a href="#loyalty" data-lyt-go="counter">give your first card</a>.</p>` : ""}
 `;
 };
+// Switch between stamp card / points / both. Saves straight away; nothing else about the card changes.
+async function lySetKind(k) {
+  const stamps = k === "stamps" || k === "both", pts = k === "points" || k === "both";
+  if (pts !== !!D.prog?.points_enabled) await q(sb.rpc("save_points", { p_business: BID, p: { points_enabled: pts, ...(pts && !(+D.prog?.points_per_100 > 0) ? { points_per_100: 1 } : {}) } }));
+  if (stamps !== !!D.prog?.enabled) { if (!LD) LD = draftFrom(); LD.enabled = stamps; await q(sb.rpc("save_loyalty", { p_business: BID, p: compiled() })); }
+  await reload("loyalty"); LD = null;
+  toast(k === "both" ? "Stamps and points are on" : stamps ? "Stamp card is on" : "Points are on ⭐"); render();
+}
+// Which way this business's customers collect: stamp card, points, both or off
+const lyKind = () => { const s = !!D.prog?.enabled, p = !!D.prog?.points_enabled; return s && p ? "both" : s ? "stamps" : p ? "points" : "off"; };
+// Step-by-step guide at the top of "Give & stamp": always shows the one next thing to do
+function lyNextStep(holders) {
+  const setUp = (loyOn() && D.rewards.length > 0) || ptsOn(), stamped = D.visits.some((v) => v.customer_id && (+v.loyalty_visit > 1 || +v.points_earned > 0 || +v.points_used > 0)),
+    rewarded = D.visits.some((v) => v.loyalty_reward || +v.points_used > 0);
+  const steps = [["Set up your card", setUp], ["Give your first card", holders.length > 0], ["Stamp on their next visit", stamped], ["Reward is used at the counter", rewarded]];
+  const cur = steps.findIndex((s) => !s[1]);
+  if (cur === -1) return "";
+  const what = [
+    [`Choose a stamp card or points, and the rewards customers get.`, `<button class="btn primary" data-lyt-go="setup">Set up the card →</button>`],
+    [`Tap <b>Give a new card</b>, type the customer's name and mobile, then send them their card link on WhatsApp or let them scan the QR. That's all they need.`, `<button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Give a new card</button>`],
+    [`When they come back, type their mobile number below (or tap <b>Scan card</b> and scan the QR on their phone), then tap <b>+ Stamp</b>. The card fills up by itself.`, `<button class="btn primary" data-a="ly-focus">Find the customer →</button>`],
+    [`On the visit a reward is due, the visit screen shows it and takes it off the bill. Just tap <b>Save</b>.${ptsOn() ? " Points: type how many they want to use on the visit screen." : ""}`, `<button class="btn primary" data-a="ly-focus">Find the customer →</button>`]][cur];
+  return `<div class="card ly-steps" style="margin-bottom:16px"><ol class="ly-step-list">${steps.map(([t, ok], i) => `<li class="${ok ? "done" : i === cur ? "now" : ""}"><span>${ok ? "✓" : i + 1}</span>${t}</li>`).join("")}</ol>
+    <div class="ly-step-now"><p><b>Step ${cur + 1}:</b> ${what[0]}</p>${what[1]}</div></div>`;
+}
+// Scratch cards: the business sets prizes and when a customer gets one; the server draws the prize on the visit.
+let SCP = null;
+const SC_TYPES = [["percent", "% off"], ["flat", "₹ off"], ["free", "Free item"], ["points", "Bonus points"], ["none", "Better luck next time"]];
+async function lyScratch() {
+  const el = $("#ly-scratch"); if (!el) return;
+  const [prizes, cards] = await Promise.all([q(sb.from("scratch_prizes").select("*").eq("business_id", BID).order("sort")).catch(() => []),
+    q(sb.from("scratch_cards").select("id,customer_id,label,type,created_at,scratched_at,used_at,expires_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(30)).catch(() => [])]);
+  if (!SCP) SCP = prizes.length ? prizes.map((x) => ({ ...x })) : [{ type: "percent", value: 10, label: "", weight: 5, active: true }, { type: "flat", value: 50, label: "", weight: 3, active: true }, { type: "none", value: 0, label: "", weight: 2, active: true }];
+  const P = D.prog || {}, on = !!P.scratch_enabled, tw = SCP.filter((x) => x.active !== false).reduce((a, x) => a + (+x.weight || 0), 0) || 1, cname = (id) => D.customers.find((c) => c.id === id)?.name || "Customer";
+  el.innerHTML = `<div class="grid g2">
+    <div class="card" id="sc-form"><div class="card-head"><h2>🎁 Scratch cards</h2><label class="switch"><input type="checkbox" id="sc-on" ${on ? "checked" : ""} ${canWrite() ? "" : "disabled"} aria-label="Scratch cards on"><span></span></label></div>
+      <p class="muted small" style="margin-top:-6px">Customers get a scratch card on their phone after a visit and scratch it to win a prize you choose. The prize is picked by our server, so no one can cheat, and each prize can be used only once.</p>
+      <h3 style="margin:16px 0 6px">When does a customer get one?</h3>
+      <div class="fields"><div class="field"><label for="sc-every">Every</label><select id="sc-every">${[1, 2, 3, 4, 5, 10].map((n) => `<option value="${n}" ${+P.scratch_every === n || (!P.scratch_every && n === 1) ? "selected" : ""}>${n === 1 ? "visit" : n + " visits"}</option>`).join("")}</select></div>
+        <div class="field"><label for="sc-min">On bills of at least ₹</label><input id="sc-min" type="number" min="0" step="1" value="${+P.scratch_min_bill || 0}"><span class="help">0 = any bill</span></div>
+        <div class="field"><label for="sc-days">Prize can be used for (days)</label><input id="sc-days" type="number" min="0" max="365" value="${P.scratch_days ?? 30}"><span class="help">0 = no end date</span></div></div>
+      <h3 style="margin:18px 0 6px">Prizes</h3><p class="small muted" style="margin:0 0 8px">"Chance" sets how often each prize comes up compared with the others.</p>
+      <div id="sc-prizes">${SCP.map((x, i) => `<div class="ly-row sc-row" data-sp="${i}"><select data-sp-k="type" aria-label="Prize type">${SC_TYPES.map(([k, l]) => `<option value="${k}" ${x.type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        ${x.type === "none" ? `<span></span>` : `<input data-sp-k="value" type="number" min="0" value="${esc(+x.value || 0)}" aria-label="Value" placeholder="${x.type === "free" ? "Worth ₹" : x.type === "points" ? "Points" : "Value"}">`}
+        <input data-sp-k="label" class="ly-note" value="${esc(x.label || "")}" placeholder="${x.type === "free" ? "e.g. Free cold coffee" : "Text on the card (optional)"}" aria-label="Prize text">
+        <label class="small sc-ch">Chance <input data-sp-k="weight" type="number" min="1" max="1000" value="${+x.weight || 1}" aria-label="Chance"><span class="muted num">${x.active === false ? "off" : Math.round(((+x.weight || 0) / tw) * 100) + "%"}</span></label>
+        <button type="button" class="btn sm ghost danger" data-a="sc-del" data-id="${i}" aria-label="Remove">✕</button></div>`).join("")}</div>
+      <button type="button" class="btn sm" data-a="sc-add" style="margin-top:10px" ${SCP.length >= 12 ? "disabled" : ""}>${ico("plus")} Add a prize</button>
+      <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="sc-save" ${canWrite() ? "" : "disabled"}>Save scratch cards</button></div></div>
+    <div class="card"><div class="card-head"><h2>What customers see</h2></div>
+      <div class="sc-demo"><div class="sc-demo-card"><div class="sc-demo-prize">${esc(scLabel(SCP.find((x) => x.type !== "none") || SCP[0] || {}))}</div><div class="sc-demo-foil">Scratch here ✨</div></div>
+      <p class="small muted" style="margin-top:10px">It appears on their loyalty card link after the visit. Prizes like % off or a free item are used at the counter: open the customer's card and tap <b>Use</b>. Bonus points go to their balance by themselves.</p></div>
+      <h3 style="margin:16px 0 6px">Latest scratch cards</h3>
+      ${cards.length ? `<div class="list">${cards.map((c) => `<div class="item small"><div class="grow"><b>${esc(cname(c.customer_id))}</b><span class="muted">${fmtDT(c.created_at)} · ${esc(c.label)}</span></div><span class="pill ${c.used_at ? "" : c.scratched_at ? "info" : ""}">${c.used_at ? "Used" : c.expires_at && c.expires_at < new Date().toISOString().slice(0, 10) ? "Expired" : c.scratched_at ? "Scratched" : "Not scratched"}</span></div>`).join("")}</div>` : `<div class="empty">None yet. They appear after visits once scratch cards are on.</div>`}</div></div>`;
+}
+const scLabel = (x) => (x.label || "").trim() || (x.type === "percent" ? `${+x.value || 0}% off` : x.type === "flat" ? `${inr(+x.value || 0)} off` : x.type === "points" ? `${+x.value || 0} bonus points` : x.type === "free" ? "A free gift" : "Better luck next time");
+const scRead = () => { SCP = $$("[data-sp]").map((row) => { const i = +row.dataset.sp, g = (k) => row.querySelector(`[data-sp-k="${k}"]`); return { ...SCP[i], type: g("type").value, value: +(g("value")?.value || 0), label: g("label").value.trim(), weight: Math.max(1, +g("weight").value || 1) }; }); };
+document.addEventListener("change", (e) => { if (e.target.matches?.('[data-sp-k="type"]')) { scRead(); lyScratch(); } });
+document.addEventListener("input", (e) => { if (e.target.matches?.('[data-sp-k="weight"]')) { scRead(); const tw = SCP.filter((x) => x.active !== false).reduce((a, x) => a + x.weight, 0) || 1; $$("[data-sp]").forEach((row, i) => { const sp = row.querySelector(".sc-ch .num"); if (sp) sp.textContent = Math.round((SCP[i].weight / tw) * 100) + "%"; }); } });
+// Unused scratch prizes for one customer (counter and card screen)
+async function scFor(cid) { return q(sb.from("scratch_cards").select("id,label,type,scratched_at,expires_at").eq("business_id", BID).eq("customer_id", cid).is("used_at", null).order("created_at")).catch(() => []); }
+// Coupons live on the Loyalty page (the old "Offers & coupons" page redirects here)
+function lyCoupons() {
+  const v30 = D.visits.filter((x) => x.coupon_code && daysSince(x.created_at) < 30);
+  return `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px"><p class="muted small" style="margin:0;max-width:620px">Codes for festivals, birthdays and win-backs. If a customer also has a loyalty reward that visit, whichever is worth more is used.</p>
+    <div class="row" style="gap:8px"><button class="btn" data-a="offer-ai" ${canWrite() ? "" : "disabled"}>${ico("spark")} Ideas with AI</button><button class="btn primary" data-a="coupon-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} New coupon</button></div></div>
+  <div class="grid g3" style="margin-bottom:16px">${kpi("Active coupons", D.coupons.filter((k) => ["Active", "Ending soon"].includes(couponStatus(k)[0])).length, `of ${D.coupons.length}`)}${kpi("Sales with a coupon · 30 days", inr(v30.reduce((a, v) => a + +v.net, 0)), `${v30.length} redemption${v30.length === 1 ? "" : "s"}`)}${kpi("Discount given · 30 days", inr(v30.reduce((a, v) => a + +v.discount, 0)), "")}</div>
+  ${D.coupons.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${D.coupons.map((k) => { const [st, cls] = couponStatus(k); return `<div class="coupon">
+    <div class="row" style="justify-content:space-between"><span class="code">${esc(k.code)}</span><span class="pill ${cls}">${st}</span></div>
+    <div><div class="deal">${esc(couponDeal(k))}</div><div class="muted small">${[k.title ? esc(k.title) : "", +k.min_bill ? "min bill " + inr(k.min_bill) : "", k.expiry ? "till " + fmtShort(k.expiry) : "", k.show_to_customers ? "shown on customers' cards" : ""].filter(Boolean).join(" · ")}</div></div>
+    <div class="small">${k.used} used${k.usage_limit ? " of " + k.usage_limit : ""}</div>${k.usage_limit ? `<div class="bar"><i style="width:${Math.min(100, Math.round((k.used / k.usage_limit) * 100))}%"></i></div>` : ""}
+    <div class="row">${waBtn("Send to customers", `data-a="wa-compose" data-aud="holders"`)}<button class="btn sm" data-a="coupon-edit" data-id="${k.id}">Edit</button></div></div>`; }).join("")}</div>` : `<div class="card empty">No coupons yet. Tap <b>New coupon</b> to make one.</div>`}`;
+}
 // Loyalty points: earn on every bill, use as money off. Optional, works with or without the stamp card.
 // Card rules: cards on request (POS tick), validity, which menu categories the rewards apply to, reward worked out on the POS bill
 function rulesCard() {
@@ -532,18 +616,21 @@ function rulesCard() {
     <label class="check" style="margin-top:12px"><input type="checkbox" id="lr-pos" ${p.pos_rewards ? "checked" : ""}> <span><b>POS takes the reward off the bill by itself</b> (visit 1 → 10% off, and so on)</span></label>
     <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="lr-save" ${canWrite() ? "" : "disabled"}>Save card rules</button></div></form>`;
 }
-function pointsCard() {
-  const P = D.prog || {}, on = !!P.points_enabled, val = (k, d) => esc(P[k] ?? d);
-  return `<div class="card" style="margin-top:16px" id="pt-card"><div class="card-head"><h2>⭐ Loyalty points</h2><label class="check" style="margin:0"><input type="checkbox" id="pt-on" ${on ? "checked" : ""}> Points on</label></div>
-    <p class="muted small" style="margin-top:-6px">Customers earn points on every bill (counter visits and gaming bills) and use them as money off on a later visit. Works alongside the stamp card, or on its own.</p>
-    <div class="fields" style="margin-top:10px">
-      <div class="field"><label for="pt-earn">Points earned per ₹100 spent</label><input id="pt-earn" type="number" min="0" max="100" step="0.5" value="${val("points_per_100", 5)}"></div>
-      <div class="field"><label for="pt-val">1 point is worth ₹</label><input id="pt-val" type="number" min="0.01" max="100" step="0.01" value="${val("point_value", 1)}"></div>
+function pointsCard(no = 2) {
+  const P = D.prog || {}, val = (k, d) => esc(P[k] ?? d), per100 = +(P.points_per_100 ?? 1), spend = 1000;
+  return `<div class="card" style="margin-top:16px" id="pt-card"><div class="card-head"><h2>${no}. ⭐ Points, like malls</h2></div>
+    <p class="muted small" style="margin-top:-6px">Customers earn points on every bill and use them as money off on a later visit. You set everything.</p>
+    <div class="pt-rule"><span>On a bill of</span><span class="pt-in">₹ <input id="pt-spend" type="number" min="1" step="1" value="${spend}" aria-label="Bill amount"></span><span>customers get</span><span class="pt-in"><input id="pt-get" type="number" min="0" step="0.5" value="${+(per100 * spend / 100).toFixed(2)}" aria-label="Points earned"> points</span></div>
+    <div class="fields" style="margin-top:12px">
+      <div class="field"><label for="pt-val">1 point is worth ₹</label><input id="pt-val" type="number" min="0.01" max="100" step="0.01" value="${val("point_value", 1)}"><span class="help">e.g. 1 or 5</span></div>
       <div class="field"><label for="pt-min">Can use points once they have</label><input id="pt-min" type="number" min="0" step="1" value="${val("points_min_redeem", 50)}"></div>
       <div class="field"><label for="pt-max">Points can pay up to (% of a bill)</label><input id="pt-max" type="number" min="1" max="100" step="1" value="${val("points_max_pct", 50)}"></div></div>
+    <input id="pt-earn" type="hidden" value="${per100}">
     <p class="note" id="pt-ex" style="margin-top:12px">${ptsExample(P)}</p>
     <div class="modal-foot" style="justify-content:flex-start"><button type="button" class="btn primary" data-a="pts-save" ${canWrite() ? "" : "disabled"}>Save points</button></div></div>`;
 }
+// Points per ₹100 from the "On a bill of ₹X customers get Y points" rule
+const ptsPer100 = () => { const sp = +$("#pt-spend")?.value || 0, g = +$("#pt-get")?.value || 0; return sp > 0 ? Math.round((g / sp) * 100 * 10000) / 10000 : 0; };
 function ptsExample(P) {
   const e = +P.points_per_100 || 0, v = +P.point_value || 1, mn = +P.points_min_redeem || 0, mx = +P.points_max_pct || 50;
   if (!e) return "Set how many points customers earn per ₹100.";
@@ -562,7 +649,7 @@ function lyCounter() {
   return `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Find a customer</h2></div>
     <input id="ly-q" type="search" value="${esc(LQ)}" placeholder="Mobile number, last 4 digits or name" autocomplete="off" style="width:100%;font-size:17px" aria-label="Search customers">
     <div id="ly-res" style="margin-top:10px">${lyResults(found, d)}</div>
-    <p class="small muted" style="margin:10px 0 0">Adding a stamp logs the visit: the card fills up and any reward due is applied automatically. New customer? Use <b>New customer card</b> or just log a visit with their number.</p></div>`;
+    <p class="small muted" style="margin:10px 0 0">Adding a stamp logs the visit: the card fills up and any reward due is applied automatically. New customer? Tap <b>Give a new card</b>, or just log a visit with their number.</p></div>`;
 }
 const lyResults = (found, d) => !LQ.trim() ? "" : found.length ? `<div class="list">${found.map(lyRow).join("")}</div>`
   : `<div class="empty" style="padding:12px">No customer found.${d.length >= 10 ? ` <button class="btn sm primary" data-a="ly-newvisit" data-id="${esc(d)}">Give a card to ${esc(d)}</button>` : ""}</div>`;
@@ -571,27 +658,35 @@ async function lyMsgs() {
   [D.autoRules, D.autoPrev, D.autoLog, D.waRates] = await Promise.all([q(sb.from("auto_msgs").select("*").eq("business_id", BID)).catch(() => []), q(sb.rpc("auto_msgs_preview", { p_business: BID })).catch(() => ({})),
     q(sb.from("auto_msg_log").select("kind,status,created_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(200)).catch(() => []), D.waRates ? D.waRates : q(sb.rpc("wa_custom_rates")).catch(() => null)]);
   const live = (D.coupons || []).filter((k) => k.active && couponStatus(k)[1] !== "bad"), holders = (D.customers || []).filter((c) => c.stamps > 0 || c.cards_completed).length;
-  el.innerHTML = `${waOn() ? "" : `<p class="note" style="margin-bottom:12px">WhatsApp messages need credits. Set them up now; nothing is sent until you have credits (WhatsApp → Credits).</p>`}
-    ${remindersCard(["visit_update", "reward_used", "loyalty", "win_back", "birthday", "offer_expiry"], "Messages to card holders", "Tick the ones you want. Welcome / thank-you and reward messages go right after a visit; the others go out every morning around 10 am to customers who are due.").replace('style="margin-top:16px"', "")}
-    <div class="card" style="margin-top:16px"><div class="card-head"><h2>Offers for your customers</h2><div class="row" style="gap:8px"><button class="btn sm" data-a="coupon-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} New offer</button>
-      <button class="btn sm primary" data-a="wa-compose" data-aud="holders">${ico("send")} Send an offer to ${holders} card holders</button></div></div>
-      ${live.length ? `<div class="list">${live.map((k) => `<div class="item"><div class="grow"><b>${esc(k.code)}</b> · ${esc(couponDeal(k))}<span class="muted small">${k.expiry ? "till " + fmtShort(k.expiry) : "no end date"}${+k.used ? ` · used ${k.used} times` : ""}${k.show_to_customers ? " · shown in customer app" : ""}</span></div><button class="btn sm" data-a="coupon-edit" data-id="${k.id}">Edit</button></div>`).join("")}</div>`
-        : `<div class="empty">No live offers. Create one, then send it to card holders or let the "Offer ending" reminder do it.</div>`}</div>`;
+  const R = D.waRates, rate = (k) => (R && +R[k] ? inr2(+R[k]) : null);
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Send messages</h2></div>
+      <p class="muted small" style="margin-top:-6px">Send an offer or update to your card holders on WhatsApp, or send one customer their card from <b>Give & stamp</b> → <b>View card</b>.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="wa-compose" data-aud="holders">${ico("send")} Send a message to ${holders} card holders</button><button class="btn" data-lyt-go="coupons">${ico("tag")} Make an offer first</button></div></div>
+    <div class="card ly-credits" style="margin-bottom:16px"><div class="card-head"><h2>Credits & rates</h2><button class="btn sm" data-a="ly-buy">${ico("plus")} Buy credits</button></div>
+      <div class="grid g2" style="gap:10px">
+        <div class="ly-cr"><b class="num">${nfmt(D.walletU || 0)}</b><span>utility credits left</span><span class="small muted">Thank-you, reward used and loyalty reminders${rate("utility") ? ` · <b>${rate("utility")} per message</b>` : ""}</span></div>
+        <div class="ly-cr"><b class="num">${nfmt(D.wallet || 0)}</b><span>promotional credits left</span><span class="small muted">Birthday, we miss you, offer ending and offers you send${rate("marketing") ? ` · <b>${rate("marketing")} per message</b>` : ""}</span></div></div>
+      <p class="small muted" style="margin:10px 0 0">1 message = 1 credit. Rates are what you pay when you buy exact credits; packs cost less per message. Failed messages are refunded. Nothing is sent while a reminder is off or you have no credits of its type.</p></div>
+    ${remindersCard(["visit_update", "reward_used", "loyalty", "win_back", "birthday", "offer_expiry"], "Send reminders", "Switch each one on (yes) or off (no). Thank-you and reward messages go right after a visit; the others go out every morning around 10 am to customers who are due.").replace('style="margin-top:16px"', "")}`;
+  $$("#ly-msgs [data-lyt-go]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); LYT = b.dataset.lytGo; render(); }));
 }
 function lyRead() {
   if (!$("#ly-form")) return; const d = LD;
-  d.enabled = $("#ly-on").checked; d.name = $("#ly-name").value; d.stamps = Math.max(2, Math.min(20, parseInt($("#ly-n").value, 10) || d.stamps));
+  d.name = $("#ly-name").value; d.stamps = Math.max(2, Math.min(20, parseInt($("#ly-n").value, 10) || d.stamps));
   d.final = { type: $("#ly-f-type").value, value: +$("#ly-f-val").value || 0, max_discount: +($("#ly-f-max")?.value || 0), note: $("#ly-f-note").value };
   d.mids = $$("[data-mid]").map((row) => ({ visit_no: +row.querySelector("[data-ly=visit]").value, type: row.querySelector("[data-ly=type]").value, value: +row.querySelector("[data-ly=value]").value || 0, max_discount: 0, note: row.querySelector("[data-ly=note]").value }));
 }
 const lyPreview = () => { const L = compiled(); $("#ly-preview").innerHTML = loyaltyCard({ bizName: D.biz.name, prog: L, rewards: L.rewards, customer: sample(L.stamps) }); };
 after.loyalty = () => {
   $$("[data-lyt]").forEach((b) => (b.onclick = () => { LYT = b.dataset.lyt; render(); }));
+  $$("[data-lyt-go]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); LYT = b.dataset.lytGo; render(); scrollTo(0, 0); }));
+  $$('input[name="ly-kind"]').forEach((r) => (r.onchange = () => lySetKind(r.value).catch((e) => { toast(e.message || "Couldn't save", "bad"); render(); })));
+  if (LYT === "scratch") return lyScratch();
   if (LYT === "msgs") { lyMsgs(); $("#ly-msgs").addEventListener("change", (e) => { if (e.target.matches('[data-am="enabled"]')) e.target.closest("[data-auto]").querySelector('[data-a="am-save"]').click(); }); return; }
   const qi = $("#ly-q"); if (qi) { qi.focus(); const n = qi.value.length; qi.setSelectionRange(n, n);
     qi.oninput = () => { LQ = qi.value; $("#ly-res").innerHTML = lyResults(lyFind(LQ), LQ.replace(/\D/g, "")); };
     qi.onkeydown = (e) => { if (e.key === "Enter") { const f = lyFind(LQ); if (f.length === 1) $("#ly-res [data-a=cust-visit]")?.click(); } }; }
-  const pc = $("#pt-card"); if (pc) pc.addEventListener("input", () => { $("#pt-ex").innerHTML = ptsExample({ points_per_100: $("#pt-earn").value, point_value: $("#pt-val").value, points_min_redeem: $("#pt-min").value, points_max_pct: $("#pt-max").value }); });
+  const pc = $("#pt-card"); if (pc) pc.addEventListener("input", () => { $("#pt-earn").value = ptsPer100(); $("#pt-ex").innerHTML = ptsExample({ points_per_100: ptsPer100(), point_value: $("#pt-val").value, points_min_redeem: $("#pt-min").value, points_max_pct: $("#pt-max").value }); });
   const f = $("#ly-form"); if (!f) return;
   f.addEventListener("input", (e) => { if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.id !== "ly-n") { lyRead(); lyPreview(); } });
   f.addEventListener("change", (e) => { lyRead(); if (e.target.tagName === "SELECT" || e.target.id === "ly-n") render(); else lyPreview(); });
@@ -608,9 +703,13 @@ function ptsAdjust(c) {
 function cardModal(c) {
   openModal(`<div class="modal-head"><h2>${esc(c.name)}'s loyalty card</h2><button class="btn ghost" data-close>Close</button></div>
     <div style="display:flex;justify-content:center">${loyaltyCard({ bizName: D.biz.name, prog: D.prog, rewards: D.rewards, customer: c })}</div>
-    <div class="note" style="margin-top:14px"><b>Their own digital card.</b> Send this link once. It always shows their latest stamps, and staff scan its QR at the counter to add a visit.</div>
+    ${D.prog?.points_enabled ? `<p class="center" style="margin:10px 0 0"><b>⭐ ${nfmt(c.points || 0)} points</b> <span class="muted small">worth ${inr((c.points || 0) * (+D.prog.point_value || 1))}</span></p>` : ""}
+    <div id="sc-cust"></div>
+    <div class="note" style="margin-top:14px"><b>Their own digital card.</b> Send this link once. It always shows their latest stamps${D.prog?.points_enabled ? ", points" : ""}${D.prog?.scratch_enabled ? " and scratch cards" : ""}, and staff scan its QR at the counter to add a visit.</div>
     <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">${sendCardBtns(c)}</div>
     <div class="modal-foot"><button class="btn" data-a="card-full" data-id="${c.id}">Show full screen</button>${waBtn("Send stamp update", `data-a="wa-one" data-id="${c.id}" data-tpl="loyalty_update"`, "")}</div>`);
+  scFor(c.id).then((list) => { const box = $("#sc-cust"); if (!box || !list.length) return; const today = new Date().toISOString().slice(0, 10);
+    box.innerHTML = `<div class="card" style="box-shadow:none;border:1px solid var(--line);margin-top:12px;padding:12px"><b>🎁 Scratch card prizes to use</b>${list.map((x) => `<div class="item sc-item small"><div class="grow">${x.scratched_at ? esc(x.label) : "Not scratched yet (prize shows when used)"}<span class="muted">${x.expires_at ? (x.expires_at < today ? "expired" : "use by " + fmtShort(x.expires_at)) : ""}</span></div>${canWrite() && !(x.expires_at && x.expires_at < today) && !["points", "none"].includes(x.type) ? `<button class="btn sm primary" data-a="sc-use" data-id="${x.id}" data-label="${esc(x.scratched_at ? x.label : "the scratch prize")}">Use</button>` : ""}</div>`).join("")}</div>`; });
 }
 
 /* ---------- WhatsApp ---------- */
@@ -660,7 +759,8 @@ after.whatsapp = async () => {
   const top = head("WhatsApp", waOn() ? `Balance: ${balText()}. Charges apply per message.` : "Optional. Reminders, offers and updates to your customers from a verified WhatsApp business number. Charges apply per message.", waOn() ? `<button class="btn" data-a="wa-buy">${ico("plus")} Buy credits</button>` : "")
     + `<div class="tabs" role="tablist" style="margin-bottom:16px;max-width:720px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${WA.tab === k}" data-wa-tab="${k}">${l}</button>`).join("")}</div>`;
   let body = "";
-  if (WA.tab === "reminders") body = (waOn() ? "" : `<p class="note" style="margin-bottom:12px">Buy credits under <b>Credits &amp; report</b> to start sending. You can set reminders up now; nothing is sent until you have credits.</p>`) + remindersCard().replace('style="margin-top:16px"', "");
+  if (WA.tab === "reminders" && hasMod("loyalty") && !EDU()) body = `<div class="card"><h2>Reminders are on the Loyalty card page now</h2><p class="muted">Thank-you, reward, loyalty, birthday, we miss you and offer ending reminders, with their rates and your credits, are all in one place.</p><button class="btn primary" data-a="ly-reminders">Open reminders →</button></div>`;
+  else if (WA.tab === "reminders") body = (waOn() ? "" : `<p class="note" style="margin-bottom:12px">Buy credits under <b>Credits &amp; report</b> to start sending. You can set reminders up now; nothing is sent until you have credits.</p>`) + remindersCard().replace('style="margin-top:16px"', "");
   else if (WA.tab === "credits") body = (waOn() ? "" : `<div class="card" style="margin-bottom:16px"><h2>How charges work</h2><p>Buy prepaid credits; each message uses 1 credit of its type. <b>Promotional</b> messages (offers, wishes, review requests) use promotional credits; <b>utility</b> messages (loyalty and visit updates) use the cheaper utility credits. Failed messages are refunded automatically.</p>${D.biz.status === "active" ? "" : `<p class="note" style="margin-top:10px">Your plan needs to be active before you can buy credits.</p>`}</div>`)
     + `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Buy credits</h2></div>${packsHtml}${note ? `<p class="small muted" style="margin-top:10px">${esc(note)}</p>` : ""}</div><div class="grid g2">${deliveryCard(bcs)}${histCard}</div>`;
   else if (WA.tab === "templates") body = hasMod("bulk_whatsapp") ? `<div id="tpl-view"></div>` : bulkUpsell().replace('style="margin-top:16px"', "");
@@ -722,6 +822,7 @@ function remindersCard(only, title = "Automatic reminders", intro) {
         .replace("{stamps}", L.stamps).replace("{next}", L.next).replace("{used}", L.used).replace("{after}", L.after);
       return `<div class="auto ${r.enabled ? "on" : ""}" data-auto="${k}">
         <div class="row" style="justify-content:space-between;align-items:center"><b>${a.t} <span class="pill ${a.util ? "info" : ""}" style="font-weight:500">${a.util ? "utility" : "promotional"}</span></b><label class="switch"><input type="checkbox" data-am="enabled" ${r.enabled ? "checked" : ""} ${loyOff ? "disabled" : ""} aria-label="Turn ${a.t} on"><span></span></label></div>
+        <p class="small am-rate">${r.enabled ? "<b>On</b>" : "Off"} · ${D.waRates && +D.waRates[a.util ? "utility" : "marketing"] ? `${inr2(+D.waRates[a.util ? "utility" : "marketing"])} per message, ` : ""}uses ${a.util ? "utility" : "promotional"} credits (<b class="num">${nfmt(a.util ? D.walletU || 0 : D.wallet || 0)}</b> left)</p>
         <div class="bubble small">${esc(ex)}</div>
         ${a.instant ? "" : `<div class="auto-f"><label>Send <input type="number" min="0" max="365" data-am="days" value="${r.days}" aria-label="Days"> ${a.when}</label>
           ${a.times ? `<label>Up to <input type="number" min="1" max="5" data-am="times" value="${r.times}" aria-label="Times"> time(s), every <input type="number" min="1" max="60" data-am="gap_days" value="${r.gap_days}" aria-label="Gap days"> days</label>` : ""}
@@ -1317,6 +1418,7 @@ function visitModal(pre = {}) {
         <p><b>${esc(c.name)}</b> pays <b class="num">${inr(r.net)}</b>${+r.discount ? ` after ${inr(r.discount)} off` : ""}${r.reward_label ? ` (${esc(r.reward_label)})` : r.use === "coupon" ? ` (coupon)` : ""}${+r.points_discount ? ` and ${inr(r.points_discount)} off with ${nfmt(r.points_use)} points` : ""}.</p>
         ${r.points_enabled ? `<p class="note">⭐ ${+r.points_earned ? `Earned <b>+${nfmt(r.points_earned)} points</b>. ` : ""}Balance now <b>${nfmt(r.points_after || 0)} points</b> (worth ${inr((r.points_after || 0) * (+r.point_value || 1))}).</p>` : ""}
         ${r.loyalty_enabled ? `<div style="display:flex;justify-content:center;margin-top:14px">${loyaltyCard({ bizName: D.biz.name, prog: D.prog, rewards: D.rewards, customer: shown })}</div>` : ""}
+        ${r.loyalty_enabled || ptsOn() ? `<p class="note small" style="margin-top:12px"><b>Done.</b> ${c.visits <= 1 ? "Send them their card link below so they can see their stamps. " : ""}Next visit: find them on <b>Loyalty card → Give & stamp</b> and tap <b>+ Stamp</b> again.${D.prog?.scratch_enabled ? " If this visit earned a scratch card, it's waiting on their card link." : ""}</p>` : ""}
         <div class="modal-foot"><button class="btn" data-close>Done</button><button class="btn" data-a="kiosk" data-id="${c.id}">${ico("smile")} Feedback screen</button>${r.loyalty_enabled && c.visits <= 1 ? `<a class="btn wa" href="${esc(waLink(c))}" target="_blank" rel="noopener">${ico("wa")} Send card link</a>` : ""}${waBtn("Review request", `data-a="wa-one" data-id="${c.id}" data-tpl="review_request"`, "")}</div>`);
       softRender();
     } catch (err) { m.querySelector("#v-err").textContent = err.message; btn.disabled = false; }
@@ -1357,6 +1459,24 @@ document.addEventListener("click", async (e) => {
 });
 
 /* ---------- forms ---------- */
+// Loyalty page "Give a new card": name + mobile, then the card is ready to send, with the next step spelled out.
+function giveCardForm() {
+  formModal({ title: "Give a new loyalty card", submitLabel: "Create card", values: { phone: "" },
+    fields: [{ key: "name", label: "Customer's name", required: true }, { key: "phone", label: "Mobile number", type: "phone", cc: D.biz.country_code || "91", required: true }, { key: "birthday", label: "Birthday (optional, for birthday wishes)", type: "date" }],
+    onSave: async (v) => { if (!phoneOk(v.phone)) throw new Error(phoneHint(v.phone));
+      const r = await q(sb.rpc("give_card", { p_business: BID, p_name: v.name, p_phone: v.phone, p_birthday: v.birthday || null }));
+      await reload("customers"); const c = D.customers.find((x) => x.id === r.id) || { ...r, card_token: r.token, stamps: 0, points: 0 };
+      setTimeout(() => cardReady(c), 50); } });
+}
+function cardReady(c) {
+  openModal(`<div class="modal-head"><h2>✅ ${esc(c.name)}'s card is ready</h2><button class="btn ghost" data-close>Close</button></div>
+    <ol class="ly-step-list ly-mini"><li class="done"><span>✓</span>Card created</li><li class="now"><span>2</span>Send it to them</li><li><span>3</span>Stamp on the next visit</li></ol>
+    <p><b>Now send them their card.</b> Tap WhatsApp to send the link, or let them scan this QR with their phone camera. They don't need an app.</p>
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:10px 0"><div id="cr-qr" style="background:#fff;padding:8px;border-radius:12px;line-height:0"></div><div class="row" style="flex-direction:column;align-items:stretch;gap:8px;flex:1;min-width:180px">${sendCardBtns(c)}</div></div>
+    <div class="note"><b>Next step, on their next visit:</b> open <b>Loyalty card → Give & stamp</b>, type their mobile number (or tap <b>Scan card</b>), then tap <b>+ Stamp</b>. Rewards are applied by themselves.</div>
+    <div class="modal-foot"><button class="btn" data-close>Done</button><button class="btn primary" data-a="cust-visit" data-id="${c.id}" ${canWrite() ? "" : "disabled"}>+ Stamp a visit now</button></div>`);
+  if (window.QRCode) new QRCode($("#cr-qr"), { text: cardUrl(c), width: 130, height: 130, colorDark: "#16203a", colorLight: "#ffffff" });
+}
 function customerForm(c = { tags: [] }) {
   formModal({ title: c.id ? "Edit customer" : "Add customer", values: { ...c, groups: (c.tags || []).filter((t) => t !== "New"), phone: c.phone || "" },
     fields: [{ key: "name", label: "Name", required: true }, { key: "phone", label: "Mobile number", type: "phone", cc: D.biz.country_code || "91", required: true }, { key: "birthday", label: "Birthday", type: "date" }, { key: "email", label: "Email", type: "email" },
@@ -1412,7 +1532,7 @@ document.addEventListener("click", async (e) => {
       case "cust-visit": { const c = cust(); if (modalOpen()) closeModal(); visitModal({ phone: c.phone, name: c.name }); break; }
       case "kiosk": closeModal(); kiosk(id); break;
       case "seg": custSeg = id; render(); break;
-      case "cust-new": customerForm(); break;
+      case "cust-new": if (location.hash.startsWith("#loyalty") && hasMod("loyalty")) giveCardForm(); else customerForm(); break;
       case "cust-edit": customerForm(cust()); break;
       case "import": importModal(); break;
       case "export": exportCSV(); break;
@@ -1438,9 +1558,21 @@ document.addEventListener("click", async (e) => {
       case "ly-save": lyRead(); await q(sb.rpc("save_loyalty", { p_business: BID, p: compiled() })); await reload("loyalty"); LD = null; toast("Loyalty card saved"); render(); break;
       case "wa-one": await waOne(cust(), el.dataset.tpl); break;
       case "pts-adjust": ptsAdjust(cust()); break;
-      case "pts-save": { const v = { points_enabled: $("#pt-on").checked, points_per_100: +$("#pt-earn").value, point_value: +$("#pt-val").value, points_min_redeem: +$("#pt-min").value, points_max_pct: +$("#pt-max").value };
-        if (v.points_enabled && !(v.points_per_100 > 0)) throw new Error("Set how many points customers earn per ₹100");
-        await q(sb.rpc("save_points", { p_business: BID, p: v })); await reload("loyalty"); toast(v.points_enabled ? "Points are on ⭐" : "Points switched off"); render(); break; }
+      case "pts-save": { const v = { points_per_100: ptsPer100(), point_value: +$("#pt-val").value, points_min_redeem: +$("#pt-min").value, points_max_pct: +$("#pt-max").value };
+        if (!(v.points_per_100 > 0)) throw new Error("Set how many points customers get on a bill");
+        if (v.points_per_100 > 100) throw new Error("That's more than 100 points per ₹100. Lower the points or raise the bill amount.");
+        await q(sb.rpc("save_points", { p_business: BID, p: v })); await reload("loyalty"); toast("Points saved ⭐"); render(); break; }
+      case "sc-add": scRead(); SCP.push({ type: "percent", value: 10, label: "", weight: 1, active: true }); lyScratch(); break;
+      case "sc-del": scRead(); SCP.splice(+id, 1); lyScratch(); break;
+      case "sc-save": { scRead(); const v = { scratch_enabled: $("#sc-on").checked, scratch_every: +$("#sc-every").value, scratch_min_bill: +$("#sc-min").value || 0, scratch_days: +$("#sc-days").value || 0,
+          prizes: SCP.map((x) => ({ id: x.id || null, type: x.type, value: x.value, label: x.label, weight: x.weight, active: x.active !== false })) };
+        if (v.scratch_enabled && !v.prizes.length) throw new Error("Add at least one prize");
+        await q(sb.rpc("save_scratch", { p_business: BID, p: v })); await reload("loyalty"); SCP = null; toast(v.scratch_enabled ? "Scratch cards are on 🎁" : "Scratch cards saved (off)"); render(); break; }
+      case "sc-use": { if (!(await confirmBox("Use this prize?", `Give the customer <b>${esc(el.dataset.label || "the prize")}</b> on this bill. A prize can be used only once.`, "Use prize"))) break;
+        const r = await q(sb.rpc("scratch_use", { p_business: BID, p_card: id })); toast(`Prize used: ${r.label}`); el.closest(".sc-item")?.remove(); break; }
+      case "ly-reminders": LYT = "msgs"; location.hash = "loyalty"; break;
+      case "ly-buy": WA.tab = "credits"; location.hash = "whatsapp"; break;
+      case "ly-focus": LYT = "counter"; if (!$("#ly-q")) render(); $("#ly-q")?.focus(); $("#ly-q")?.scrollIntoView({ block: "center", behavior: "smooth" }); break;
       case "kw-add-s": await addKw(el.dataset.kw, "suggested"); break;
       case "kw-del": await q(sb.from("business_keywords").delete().eq("id", id)); await seoLoad(); drawSeo(); break;
       case "kw-ai": { el.disabled = true; el.innerHTML = `<span class="spinner"></span> Thinking…`;

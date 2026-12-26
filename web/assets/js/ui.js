@@ -240,7 +240,7 @@ export function pointsBox({ bizName, prog, customer }) {
   const th = THEMES[prog.theme] || THEMES.saffron, pts = +customer.points || 0;
   return `<div class="lcard" style="--lc1:${th[0]};--lc2:${th[1]}"><div class="lc-top"><div><div class="lc-biz">${esc(bizName || "")}</div><div class="lc-prog">Loyalty points</div></div><div class="lc-count num"><b>${pts.toLocaleString("en-IN")}</b> pts</div></div>
     <div class="lc-next">⭐ Worth <b>${inr(pts * (+prog.point_value || 1))}</b> off. ${pts >= (+prog.points_min_redeem || 0) ? "Ask to use them on your next bill." : `Use them once you reach ${(+prog.points_min_redeem || 0).toLocaleString("en-IN")} points.`}</div>
-    <div class="lc-next" style="opacity:.85">You earn ${+prog.points_per_100 || 0} points for every ₹100 you spend.</div>
+    <div class="lc-next" style="opacity:.85">${(() => { const e = +prog.points_per_100 || 0; return e > 0 && e < 1 ? `You earn 1 point for every ₹${Math.round(100 / e)} you spend.` : e >= 1 && e < 10 && Number.isInteger(e) && e === 1 ? "You earn 10 points for every ₹1,000 you spend." : `You earn ${e} points for every ₹100 you spend.`; })()}</div>
     <div class="lc-foot"><span>${esc(customer.name || "")}</span></div></div>`;
 }
 export const LCARD_CSS_READY = true;
