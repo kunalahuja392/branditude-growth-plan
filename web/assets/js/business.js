@@ -203,8 +203,12 @@ async function reload(...keys) {
 const cardUrl = (c) => new URL("c.html?t=" + c.card_token, location.href).href;
 const cardMsg = (c) => `Hi ${(c.name || "there").split(" ")[0]}, here's your ${D.prog?.name || "loyalty card"} from ${D.biz.name}: ${cardUrl(c)}\nSave it on your phone and show the QR at the counter on every visit to collect stamps and rewards.`;
 const waLink = (c) => `https://wa.me/${String(c.phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(cardMsg(c))}`;
-const mailLink = (c) => `mailto:${encodeURIComponent(c.email || "")}?subject=${encodeURIComponent(`Your ${D.prog?.name || "loyalty card"} from ${D.biz.name}`)}&body=${encodeURIComponent(cardMsg(c))}`;
-const sendCardBtns = (c) => `<a class="btn sm wa" href="${esc(waLink(c))}" target="_blank" rel="noopener">${ico("wa")} WhatsApp card link</a><a class="btn sm" href="${esc(mailLink(c))}">✉️ Email${c.email ? "" : " (add address)"}</a><button class="btn sm ghost" data-a="card-copy" data-id="${c.id}">${ico("copy")} Copy link</button>`;
+// Email the card: on phones the mail app (mailto:); on laptops Gmail's compose window, since most laptops have no mail app set up for mailto: links
+const mailSubject = () => `Your ${D.prog?.name || "loyalty card"} from ${D.biz.name}`;
+const onPhone = () => /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+const mailLink = (c) => onPhone() ? `mailto:${encodeURIComponent(c.email || "")}?subject=${encodeURIComponent(mailSubject())}&body=${encodeURIComponent(cardMsg(c))}`
+  : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email || "")}&su=${encodeURIComponent(mailSubject())}&body=${encodeURIComponent(cardMsg(c))}`;
+const sendCardBtns = (c) => `<a class="btn sm wa" href="${esc(waLink(c))}" target="_blank" rel="noopener">${ico("wa")} WhatsApp card link</a><a class="btn sm" href="${esc(mailLink(c))}"${onPhone() ? "" : ' target="_blank" rel="noopener"'}>✉️ Email${c.email ? "" : " (type their address)"}</a><button class="btn sm ghost" data-a="card-copy" data-id="${c.id}">${ico("copy")} Copy link</button>`;
 async function startScan() {
   const tok = await scanCard();
   if (!tok) return;
