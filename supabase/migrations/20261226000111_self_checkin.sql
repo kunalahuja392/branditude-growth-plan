@@ -131,7 +131,7 @@ begin
     selfin_hours = least(168, greatest(1, coalesce((p->>'hours')::int, selfin_hours))),
     selfin_approve = coalesce((p->>'approve')::boolean, selfin_approve),
     selfin_code = case when selfin_code is null or coalesce((p->>'new_code')::boolean, false)
-                       then encode(gen_random_bytes(9), 'hex') else selfin_code end
+                       then substr(replace(gen_random_uuid()::text, '-', ''), 1, 18) else selfin_code end
    where business_id = p_business returning * into lp;
   return jsonb_build_object('enabled', lp.selfin_enabled, 'hours', lp.selfin_hours, 'approve', lp.selfin_approve, 'code', lp.selfin_code);
 end $$;
