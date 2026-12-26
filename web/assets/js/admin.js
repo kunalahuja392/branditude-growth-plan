@@ -7,7 +7,7 @@ import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtDT, ago, daysSince, toast, ope
 let C, D = {};
 const isSuper = () => C.profile.role === "super_admin";
 const ROUTES = () => [
-  { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""], ["food", "Food delivery", "food"]] },
+  { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["resellers", "Resellers", "users"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""], ["food", "Food delivery", "food"]] },
   { label: "Back of House Co", items: [["supply", "Supply orders", "receipt", D.supNew || ""], ["supcat", "Supply catalogue", "box"]] },
   { label: "Catalogue", items: [["packages", "Packages", "box"], ["promos", "Package discounts", "tag"], ["categories", "Categories", "grid"], ["products", "Category services", "spark"], ["keywords", "Keyword suggestions", "star"], ["whatsapp", "WhatsApp", "wa"]] },
   { label: "Agency", items: [...(isSuper() ? [["agents", "Agents & referrals", "users"], ["team", "Team", "shield"], ["settings", "Settings", "cog"]] : []), ["signout", "Sign out", "out"]] },
@@ -26,6 +26,8 @@ async function loadStats() { try { D.stats = await q(sb.rpc("admin_stats"));
 const cats = async (force) => (D.cats && !force ? D.cats : (D.cats = await q(sb.from("categories").select("*").order("sort"))));
 const mods = async (force) => (D.mods && !force ? D.mods : (D.mods = await q(sb.from("modules").select("*").order("sort"))));
 const modName = (k) => (D.mods || []).find((m) => m.key === k)?.name || k;
+const resellers = async (force) => (D.res && !force ? D.res : (D.res = await q(sb.from("resellers").select("*").order("name")).catch(() => [])));
+const resOpts = (cur) => `<option value="">Direct (came to Branditude)</option>${(D.res || []).map((r) => `<option value="${r.id}" ${cur === r.id ? "selected" : ""}>${esc(r.name)}${r.active ? "" : " (not active)"}</option>`).join("")}`;
 const pkgs = async (force) => (D.pkgs && !force ? D.pkgs : (D.pkgs = await q(sb.from("packages").select("*").order("sort"))));
 
 function nav() {
@@ -118,7 +120,7 @@ async function openLead(id) {
 
 /* ---------------- Businesses ---------------- */
 VIEWS.businesses = async () => {
-  await cats(); await pkgs();
+  await cats(); await pkgs(); await resellers(true);
   D.biz = await q(sb.from("businesses").select("*, categories(name), packages(name), wa_wallets(balance,utility_balance)").order("created_at", { ascending: false }));
   return head("Businesses", "All client accounts. Open one to see its report, change its plan, or switch WhatsApp on.", `<button class="btn" id="biz-convert">Turn a login into a business</button>`) + `
   <div class="row" style="margin-bottom:12px"><input id="bf-q" type="search" placeholder="Search name, city or phone" style="flex:2;min-width:200px" aria-label="Search businesses">
@@ -129,16 +131,18 @@ VIEWS.businesses = async () => {
 after.businesses = () => {
   $("#biz-convert").onclick = () => formModal({ title: "Turn a login into a business", submitLabel: "Make business",
     values: { package_id: (D.pkgs.find((p) => /^pro$/i.test(p.name)) || {}).id, lifetime: true },
-    fields: [{ key: "email", label: "Their login email", type: "email", required: true, full: true, help: "For someone who signed up but landed as a customer. They'll fill in their business details next time they sign in." },
+    fields: [{ key: "reseller_id", label: "Sold by (reseller)", type: "select", full: true, options: [["", "Direct (came to Branditude)"], ...(D.res || []).filter((r) => r.active).map((r) => [r.id, r.name])], help: "Reseller shops never see a Branditude price; they see the reseller's name and number instead." },
+      { key: "email", label: "Their login email", type: "email", required: true, full: true, help: "For someone who signed up but landed as a customer. They'll fill in their business details next time they sign in." },
       { key: "package_id", label: "Plan", type: "select", options: D.pkgs.map((p) => [p.id, p.name]) },
       { key: "lifetime", label: "Lifetime free access (no payment)", type: "checkbox", full: true }],
-    onSave: async (v) => { await q(sb.rpc("admin_make_business", { p_email: v.email, p_package: v.package_id || null, p_lifetime: !!v.lifetime }));
+    onSave: async (v) => { const nb = await q(sb.rpc("admin_make_business", { p_email: v.email, p_package: v.package_id || null, p_lifetime: !!v.lifetime }));
+      if (v.reseller_id) await q(sb.rpc("admin_set_business_reseller", { p_business: nb, p_reseller: v.reseller_id }));
       toast("Done. They'll be asked for their business details when they sign in."); location.reload(); } });
   const draw = () => {
     const qv = $("#bf-q").value.trim().toLowerCase(), cat = $("#bf-cat").value, st = $("#bf-st").value;
     const rows = D.biz.filter((b) => (!cat || b.category_id === cat) && (!st || b.status === st) && (!qv || [b.name, b.city, b.phone].join(" ").toLowerCase().includes(qv)));
     $("#biz-rows").innerHTML = rows.length ? rows.map((b) => `<tr class="sel-row" data-a="biz-open" data-id="${b.id}"><td><div class="who"><b>${esc(b.name)}</b><span>${esc(b.city || "")}${b.phone ? " · " + esc(prettyPhone(b.phone)) : ""}</span></div></td>
-      <td>${esc(b.categories?.name || "—")}</td><td>${esc(b.packages?.name || "—")} <span class="muted small">${esc(b.billing)}</span></td><td>${statusPill(b.status)}</td>
+      <td>${esc(b.categories?.name || "—")}${b.reseller_id ? `<br><span class="pill info small">via ${esc((D.res || []).find((r) => r.id === b.reseller_id)?.name || "reseller")}</span>` : ""}</td><td>${esc(b.packages?.name || "—")} <span class="muted small">${esc(b.billing)}</span></td><td>${statusPill(b.status)}</td>
       <td>${b.subscription_ends ? fmtDate(b.subscription_ends) + (new Date(b.subscription_ends) < new Date() ? ' <span class="pill bad">overdue</span>' : "") : "—"}</td>
       <td>${b.wa_enabled ? `<span class="pill good">On</span> <span class="num small" title="Promotional · utility credits">${nfmt(b.wa_wallets?.balance ?? 0)} · ${nfmt(b.wa_wallets?.utility_balance ?? 0)} cr</span>` : '<span class="pill">Off</span>'}</td><td>${fmtShort(b.created_at)}</td></tr>`).join("") : `<tr><td colspan="7"><div class="empty">No businesses match.</div></td></tr>`;
   };
@@ -193,6 +197,7 @@ async function openBiz(id) {
       <div class="field"><label for="bz-bill">Billing</label><select id="bz-bill"><option ${b.billing === "monthly" ? "selected" : ""}>monthly</option><option ${b.billing === "yearly" ? "selected" : ""}>yearly</option></select></div>
       <div class="field"><label for="bz-ends">Paid / trial until</label><input id="bz-ends" type="date" value="${esc(b.subscription_ends || "")}"></div>
       <div class="field"><label for="bz-cat">Category</label><select id="bz-cat">${D.cats.map((c) => `<option value="${c.id}" ${b.category_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="bz-res">Sold by (reseller)</label><select id="bz-res">${resOpts(b.reseller_id)}</select><span class="hint">Reseller shops see "Connect to your reseller" instead of any price.</span></div>
       <div class="field"><label for="bz-waid">WhatsApp sender id (optional)</label><input id="bz-waid" value="${esc(b.wa_phone_number_id || "")}" placeholder="Uses agency number if empty"></div>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" id="bz-wa" ${b.wa_enabled ? "checked" : ""}> WhatsApp add-on on</label>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" id="bz-life" ${b.lifetime ? "checked" : ""}> <span><b>Lifetime access</b>: every feature on, never expires, no prices or payments shown to the business</span></label>
@@ -211,12 +216,37 @@ async function openBiz(id) {
   m.querySelector("#bz-save").onclick = async () => {
     try { await q(sb.rpc("admin_update_business", { p_business: id, p: { status: $("#bz-status").value, package_id: $("#bz-pkg").value, billing: $("#bz-bill").value, subscription_ends: $("#bz-ends").value, category_id: $("#bz-cat").value, wa_enabled: $("#bz-wa").checked, lifetime: $("#bz-life").checked, wa_phone_number_id: $("#bz-waid").value.trim(),
       addon_modules: [...m.querySelectorAll("[data-addon]:checked")].map((x) => x.dataset.addon) } }));
+      if (($("#bz-res").value || null) !== (b.reseller_id || null)) await q(sb.rpc("admin_set_business_reseller", { p_business: id, p_reseller: $("#bz-res").value || null }));
       toast("Business updated"); closeModal(); render(); } catch (e) { toast(e.message, "error"); }
   };
   m.querySelector("#bz-crb").onclick = async () => {
     const d = parseInt($("#bz-cr").value, 10); if (!d) return toast("Enter a number of credits", "error");
     try { const bal = await q(sb.rpc("admin_adjust_credits", { p_business: id, p_delta: d, p_reason: $("#bz-crr").value, p_kind: $("#bz-crk").value })); toast(`Balance is now ${bal}`); closeModal(); render(); } catch (e) { toast(e.message, "error"); }
   };
+}
+
+/* ---------------- Resellers ---------------- */
+// Authorised resellers. Shops under a reseller see no Branditude price anywhere: they see "Connect to your reseller" with this name and number.
+VIEWS.resellers = async () => {
+  await resellers(true);
+  const shops = await q(sb.from("businesses").select("id,name,city,status,reseller_id").not("reseller_id", "is", null).order("name")).catch(() => []);
+  D.resShops = shops;
+  return head("Resellers", "Authorised resellers and the shops they sell. Their shops see the reseller's name and number wherever a price, plan or upgrade would show.", `<button class="btn primary" data-a="res-new">${ico("plus")} Add reseller</button>`) + `
+  <div class="card">${D.res.length ? `<div class="list">${D.res.map((r) => { const n = shops.filter((x) => x.reseller_id === r.id);
+    return `<div class="item"><div class="grow"><b>${esc(r.name)}</b> ${r.active ? '<span class="pill good">Active</span>' : '<span class="pill">Not active</span>'}<span class="muted small">${esc(prettyPhone(r.phone))}${r.note ? " · " + esc(r.note) : ""}</span>
+      ${n.length ? `<span class="small">${n.map((x) => `<a href="javascript:void 0" data-a="biz-open-res" data-id="${x.id}">${esc(x.name)}</a>`).join(" · ")}</span>` : `<span class="muted small">No shops yet</span>`}</div>
+      <span class="muted small">${n.length} shop${n.length === 1 ? "" : "s"}</span><button class="btn sm" data-a="res-edit" data-id="${r.id}">Edit</button></div>`; }).join("")}</div>`
+    : `<p class="muted">No resellers yet. Add one, then open a business (Businesses) and pick it under "Sold by", or pick it when you turn a login into a business.</p>`}</div>
+  <div class="card" style="margin-top:16px"><h2>How to add a shop under a reseller</h2><ol class="small" style="padding-left:18px;line-height:1.7">
+    <li>The shop owner signs in once at scale.branditudeglobal.com/login with their email (tab "I'm a customer" is fine). The sign-in page shows no prices.</li>
+    <li>Businesses → <b>Turn a login into a business</b>: enter their email, pick the reseller under "Sold by", and the plan. Untick lifetime if you want a paid-until date.</li>
+    <li>Open the business, set Status and "Paid / trial until", and Save. Already have the shop? Open it and pick the reseller under "Sold by".</li></ol></div>`;
+};
+function resForm(r = {}) {
+  formModal({ title: r.id ? "Edit reseller" : "Add reseller", submitLabel: "Save", values: { name: r.name || "", phone: r.phone || "", active: r.id ? !!r.active : true, note: r.note || "" },
+    fields: [{ key: "name", label: "Name shops will see", required: true, full: true }, { key: "phone", label: "Phone or WhatsApp number", type: "tel", required: true, help: "Shops see this number and a WhatsApp button." },
+      { key: "note", label: "Note for the team (not shown to shops)", full: true }, { key: "active", label: "Active", type: "checkbox", full: true }],
+    onSave: async (v) => { await q(sb.rpc("admin_save_reseller", { p: { id: r.id || null, ...v } })); toast("Reseller saved"); render(); } });
 }
 
 /* ---------------- Payments ---------------- */
@@ -715,6 +745,9 @@ document.addEventListener("click", async (e) => {
           { key: "message", label: "Notes", type: "textarea", full: true }],
           onSave: async (v) => { await q(sb.rpc("submit_lead", { p: { ...v, phone: v.phone ? "+" + v.phone : "", source: "manual" } })); toast("Lead added"); render(); } }); break;
       case "biz-open": openBiz(id); break;
+      case "res-new": resForm(); break;
+      case "res-edit": resForm((D.res || []).find((r) => r.id === id)); break;
+      case "biz-open-res": { if (!D.biz || !Array.isArray(D.biz)) { await cats(); await pkgs(); D.biz = await q(sb.from("businesses").select("*, categories(name), packages(name), wa_wallets(balance,utility_balance)").order("created_at", { ascending: false })); } openBiz(id); break; }
       case "pay-ok": if (await confirmBox("Confirm this payment?", "Only confirm after you've seen the money in your bank account.", "Confirm payment")) { await q(sb.rpc("admin_confirm_payment", { p_payment: id, p_approve: true })); toast("Payment confirmed"); await loadStats(); render(); } break;
       case "pay-no": if (await confirmBox("Reject this payment?", "The business will see it as rejected and can pay again.", "Reject", { danger: true })) { await q(sb.rpc("admin_confirm_payment", { p_payment: id, p_approve: false })); toast("Payment rejected"); await loadStats(); render(); } break;
       case "pay-cancel": if (await confirmBox("Cancel this checkout?", "Use this when they don't want it any more. If they pay it later through Razorpay, it still goes through.", "Cancel checkout")) { await q(sb.rpc("cancel_payment", { p_payment: id })); toast("Checkout cancelled"); render(); } break;

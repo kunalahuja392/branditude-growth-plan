@@ -81,7 +81,8 @@ export async function mount(ctx) {
   const m = await q(sb.from("business_members").select("business_id,role,perms").eq("user_id", C.user.id).order("created_at").limit(1));
   if (!m.length) { $("#main").innerHTML = `<div class="auth-wrap"><div class="auth"><h2>No business yet</h2><p>Choose a plan to set up your business.</p><a class="btn primary" href="/#products">See plans</a></div></div>`; return; }
   BID = m[0].business_id; D.me = { role: m[0].role, perms: m[0].perms || [] };
-  const pre = await q(sb.from("businesses").select("needs_setup,email").eq("id", BID).single()).catch(() => ({}));
+  const pre = await q(sb.from("businesses").select("needs_setup,email,reseller_id").eq("id", BID).single()).catch(() => ({}));
+  D.RES = !!pre.reseller_id;
   if (pre.needs_setup) return setupForm(m[0].role === "owner");
   let lastRoute = location.hash === "#password" ? "" : location.hash;
   window.addEventListener("hashchange", () => { if (location.hash === "#signout") return C.signOut();
@@ -162,10 +163,18 @@ async function setupForm(isOwner) {
   };
 }
 
+// Shops sold by a reseller never load a Branditude price: no price columns, no price tables (the database refuses them too).
+const BIZ_RES_COLS = "id,slug,name,category_id,owner_id,phone,email,city,address,country_code,google_review_link,review_template,package_id,billing,status,subscription_ends,wa_enabled,wa_phone_number_id,created_at,gbp_reply_mode,addon_modules,locality,description,services,agent_id,referred_at,lifetime,needs_setup,table_limit,early_access,is_demo,logo_url,socials,reseller_id";
+async function getBiz() {
+  if (!D.RES) return q(sb.from("businesses").select("*, categories(id,name,icon,slug), packages(*)").eq("id", BID).single());
+  const [b, pk, r] = await Promise.all([q(sb.from("businesses").select(BIZ_RES_COLS + ", categories(id,name,icon,slug)").eq("id", BID).single()),
+    q(sb.rpc("my_plan", { p_business: BID })).catch(() => null), q(sb.rpc("reseller_contact", { p_business: BID })).catch(() => null)]);
+  D.reseller = r || D.reseller || null; b.packages = pk; return b;
+}
 async function loadAll() {
   const since = new Date(Date.now() - 60 * 864e5).toISOString();
   const [biz, customers, coupons, feedback, reminders, visits, prog, rewards, wallet, settings] = await Promise.all([
-    q(sb.from("businesses").select("*, categories(id,name,icon,slug), packages(*)").eq("id", BID).single()),
+    getBiz(),
     q(sb.from("customers").select("*").eq("business_id", BID).order("last_visit", { ascending: false, nullsFirst: false }).limit(5000)),
     q(sb.from("coupons").select("*").eq("business_id", BID).order("created_at", { ascending: false })),
     q(sb.from("feedback").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(500)),
@@ -174,10 +183,10 @@ async function loadAll() {
     q(sb.from("loyalty_programs").select("*").eq("business_id", BID).maybeSingle()),
     q(sb.from("loyalty_rewards").select("*").eq("business_id", BID).order("visit_no")),
     q(sb.from("wa_wallets").select("balance,utility_balance").eq("business_id", BID).maybeSingle()),
-    q(sb.from("settings").select("key,value").in("key", ["payment", "whatsapp", "agency", "gst", "razorpay"])),
+    q(sb.from("settings").select("key,value").in("key", D.RES ? ["gst"] : ["payment", "whatsapp", "agency", "gst", "razorpay"])),
   ]);
-  D.mods = await q(sb.from("modules").select("*").eq("active", true).order("sort")).catch(() => []);
-  D.payWaiting = (await q(sb.from("payments").select("id").eq("business_id", BID).eq("kind", "subscription").eq("status", "pending").not("utr", "is", null).limit(1))).length > 0;
+  D.mods = D.RES ? await q(sb.rpc("my_modules")).catch(() => []) : await q(sb.from("modules").select("*").eq("active", true).order("sort")).catch(() => []);
+  D.payWaiting = D.RES ? false : (await q(sb.from("payments").select("id").eq("business_id", BID).eq("kind", "subscription").eq("status", "pending").not("utr", "is", null).limit(1))).length > 0;
   Object.assign(D, { biz, customers, coupons, feedback, reminders, visits, prog: prog || { enabled: false, name: "Loyalty card", stamps: 10, theme: "saffron" }, rewards, wallet: wallet?.balance ?? 0, walletU: wallet?.utility_balance ?? 0 });
   D.settings = Object.fromEntries(settings.map((s) => [s.key, s.value]));
   await loadRhythm();
@@ -186,7 +195,7 @@ async function loadAll() {
 async function loadRhythm() { D.rhythm = {}; try { (await q(sb.rpc("customer_rhythm", { p_business: BID }))).forEach((r) => (D.rhythm[r.c] = rhythmOf(r.d))); } catch {} }
 async function reload(...keys) {
   const map = {
-    biz: async () => (D.biz = await q(sb.from("businesses").select("*, categories(id,name,icon,slug), packages(*)").eq("id", BID).single())),
+    biz: async () => (D.biz = await getBiz()),
     customers: async () => (D.customers = await q(sb.from("customers").select("*").eq("business_id", BID).order("last_visit", { ascending: false, nullsFirst: false }).limit(5000))),
     coupons: async () => (D.coupons = await q(sb.from("coupons").select("*").eq("business_id", BID).order("created_at", { ascending: false }))),
     feedback: async () => (D.feedback = await q(sb.from("feedback").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(500))),
@@ -270,9 +279,9 @@ const couponDeal = (k) => (k.type === "percent" ? `${+k.value}% off${+k.max_disc
 function alerts() {
   if (!D.customers) return [];
   const out = [];
-  if (D.biz.status === "pending_payment" && !D.payWaiting) out.push({ sev: "warn", kind: "pay", title: "Complete your payment to activate your plan", sub: "Your account is waiting for payment" });
-  if (D.biz.status === "trial" && !D.payWaiting) { const l = trialLeft(); if (!trialOpen()) out.push({ sev: "bad", kind: "pay", title: "Your free trial has ended", sub: "Pay for your plan to keep using the app" }); else if (l <= 1) out.push({ sev: "warn", kind: "pay", title: l <= 0 ? "Your free trial ends today" : "Your free trial ends tomorrow", sub: "Pay now so nothing stops" }); }
-  if (D.biz.status === "active" && planLeft() !== null && planLeft() <= 3) out.push({ sev: planLeft() < 0 ? "bad" : "warn", kind: "pay", title: planLeft() < 0 ? "Your plan has ended: renew to avoid a pause" : `Your plan ends ${planLeft() === 0 ? "today" : planLeft() === 1 ? "tomorrow" : "in " + planLeft() + " days"}`, sub: "Renew now so nothing stops" });
+  if (D.biz.status === "pending_payment" && !D.payWaiting) out.push({ sev: "warn", kind: "pay", title: "Complete your payment to activate your plan", sub: D.RES ? resSub() : "Your account is waiting for payment" });
+  if (D.biz.status === "trial" && !D.payWaiting) { const l = trialLeft(); if (!trialOpen()) out.push({ sev: "bad", kind: "pay", title: "Your free trial has ended", sub: D.RES ? resSub() : "Pay for your plan to keep using the app" }); else if (l <= 1) out.push({ sev: "warn", kind: "pay", title: l <= 0 ? "Your free trial ends today" : "Your free trial ends tomorrow", sub: D.RES ? resSub() : "Pay now so nothing stops" }); }
+  if (D.biz.status === "active" && planLeft() !== null && planLeft() <= 3) out.push({ sev: planLeft() < 0 ? "bad" : "warn", kind: "pay", title: planLeft() < 0 ? "Your plan has ended: renew to avoid a pause" : `Your plan ends ${planLeft() === 0 ? "today" : planLeft() === 1 ? "tomorrow" : "in " + planLeft() + " days"}`, sub: D.RES ? resSub() : "Renew now so nothing stops" });
   D.feedback.filter((f) => f.status === "open").forEach((f) => out.push({ sev: "bad", kind: "feedback", f, title: `Unhappy customer: ${f.name || "Walk-in"} rated ${f.rating}★`, sub: [(f.tags || []).join(", "), f.text].filter(Boolean).join(" · ") || "No details given" }));
   D.customers.forEach((c) => {
     const b = daysToBirthday(c.birthday); if (b <= 7) out.push({ sev: b === 0 ? "bad" : "warn", kind: "birthday", c, title: b === 0 ? `${c.name}'s birthday is today` : `${c.name}'s birthday in ${b} day${b > 1 ? "s" : ""}`, sub: "Send a birthday offer" });
@@ -319,7 +328,31 @@ async function payPlan() {
   if (ex) return payModal(ex.id);
   return order("subscription", pk.id, bill);
 }
+// "Connect to your reseller" in place of every price, plan or upgrade for reseller shops
+const resPhone = () => String(D.reseller?.phone || "").replace(/\D/g, "");
+const resWa = (txt) => `https://wa.me/${resPhone()}?text=${encodeURIComponent(txt || `Hi ${D.reseller?.name || ""}, this is ${D.biz?.name || ""}. `)}`;
+const resBtns = (txt) => D.reseller ? `<a class="btn sm wa" href="${esc(resWa(txt))}" target="_blank" rel="noopener">${ico("wa")} WhatsApp ${esc(D.reseller.name)}</a><a class="btn sm" href="tel:+${esc(resPhone())}">📞 ${esc(prettyPhone(resPhone()))}</a>` : "";
+const resSub = () => `Connect to your reseller${D.reseller ? `, ${D.reseller.name} (${prettyPhone(resPhone())})` : ""}`;
+const resLine = () => D.reseller ? `Connect to your reseller, <b>${esc(D.reseller.name)}</b> (${esc(prettyPhone(resPhone()))}).` : "Connect to your reseller.";
+const resCard = (title, txt, ask) => `<div class="card res-card"><h2>${title}</h2><p class="muted">${txt} ${resLine()}</p><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">${resBtns(ask)}</div></div>`;
+function resModal(what) {
+  openModal(`<div class="modal-head"><h2>Connect to your reseller</h2><button class="btn ghost sm" data-close>Close</button></div><p>${esc(what || "For plans, add-ons and WhatsApp credits")}, ${D.reseller ? `contact <b>${esc(D.reseller.name)}</b> on ${esc(prettyPhone(resPhone()))}.` : "contact your reseller."}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">${resBtns(`Hi ${D.reseller?.name || ""}, this is ${D.biz?.name || ""}. ${what || ""}`)}</div>`);
+}
+function resBanner() {
+  const bad = ' style="border-color:var(--bad);background:var(--bad-soft)"', b = D.biz, l = planLeft(), box = (txt, red) => `<div class="banner"${red ? bad : ""}><p>${txt} ${resLine()}</p>${resBtns()}</div>`;
+  if (b.lifetime) return "";
+  if (b.status === "trial") { const left = trialLeft(); return trialOpen() ? box(`<b>Free trial: ${left <= 0 ? "last day today" : `${left} day${left === 1 ? "" : "s"} left`}</b> (until ${fmtDate(b.subscription_ends)}). To keep going after the trial:`, left <= 1)
+    : box("<b>Your free trial has ended.</b> Your customers and data are safe. To continue:", true); }
+  if (b.status === "pending_payment") return box("<b>Your plan isn't active yet.</b> To switch it on:");
+  if (b.status === "cancelled") return box("<b>Your plan is cancelled.</b> To start again:", true);
+  if (b.status === "paused" || (b.status === "active" && l !== null && l < -GRACE)) return box(`<b>Your account is paused${b.subscription_ends ? ` (plan ended ${fmtDate(b.subscription_ends)})` : ""}.</b> Your customers and data are safe. To renew:`, true);
+  if (b.status === "active" && l !== null && l < 0) return box(`<b>Your plan ended on ${fmtDate(b.subscription_ends)}.</b> It keeps working for ${GRACE + l + 1 > 1 ? `${GRACE + l + 1} more days` : "today only"}, then pauses. To renew:`, true);
+  if (b.status === "active" && l !== null && l <= 7 && (l <= 3 || ["dashboard", "plan"].includes(route()))) return box(`<b>Your plan ${l === 0 ? "ends today" : l === 1 ? "ends tomorrow" : `ends on ${fmtDate(b.subscription_ends)} (${l} days)`}.</b> To renew:`);
+  return "";
+}
 function banner() {
+  if (D.RES) return resBanner();
   if (D.biz?.lifetime) return "";
   const bad = ' style="border-color:var(--bad);background:var(--bad-soft)"', pk = D.biz.packages, plan = pk ? `${esc(pk.name)} plan` : "your plan";
   if (D.biz.status === "trial") {
@@ -366,7 +399,7 @@ VIEWS.dashboard = () => {
 function alertRow(a) {
   let act = "";
   if (a.kind === "feedback") act = `<a class="btn sm" href="#feedback">Respond</a>`;
-  else if (a.kind === "pay") act = `<button class="btn sm primary" data-a="pay-plan">Pay</button>`;
+  else if (a.kind === "pay") act = `<button class="btn sm primary" data-a="pay-plan">${D.RES ? "Contact reseller" : "Pay"}</button>`;
   else if (a.kind === "followup") act = `<button class="btn sm" data-a="mark-reviewed" data-id="${a.c.id}">Mark reviewed</button>`;
   else if (a.kind === "reminder") act = `<button class="btn sm" data-a="rem-done" data-id="${a.r.id}">Done</button>`;
   else if (a.kind === "coupon") act = waBtn("Remind", `data-a="wa-compose" data-aud="all"`);
@@ -719,17 +752,17 @@ const lyResults = (found, d) => !LQ.trim() ? "" : found.length ? `<div class="li
 async function lyMsgs() {
   const el = $("#ly-msgs"); if (!el) return;
   [D.autoRules, D.autoPrev, D.autoLog, D.waRates] = await Promise.all([q(sb.from("auto_msgs").select("*").eq("business_id", BID)).catch(() => []), q(sb.rpc("auto_msgs_preview", { p_business: BID })).catch(() => ({})),
-    q(sb.from("auto_msg_log").select("kind,status,created_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(200)).catch(() => []), D.waRates ? D.waRates : q(sb.rpc("wa_custom_rates")).catch(() => null)]);
+    q(sb.from("auto_msg_log").select("kind,status,created_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(200)).catch(() => []), D.waRates ? D.waRates : D.RES ? null : q(sb.rpc("wa_custom_rates")).catch(() => null)]);
   const live = (D.coupons || []).filter((k) => k.active && couponStatus(k)[1] !== "bad"), holders = (D.customers || []).filter((c) => c.stamps > 0 || c.cards_completed).length;
   const R = D.waRates, rate = (k) => (R && +R[k] ? inr2(+R[k]) : null);
   el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Send messages</h2></div>
       <p class="muted small" style="margin-top:-6px">Send an offer or update to your card holders on WhatsApp, or send one customer their card from <b>Give & stamp</b> → <b>View card</b>.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="wa-compose" data-aud="holders">${ico("send")} Send a message to ${holders} card holders</button><button class="btn" data-lyt-go="coupons">${ico("tag")} Make an offer first</button></div></div>
-    <div class="card ly-credits" style="margin-bottom:16px"><div class="card-head"><h2>Credits & rates</h2><button class="btn sm" data-a="ly-buy">${ico("plus")} Buy credits</button></div>
+    <div class="card ly-credits" style="margin-bottom:16px"><div class="card-head"><h2>${D.RES ? "Credits" : "Credits & rates"}</h2><button class="btn sm" data-a="ly-buy">${ico("plus")} ${D.RES ? "Add credits" : "Buy credits"}</button></div>
       <div class="grid g2" style="gap:10px">
         <div class="ly-cr"><b class="num">${nfmt(D.walletU || 0)}</b><span>utility credits left</span><span class="small muted">Thank-you, reward used and loyalty reminders${rate("utility") ? ` · <b>${rate("utility")} per message</b>` : ""}</span></div>
         <div class="ly-cr"><b class="num">${nfmt(D.wallet || 0)}</b><span>promotional credits left</span><span class="small muted">Birthday, we miss you, offer ending and offers you send${rate("marketing") ? ` · <b>${rate("marketing")} per message</b>` : ""}</span></div></div>
-      <p class="small muted" style="margin:10px 0 0">1 message = 1 credit. Rates are what you pay when you buy exact credits; packs cost less per message. Failed messages are refunded. Nothing is sent while a reminder is off or you have no credits of its type.</p></div>
+      <p class="small muted" style="margin:10px 0 0">1 message = 1 credit. ${D.RES ? "" : "Rates are what you pay when you buy exact credits; packs cost less per message. "}Failed messages are refunded. Nothing is sent while a reminder is off or you have no credits of its type.</p></div>
     ${lyModes(rate)}
     ${remindersCard(["visit_update", "reward_used", "loyalty", "win_back", "birthday", "offer_expiry"], "Send reminders", "Switch each one on (yes) or off (no). Thank-you and reward messages go right after a visit; the others go out every morning around 10 am to customers who are due.").replace('style="margin-top:16px"', "")}`;
   $$("#ly-msgs [data-lyt-go]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); LYT = b.dataset.lytGo; render(); }));
@@ -804,13 +837,13 @@ const packGroups = (packs, compact = false) => ["marketing", "utility"].map((k) 
 VIEWS.whatsapp = () => `<div id="wa-view"><div class="loading"><span class="spinner"></span></div></div>`;
 after.whatsapp = async () => {
   const [packs, tpls, bcs, ledger] = await Promise.all([
-    q(sb.from("wa_credit_packs").select("*").eq("active", true).order("sort")), q(sb.from("wa_templates").select("*").eq("active", true).order("created_at")),
+    D.RES ? [] : q(sb.from("wa_credit_packs").select("*").eq("active", true).order("sort")), q(sb.from("wa_templates").select("*").eq("active", true).order("created_at")),
     q(sb.from("broadcasts").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(20)), q(sb.from("wa_ledger").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(15)),
   ]);
   D.tpls = tpls; D.packs = packs;
-  D.waRates = await q(sb.rpc("wa_custom_rates")).catch(() => null);
-  const note = D.settings.whatsapp?.price_note || "";
-  const packsHtml = customBuy() + packGroups(packs);
+  D.waRates = D.RES ? null : await q(sb.rpc("wa_custom_rates")).catch(() => null);
+  const note = D.RES ? "" : D.settings.whatsapp?.price_note || "";
+  const packsHtml = D.RES ? "" : customBuy() + packGroups(packs);
   const el = $("#wa-view"); if (!el) return;
   D.autoRules = await q(sb.from("auto_msgs").select("*").eq("business_id", BID)).catch(() => []);
   D.waReport = await q(sb.rpc("wa_delivery_report", { p_business: BID })).catch(() => null);
@@ -827,7 +860,7 @@ after.whatsapp = async () => {
   if (WA.tab === "reminders" && hasMod("loyalty") && !EDU()) body = `<div class="card"><h2>Reminders are on the Loyalty card page now</h2><p class="muted">Thank-you, reward, loyalty, birthday, we miss you and offer ending reminders, with their rates and your credits, are all in one place.</p><button class="btn primary" data-a="ly-reminders">Open reminders →</button></div>`;
   else if (WA.tab === "reminders") body = (waOn() ? "" : `<p class="note" style="margin-bottom:12px">Buy credits under <b>Credits &amp; report</b> to start sending. You can set reminders up now; nothing is sent until you have credits.</p>`) + remindersCard().replace('style="margin-top:16px"', "");
   else if (WA.tab === "credits") body = (waOn() ? "" : `<div class="card" style="margin-bottom:16px"><h2>How charges work</h2><p>Buy prepaid credits; each message uses 1 credit of its type. <b>Promotional</b> messages (offers, wishes, review requests) use promotional credits; <b>utility</b> messages (loyalty and visit updates) use the cheaper utility credits. Failed messages are refunded automatically.</p>${D.biz.status === "active" ? "" : `<p class="note" style="margin-top:10px">Your plan needs to be active before you can buy credits.</p>`}</div>`)
-    + `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Buy credits</h2></div>${packsHtml}${note ? `<p class="small muted" style="margin-top:10px">${esc(note)}</p>` : ""}</div><div class="grid g2">${deliveryCard(bcs)}${histCard}</div>`;
+    + (D.RES ? `<div style="margin-bottom:16px">${resCard("Add WhatsApp credits", "To add credits:", `Hi ${D.reseller?.name || ""}, this is ${D.biz.name}. I'd like to add WhatsApp credits.`)}</div>` : `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Buy credits</h2></div>${packsHtml}${note ? `<p class="small muted" style="margin-top:10px">${esc(note)}</p>` : ""}</div>`) + `<div class="grid g2">${deliveryCard(bcs)}${histCard}</div>`;
   else if (WA.tab === "templates") body = hasMod("bulk_whatsapp") ? `<div id="tpl-view"></div>` : bulkUpsell().replace('style="margin-top:16px"', "");
   else if (!hasMod("bulk_whatsapp")) body = bulkUpsell().replace('style="margin-top:16px"', "");
   else {
@@ -1007,6 +1040,12 @@ after.alerts = () => { $("#rem-form").onsubmit = async (e) => { e.preventDefault
 /* ---------- Plan & services ---------- */
 VIEWS.plan = () => `<div id="plan-view"><div class="loading"><span class="spinner"></span></div></div>`;
 after.plan = async () => {
+  if (D.RES) { const el = $("#plan-view"), b = D.biz; if (!el) return;
+    el.innerHTML = head("Plan & services", "") + `<div class="grid g2"><div class="card"><div class="card-head"><h2>Your plan</h2>${statusPill(b.status)}</div>
+      <b style="font:800 24px var(--display)">${esc(b.packages?.name || "Your plan")}</b>
+      <p class="muted small" style="margin-top:4px">${b.lifetime ? "No renewal needed" : b.subscription_ends ? (b.status === "trial" ? "Free trial until " : "Active until ") + fmtDate(b.subscription_ends) : ""}</p>
+      ${(b.packages?.features || []).length ? `<ul class="small" style="padding-left:18px">${b.packages.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>
+      ${resCard("Plans, renewals and add-ons", "To renew, change your plan, add a feature or buy WhatsApp credits:", `Hi ${D.reseller?.name || ""}, this is ${b.name}. I'd like to talk about my plan.`)}</div>`; return; }
   if (D.biz.lifetime) { const el = $("#plan-view"); if (!el) return;
     el.innerHTML = head("Plan & services", "") + `<div class="card" style="text-align:center;padding:34px 20px"><div style="font-size:46px">🏆</div><h2 style="margin:6px 0">Lifetime access</h2>
       <p class="muted" style="max-width:460px;margin:6px auto 0">${esc(D.biz.name)} has every feature switched on for life. There is nothing to pay or renew.</p></div>`; return; }
@@ -1115,6 +1154,10 @@ const plansForBiz = (list) => { const sl = D.biz?.categories?.slug, plans = list
 const pkgTitle = (p) => p.name + (p.max_tables && p.kind === "single" ? ` · ${p.max_tables} tables` : "");
 function lockedView(key) {
   const md = modInfo(key) || { name: "This feature", blurb: "", icon: "🔒" };
+  if (D.RES) return head(`${esc(md.icon)} ${esc(md.name)}`, "") + `<div class="card lock-card"><div class="lock-ic" aria-hidden="true">🔒</div>
+    <h2>${esc(md.name)} isn't switched on for your shop yet</h2><p class="muted">${esc(md.blurb)}</p><p class="small" style="margin-top:10px">To add it, ${resLine().replace(/^C/, "c")}</p>
+    <div class="row" style="justify-content:center;margin-top:16px;flex-wrap:wrap;gap:10px">${resBtns(`Hi ${D.reseller?.name || ""}, this is ${D.biz.name}. I'd like to add ${md.name}.`)}</div>
+    <p class="small muted" style="margin-top:14px">Your data is safe.</p></div>`;
   setTimeout(async () => {
     PKGS_CACHE = PKGS_CACHE || plansForBiz(await q(sb.from("packages").select("*").eq("active", true).order("sort")).catch(() => []));
     const plan = PKGS_CACHE.find((p) => (p.modules || []).includes(key)), el = $("#lock-plan");
@@ -1588,6 +1631,8 @@ function exportCSV() {
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-a]"); if (!el || !D.biz) return;
   const a = el.dataset.a, id = el.dataset.id, cust = () => D.customers.find((c) => c.id === id);
+  if (D.RES && ["buy-custom", "buy-module", "buy-pack", "buy-product", "pay", "pay-plan", "renew", "upgrade-to", "wa-buy"].includes(a)) {
+    return resModal(a.includes("module") || a === "upgrade-to" ? "To add a feature or change your plan" : a.includes("pack") || a.includes("custom") || a === "wa-buy" ? "To add WhatsApp credits" : "To renew or pay for your plan"); }
   try {
     switch (a) {
       case "scan": startScan(); break;
