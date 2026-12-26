@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6f1e9">
+<title>Digital loyalty card: live demo</title>
+<meta name="description" content="See how a digital loyalty card works for your shop: the customer's card on their phone and the shop owner's page. Demo with made-up data.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Demo page for resellers (26 Dec 2026). Everything here is made up and runs only in the visitor's browser:
+     no sign-in, no database, no messages, no links into the app. -->
+<style>
+:root{--bg:#f6f1e9;--ink:#221d14;--muted:#766f60;--line:#e8e0d2;--card:#fff;--acc:#c2410c;--acc-soft:#fde7d8;--ok:#15803d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+h1,h2,h3{font-family:"Bricolage Grotesque",sans-serif;line-height:1.15;margin:0}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.top{max-width:1120px;margin:0 auto;padding:22px 18px 6px}
+.tag{display:inline-block;font-size:13px;font-weight:700;color:var(--acc);background:var(--acc-soft);padding:4px 10px;border-radius:999px}
+.top h1{font-size:clamp(28px,4.4vw,44px);font-weight:800;margin:10px 0 6px;max-width:22ch}
+.top p{margin:0;color:var(--muted);max-width:60ch}
+.switch{display:none;gap:6px;background:#ece4d6;padding:5px;border-radius:14px;margin:18px 18px 0}
+.switch button{flex:1;border:0;background:transparent;padding:10px;border-radius:10px;font-weight:700;color:var(--muted)}
+.switch button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.stage{max-width:1120px;margin:0 auto;padding:18px;display:grid;grid-template-columns:400px 1fr;gap:28px;align-items:start}
+.col-h{font:800 15px "Bricolage Grotesque",sans-serif;color:var(--muted);margin:0 0 10px}
+/* Phone */
+.phone{background:#1d1a16;border-radius:42px;padding:12px;box-shadow:0 30px 60px -30px rgba(40,20,5,.6);position:sticky;top:16px}
+.screen{background:var(--bg);border-radius:32px;overflow:hidden;height:760px;overflow-y:auto;scrollbar-width:none;position:relative}
+.screen::-webkit-scrollbar{display:none}
+.cw{padding:22px 14px 26px;display:flex;flex-direction:column;gap:14px}
+.c-head{display:flex;align-items:center;gap:12px}
+.c-logo{width:50px;height:50px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:24px;box-shadow:0 6px 16px -8px rgba(60,35,10,.5)}
+.c-head h2{font-size:19px;font-weight:800}.c-head p{margin:1px 0 0;color:var(--muted);font-size:13.5px}
+.lc{position:relative;border-radius:22px;padding:18px 16px 16px;color:#fff;overflow:hidden;background:linear-gradient(135deg,#7a4a24,#2b170a);box-shadow:0 22px 40px -22px rgba(40,20,5,.65)}
+.lc::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 100% 0%,rgba(255,255,255,.18),transparent 55%)}
+.lc>*{position:relative}
+.lc-top{display:flex;justify-content:space-between;gap:10px}
+.lc-name{font:800 18px "Bricolage Grotesque",sans-serif;margin:0}.lc-who{margin:2px 0 0;font-size:13px;opacity:.85}
+.lc-pill{font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.16);white-space:nowrap;height:fit-content}
+.lc-row{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:18px 0 8px}
+.lc-slot{display:flex;flex-direction:column;align-items:center;gap:5px}
+.lc-dot{width:100%;max-width:48px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;border:2px dashed rgba(255,255,255,.45);font-size:17px;transition:transform .3s}
+.lc-dot.on{border:0;background:#fff;color:#2b170a}
+.lc-dot.next{border:2px solid #ffd27a;box-shadow:0 0 0 4px rgba(255,210,122,.25)}
+.lc-dot.pop{transform:scale(1.18)}
+.lc-rw{font-size:10.5px;font-weight:700;line-height:1.15;text-align:center;min-height:2.3em}.lc-rw.big{color:#ffd27a}
+.lc-msg{margin:4px 0 0;font-size:14px}.lc-msg b{color:#ffd27a}
+.pts{border-radius:18px;padding:14px 16px;color:#fff;background:linear-gradient(135deg,#0f766e,#073b35);display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pts b{font:800 26px "Bricolage Grotesque",sans-serif}.pts span{font-size:13.5px;opacity:.9}
+.c-sec{background:#fff;border-radius:18px;padding:14px 16px}
+.c-sec h3{font-size:15.5px;font-weight:800;margin:0 0 10px}
+.sc-c{position:relative;height:140px;border-radius:16px;overflow:hidden;background:linear-gradient(135deg,#fff7e6,#ffd99a);display:grid;place-items:center;text-align:center;user-select:none;-webkit-user-select:none;touch-action:none}
+.sc-c .p{font:800 26px "Bricolage Grotesque",sans-serif;color:#7a3d00}.sc-c .s{display:block;font-size:13px;font-weight:600;color:#8a5a20;margin-top:4px}
+.sc-c canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.sc-tip{font-size:12.5px;color:var(--muted);margin:6px 0 0;text-align:center}
+.c-qr{background:#fff;border-radius:18px;padding:14px;display:flex;gap:14px;align-items:center}
+.c-qr .q{line-height:0;flex:none}.c-qr .q img,.c-qr .q canvas{width:104px!important;height:104px!important}
+.c-qr b{display:block}.c-qr p{margin:2px 0 0;color:var(--muted);font-size:13.5px;line-height:1.4}
+.c-rw{display:flex;gap:10px;padding:8px 0;border-top:1px solid #f0e9dd;font-size:14.5px}.c-rw:first-of-type{border-top:0}
+.c-rw .v{width:54px;color:#8a8373;font-size:12.5px;flex:none}.c-rw.done{color:#a39b8a}.c-rw.done .t{text-decoration:line-through}.c-rw.now{font-weight:700}
+.c-off{border:1.5px dashed var(--acc);border-radius:12px;padding:10px 12px}
+.c-off code{font-weight:800;background:var(--acc-soft);padding:1px 7px;border-radius:7px}
+.c-done{background:#e7f6ec;color:#0f4d27;border-radius:14px;padding:12px 14px;font-size:14.5px;animation:in .4s}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+.op-back{position:absolute;inset:0;background:rgba(20,14,6,.5);display:grid;place-items:center;padding:18px;z-index:5}
+.op{background:#fff;border-radius:20px;padding:20px;text-align:center;border-top:6px solid var(--acc)}
+.op p{margin:6px 0 12px;color:#4b463c}.op h3{font-size:22px;font-weight:800}
+.btn{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:10px 14px;font-weight:700;color:var(--ink);display:inline-flex;gap:6px;align-items:center;justify-content:center}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+/* Owner */
+.owner{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.o-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);background:#fbf8f3}
+.o-bar b{font:800 17px "Bricolage Grotesque",sans-serif}.view{font-size:12.5px;font-weight:700;color:#6a4a00;background:#fff3d6;border-radius:999px;padding:4px 10px}
+.o-body{padding:18px;display:grid;gap:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi{border:1px solid var(--line);border-radius:14px;padding:12px}.kpi span{font-size:12.5px;color:var(--muted)}.kpi b{display:block;font:800 26px "Bricolage Grotesque",sans-serif}
+.tabs{display:flex;gap:4px;background:#f3eee5;padding:4px;border-radius:12px;overflow-x:auto}
+.tabs button{border:0;background:transparent;padding:8px 12px;border-radius:9px;font-weight:600;color:var(--muted);white-space:nowrap;font-size:14px}
+.tabs button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.panel{border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.panel h3{font-size:16px;font-weight:800;margin:0 0 4px}.panel p.m{margin:0 0 12px;color:var(--muted);font-size:14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.field{flex:1;min-width:180px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;color:#9a9283;background:#faf8f4}
+.list .it{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #f1ece3}.list .it:first-child{border-top:0}
+.it .g{flex:1;min-width:0}.it b{display:block}.it small{color:var(--muted)}
+.bar{height:6px;background:#efe7da;border-radius:6px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);border-radius:6px}
+.step{display:flex;gap:10px;align-items:flex-start;font-size:14.5px}.step .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:12.5px;font-weight:700}
+.prize{display:flex;justify-content:space-between;border-top:1px solid #f1ece3;padding:8px 0;font-size:14.5px}.prize:first-of-type{border-top:0}
+.sw{width:38px;height:22px;border-radius:999px;background:var(--ok);position:relative;flex:none}.sw::after{content:"";position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.sw.off{background:#cfc6b6}.sw.off::after{right:auto;left:3px}
+.msg{background:#e7f6dd;border-radius:12px;padding:10px 12px;font-size:14px;color:#1f3b12}
+.try{background:var(--acc-soft);border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.try p{margin:0;font-size:14.5px}
+.how{max-width:1120px;margin:10px auto 0;padding:0 18px 40px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.how div{background:#fff;border-radius:18px;padding:16px}.how h3{font-size:17px;margin-bottom:6px}.how p{margin:0;color:var(--muted);font-size:14.5px}
+.foot{text-align:center;color:#a39b8a;font-size:13px;padding:0 18px 30px}
+@media (max-width:900px){
+  .switch{display:flex}
+  .stage{grid-template-columns:1fr;padding-top:14px}
+  .stage[data-show=customer] .ocol,.stage[data-show=owner] .pcol{display:none}
+  .phone{position:static;background:none;padding:0;box-shadow:none;border-radius:0}
+  .screen{height:auto;border-radius:0;overflow:visible}
+  .op-back{position:fixed}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .how{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="tag">Live demo · made-up shop</span>
+  <h1>A loyalty card your customers keep on their phone</h1>
+  <p>No app to download and no paper card to lose. See what your customer sees on their phone, and your page as the shop owner. Try it: scratch the card, or add a stamp from the owner's page.</p>
+</header>
+<div class="switch" role="group" aria-label="Choose view"><button type="button" data-show="customer" aria-pressed="true">Customer's phone</button><button type="button" data-show="owner" aria-pressed="false">Owner's page</button></div>
+<main class="stage" id="stage" data-show="customer">
+  <section class="pcol" aria-label="Customer's card"><p class="col-h">What your customer sees</p><div class="phone"><div class="screen" id="screen"><div class="cw" id="cust"></div></div></div></section>
+  <section class="ocol" aria-label="Owner's page"><p class="col-h">What you see as the owner</p><div class="owner" id="owner"></div></section>
+</main>
+<section class="how" aria-label="How it works">
+  <div><h3>1. Give a card in seconds</h3><p>Type the customer's name and mobile number. They get their card link on WhatsApp and can scan the QR at the counter.</p></div>
+  <div><h3>2. Stamp every visit</h3><p>Scan their card or type their number. Rewards come up by themselves on the right visit, and points build up with every bill.</p></div>
+  <div><h3>3. Bring them back</h3><p>Scratch cards, offers that pop up on their card, and reminders bring customers back again and again.</p></div>
+</section>
+<p class="foot">Demo with made-up data. Nothing you do here is saved or sent.</p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(() => {
+  "use strict";
+  // Everything below is made-up demo data, kept only in this page.
+  const SHOP = "Chai & Crumbs Café", AREA = "Main Market";
+  const N = 6, REW = { 3: "Free cookie", 6: "Free coffee" };
+  const S = { stamps: 2, points: 120, scratched: false, added: false };
+  const HOLDERS = [["Riya S.", 2, 120], ["Aman K.", 5, 340], ["Neha P.", 4, 210], ["Kabir M.", 1, 60], ["Sara D.", 3, 150], ["Vikram T.", 5, 410]];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const $ = (q, el = document) => el.querySelector(q);
+
+  function custHTML() {
+    const st = S.stamps, next = st + 1;
+    const nx = Object.keys(REW).map(Number).find((v) => v >= next);
+    const msg = st >= N ? "Your card is full. Enjoy your reward!" : nx === next ? `Your next visit gets you <b>${REW[nx]}</b>.` : `${nx - st} more visit${nx - st === 1 ? "" : "s"} to <b>${REW[nx]}</b>.`;
+    const dots = Array.from({ length: N }, (_, i) => { const v = i + 1;
+      return `<div class="lc-slot"><div class="lc-dot ${v <= st ? "on" : v === next ? "next" : ""}" data-v="${v}" aria-label="Visit ${v}${v <= st ? " done" : ""}">${v <= st ? "☕" : v}</div><div class="lc-rw ${v === N ? "big" : ""}">${REW[v] ? esc(REW[v]) : ""}</div></div>`; }).join("");
+    return `
+      <div class="c-head"><div class="c-logo" aria-hidden="true">☕</div><div><h2>${SHOP}</h2><p>Hi Riya, here's your card · ${AREA}</p></div></div>
+      ${S.added ? `<div class="c-done">✅ <b>Visit added!</b> You now have ${st} of ${N} stamps.</div>` : ""}
+      <div class="lc"><div class="lc-top"><div><p class="lc-name">Chai Club</p><p class="lc-who">Riya S.</p></div><span class="lc-pill">Valid till 31 Mar</span></div>
+        <div class="lc-row">${dots}</div><p class="lc-msg">${msg}</p></div>
+      <div class="pts"><div><span>Your points</span><br><b>${S.points}</b></div><span>Use them as money off<br>from 200 points</span></div>
+      <div class="c-sec"><h3>🎁 Your scratch card</h3>
+        <div class="sc-c" id="sc"><div><div class="p" id="sc-p">${S.scratched ? "15% off" : "?"}</div><span class="s" id="sc-s">${S.scratched ? "Show this at the counter to use it" : ""}</span></div>${S.scratched ? "" : "<canvas></canvas>"}</div>
+        ${S.scratched ? "" : `<p class="sc-tip">Scratch with your finger (or mouse) to see your prize</p>`}</div>
+      <div class="c-qr"><div class="q" id="qr" aria-label="Card QR code (demo)"></div><div><b>Show this at the counter</b><p>Staff scan it to add your visit. No need to share your number.</p></div></div>
+      <div class="c-sec"><h3>Rewards on this card</h3>${Object.entries(REW).map(([v, t]) => `<div class="c-rw ${+v <= st ? "done" : +v === next ? "now" : ""}"><span class="v">Visit ${v}</span><span class="t">${esc(t)}</span></div>`).join("")}</div>
+      <div class="c-sec"><h3>Offers for you</h3><div class="c-off"><b>Weekend special</b><div style="font-size:13.5px;margin-top:4px">Use code <code>WEEKEND10</code> · 10% off on Saturday and Sunday</div></div></div>`;
+  }
+
+  function scratchInit() {
+    const box = $("#sc"), cv = box && box.querySelector("canvas"); if (!cv) return;
+    const r = box.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = cv.getContext("2d");
+    cv.width = r.width * dpr; cv.height = r.height * dpr; g.scale(dpr, dpr);
+    const grd = g.createLinearGradient(0, 0, r.width, r.height); grd.addColorStop(0, "#c9ccd3"); grd.addColorStop(1, "#9ea3ad");
+    g.fillStyle = grd; g.fillRect(0, 0, r.width, r.height); g.fillStyle = "#3b3f48"; g.font = "700 16px Figtree, sans-serif"; g.textAlign = "center"; g.fillText("✨ Scratch here ✨", r.width / 2, r.height / 2 + 6);
+    g.globalCompositeOperation = "destination-out"; let down = false, n = 0;
+    const reveal = () => { if (S.scratched) return; S.scratched = true; $("#sc-p").textContent = "15% off"; $("#sc-s").textContent = "Show this at the counter to use it";
+      cv.style.transition = "opacity .5s"; cv.style.opacity = "0"; setTimeout(() => cv.remove(), 600); box.nextElementSibling && box.nextElementSibling.remove(); };
+    const at = (e) => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const rub = (e) => { if (!down) return; e.preventDefault(); const [x, y] = at(e); g.beginPath(); g.arc(x, y, 20, 0, 7); g.fill();
+      if (++n % 8 === 0) { const px = g.getImageData(0, 0, cv.width, cv.height).data; let c = 0; for (let i = 3; i < px.length; i += 64) if (px[i] === 0) c++; if (c / (px.length / 64) > 0.45) reveal(); } };
+    cv.addEventListener("pointerdown", (e) => { down = true; cv.setPointerCapture && cv.setPointerCapture(e.pointerId); rub(e); });
+    cv.addEventListener("pointermove", rub); cv.addEventListener("pointerup", () => (down = false)); cv.addEventListener("dblclick", reveal);
+  }
+
+  function drawCust() {
+    $("#cust").innerHTML = custHTML();
+    if (window.QRCode) new QRCode($("#qr"), { text: "Demo loyalty card. This QR is only an example.", width: 104, height: 104, colorDark: "#16203a", colorLight: "#ffffff" });
+    scratchInit();
+  }
+
+  let TAB = "stamp";
+  function ownerHTML() {
+    const holders = HOLDERS.map((h, i) => i === 0 ? ["Riya S.", S.stamps, S.points] : h);
+    const tab = {
+      stamp: `<div class="panel"><h3>Find a customer</h3><p class="m">Type their mobile number or name, or scan their card QR, then tap + Stamp.</p>
+          <div class="row"><div class="field">Mobile number, last 4 digits or name</div><button class="btn" disabled>Scan card</button></div></div>
+        <div class="try"><p><b>Try it:</b> add a stamp to Riya's card and watch her phone.</p><button class="btn primary" id="add" type="button" ${S.stamps >= N ? "disabled" : ""}>+ Stamp Riya's visit</button></div>
+        <div class="panel"><h3>Card holders</h3><div class="list">${holders.map(([n, s, p]) => `<div class="it"><div class="g"><b>${esc(n)}</b><small>⭐ ${p} pts · ${s >= N ? "Card complete" : `Next reward on visit ${Object.keys(REW).map(Number).find((v) => v > s)}`}</small><div class="bar"><i style="width:${Math.round(Math.min(s, N) / N * 100)}%"></i></div></div><small>${Math.min(s, N)}/${N}</small><button class="btn" disabled>View card</button></div>`).join("")}</div></div>`,
+      setup: `<div class="panel"><h3>How customers collect</h3><p class="m">Stamps, points like malls, or both.</p><div class="row"><span class="btn" style="border-color:var(--acc)">🎟️ + ⭐ Both</span><span class="btn">🎟️ Stamp card</span><span class="btn">⭐ Points</span></div></div>
+        <div class="panel"><h3>Rewards</h3>${Object.entries(REW).map(([v, t]) => `<div class="prize"><span>Visit ${v}</span><b>${esc(t)}</b></div>`).join("")}<div class="prize"><span>Points</span><b>10 points for every 1,000 spent</b></div></div>`,
+      scratch: `<div class="panel"><div class="row" style="justify-content:space-between"><h3>Scratch cards</h3><span class="sw" aria-label="On"></span></div><p class="m">Every visit gets a scratch card. The prize is drawn by itself and can be used once.</p>
+        <div class="prize"><span>15% off</span><small>Chance: often</small></div><div class="prize"><span>Free cookie</span><small>Chance: sometimes</small></div><div class="prize"><span>50 bonus points</span><small>Chance: sometimes</small></div><div class="prize"><span>Better luck next time</span><small>Chance: often</small></div></div>`,
+      selfin: `<div class="panel"><div class="row" style="justify-content:space-between"><h3>Customers add their own visit</h3><span class="sw" aria-label="On"></span></div><p class="m">For busy times: put a QR on the counter. The customer scans it and the visit goes on their card. One visit every 12 hours, and rewards are always given at the counter.</p>
+        <div class="step"><span class="n">1</span><span>Print the QR and keep it on the counter.</span></div><div class="step" style="margin-top:8px"><span class="n">2</span><span>The customer scans it with their phone camera.</span></div><div class="step" style="margin-top:8px"><span class="n">3</span><span>The visit appears on their card. You can choose to OK each one first.</span></div></div>`,
+      msgs: `<div class="panel"><h3>Reminders that bring customers back</h3><p class="m">Switch each one on or off.</p>
+        <div class="list">${[["Thank-you after each visit, with their card link", 1], ["One visit away from a reward", 1], ["We miss you (no visit in 30 days)", 0], ["Birthday wish", 1]].map(([t, on]) => `<div class="it"><div class="g"><b>${t}</b></div><span class="sw ${on ? "" : "off"}" aria-label="${on ? "On" : "Off"}"></span></div>`).join("")}</div>
+        <div class="msg" style="margin-top:10px">Hi Riya, thank you for visiting ${SHOP} today. Your card now has ${S.stamps} of ${N} stamps. Your next reward: ${REW[Object.keys(REW).map(Number).find((v) => v > S.stamps)] || "a fresh card"}.</div></div>`,
+    }[TAB];
+    return `<div class="o-bar"><b>${SHOP}</b><span class="view">View only · demo</span></div>
+      <div class="o-body">
+        <div class="kpis"><div class="kpi"><span>Card holders</span><b>186</b></div><div class="kpi"><span>Visits this month</span><b>412</b></div><div class="kpi"><span>Rewards given</span><b>58</b></div><div class="kpi"><span>Came back in 30 days</span><b>64%</b></div></div>
+        <div class="tabs" role="tablist">${[["stamp", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["selfin", "Self check-in QR"], ["msgs", "Reminders"]].map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${TAB === k}">${l}</button>`).join("")}</div>
+        ${tab}
+      </div>`;
+  }
+  function drawOwner() {
+    $("#owner").innerHTML = ownerHTML();
+    const add = $("#add"); if (add) add.onclick = () => {
+      if (S.stamps >= N) return; S.stamps++; S.points += 45; S.added = true; drawCust(); drawOwner();
+      const d = $(`.lc-dot[data-v="${S.stamps}"]`); if (d) { d.classList.add("pop"); setTimeout(() => d.classList.remove("pop"), 350); }
+      if (matchMedia("(max-width:900px)").matches) show("customer"); else $("#screen").scrollTo({ top: 0, behavior: "smooth" });
+    };
+  }
+  document.addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) { TAB = t.dataset.tab; drawOwner(); } });
+  function show(v) { $("#stage").dataset.show = v; document.querySelectorAll(".switch button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.show === v)); if (v === "customer") window.scrollTo({ top: 0, behavior: "smooth" }); if (v === "customer") requestAnimationFrame(() => { if (!S.scratched) drawCust(); }); }
+  document.querySelectorAll(".switch button").forEach((b) => (b.onclick = () => show(b.dataset.show)));
+
+  drawCust(); drawOwner();
+  // The shop's offer pops up when the card opens (as on a real card)
+  setTimeout(() => {
+    const back = document.createElement("div"); back.className = "op-back";
+    back.innerHTML = `<div class="op" role="dialog" aria-modal="true" aria-labelledby="op-t"><p style="margin:0;font-size:13px;color:#8a8373">Offer from ${SHOP}</p><h3 id="op-t">Weekend special</h3><p>Use code <b>WEEKEND10</b> at the counter for 10% off on Saturday and Sunday.</p><button class="btn primary" type="button" style="width:100%">Got it</button></div>`;
+    back.onclick = (e) => { if (e.target === back || e.target.tagName === "BUTTON") back.remove(); };
+    $("#screen").appendChild(back); back.querySelector("button").focus({ preventScroll: true });
+  }, 900);
+})();
+</script>
+</body>
+</html>
