@@ -494,7 +494,7 @@ const valLabel = (t) => (t === "percent" ? "Percent" : t === "flat" ? "Amount �
 VIEWS.loyalty = () => {
   if (!LD) LD = draftFrom(); const d = LD, N = d.stamps, L = compiled(), used = new Set(d.mids.map((r) => r.visit_no));
   const holders = D.customers.filter((c) => c.stamps > 0 || c.cards_completed || c.card_started || +c.points > 0).sort((a, b) => b.stamps - a.stamps || (b.points || 0) - (a.points || 0));
-  const tabs = [["counter", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["msgs", "Messages & reminders"], ["coupons", "Coupons"]];
+  const tabs = [["counter", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["selfin", "Self check-in QR"], ["msgs", "Messages & reminders"], ["coupons", "Coupons"]];
   if (!tabs.some((t) => t[0] === LYT)) LYT = "counter";
   const top = head("Loyalty card", "Everything for your loyalty card is on this page: giving cards, stamps, points, scratch cards, rewards, coupons, messages and reminders.",
     `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Give a new card</button>`) + `
@@ -502,6 +502,7 @@ VIEWS.loyalty = () => {
   <div class="tabs ly-tabs" role="tablist" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${LYT === k}" data-lyt="${k}">${l}</button>`).join("")}</div>`;
   if (LYT === "msgs") return top + `<div id="ly-msgs"><div class="loading"><span class="spinner"></span></div></div>`;
   if (LYT === "scratch") return top + `<div id="ly-scratch"><div class="loading"><span class="spinner"></span></div></div>`;
+  if (LYT === "selfin") return top + `<div id="ly-selfin"><div class="loading"><span class="spinner"></span></div></div>`;
   if (LYT === "coupons") return top + lyCoupons();
   if (LYT === "counter") return top + lyNextStep(holders) + lyCounter() + `
   <div class="card" style="margin-top:16px"><div class="card-head"><h2>Card holders</h2><span class="muted small">${holders.length}</span></div>${holders.length ? `<div class="list">${holders.slice(0, 60).map((c) => { const st = Math.min(c.stamps, D.prog.stamps), nx = nextReward(st, D.prog, D.rewards);
@@ -563,6 +564,40 @@ function lyNextStep(holders) {
 // Scratch cards: the business sets prizes and when a customer gets one; the server draws the prize on the visit.
 let SCP = null;
 const SC_TYPES = [["percent", "% off"], ["flat", "₹ off"], ["free", "Free item"], ["points", "Bonus points"], ["none", "Better luck next time"]];
+// Self check-in: customers scan the shop's QR to add their own visit (26 Dec 2026)
+const siUrl = () => `${location.origin}/c.html?in=${encodeURIComponent(D.prog.selfin_code || "")}`;
+async function lySelfin() {
+  const el = $("#ly-selfin"); if (!el) return; const P = D.prog, on = !!P.selfin_enabled && !!P.selfin_code;
+  const rows = await q(sb.from("self_checkins").select("id,status,created_at,customer_id").eq("business_id", BID).order("created_at", { ascending: false }).limit(40)).catch(() => []);
+  const who = (id) => D.customers.find((c) => c.id === id), pend = rows.filter((r) => r.status === "pending"), done = rows.filter((r) => r.status === "added").slice(0, 10);
+  const hrs = [4, 8, 12, 24, 48].includes(+P.selfin_hours) ? +P.selfin_hours : 12;
+  el.innerHTML = `
+  ${loyOn() ? "" : `<div class="note" style="margin-bottom:16px">Self check-in adds stamps, so it needs the stamp card on (Card setup → Stamp card or Both).</div>`}
+  ${pend.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Waiting for your OK</h2><span class="pill warn">${pend.length}</span></div><div class="list">${pend.map((r) => { const c = who(r.customer_id);
+      return `<div class="item"><div class="grow"><b>${esc(c?.name || "Customer")}</b><span class="muted small">${c ? prettyPhone(c.phone) + " · " : ""}scanned ${ago(r.created_at)}</span></div><button class="btn sm primary" data-a="si-ok" data-id="${r.id}" ${canWrite() ? "" : "disabled"}>OK, add visit</button><button class="btn sm ghost" data-a="si-no" data-id="${r.id}" ${canWrite() ? "" : "disabled"}>Turn down</button></div>`; }).join("")}</div></div>` : ""}
+  <div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Customers add their own visit</h2><span class="pill ${on ? "good" : ""}">${on ? "On" : "Off"}</span></div>
+    <p class="muted small" style="margin-top:0">For busy times. Put the QR on the counter. A customer scans it with their phone camera and the visit goes on their card, no staff needed.</p>
+    <label class="check" style="margin:8px 0"><input type="checkbox" id="si-on" ${P.selfin_enabled ? "checked" : ""} ${canWrite() ? "" : "disabled"}> Let customers add their own visit by scanning the QR</label>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:end">
+      <div class="field" style="margin:0"><label for="si-hours">One visit per customer every</label><select id="si-hours">${[4, 8, 12, 24, 48].map((h) => `<option value="${h}" ${h === hrs ? "selected" : ""}>${h} hours</option>`).join("")}</select></div>
+      <label class="check" style="margin:0 0 10px"><input type="checkbox" id="si-ok" ${P.selfin_approve ? "checked" : ""}> I'll OK each scan first (it waits on this page)</label></div>
+    <button class="btn primary" data-a="si-save" style="margin-top:12px" ${canWrite() ? "" : "disabled"}>Save</button>
+    <div class="note" style="margin-top:14px"><b>How it stays safe:</b> it only works for a customer who has opened their own card link on that phone (so they can't stamp someone else's card). Each customer gets one visit in the time you choose, counting visits your staff add too. A visit that gives a reward, or a card that isn't started yet, is never added by scan: the customer is asked to come to the counter. Scanned visits earn stamps only, no points or scratch cards (there's no bill). If the QR gets shared outside the shop, tap <b>Change QR</b>: the old one stops working.</div></div>
+  ${on ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Your counter QR</h2></div>
+    <div class="row" style="gap:20px;align-items:center;flex-wrap:wrap"><div id="si-qr" class="si-qr" aria-label="Self check-in QR"></div>
+      <div class="grow"><p style="margin-top:0"><b>Print it and keep it on the counter.</b> It says "Scan to add your visit".</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="si-print">🖨️ Print QR</button><button class="btn" data-a="si-copy">${ico("copy")} Copy link</button><button class="btn ghost" data-a="si-new" ${canWrite() ? "" : "disabled"}>Change QR</button></div></div></div></div>` : ""}
+  <div class="card"><div class="card-head"><h2>Added by scan</h2><span class="muted small">latest 10</span></div>${done.length ? `<div class="list">${done.map((r) => { const c = who(r.customer_id);
+      return `<div class="item"><div class="grow"><b>${esc(c?.name || "Customer")}</b><span class="muted small">${c ? prettyPhone(c.phone) + " · " : ""}${fmtDT(r.created_at)}</span></div></div>`; }).join("")}</div>` : `<p class="muted small">No visits added by scan yet.</p>`}</div>`;
+  if (on && window.QRCode) new QRCode($("#si-qr"), { text: siUrl(), width: 170, height: 170, colorDark: "#16203a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+}
+function siPrint() {
+  const img = $("#si-qr img")?.src || $("#si-qr canvas")?.toDataURL(); if (!img) return;
+  const w = open("", "_blank"); if (!w) return toast("Allow pop-ups to print", "bad");
+  w.document.write(`<!doctype html><title>Scan to add your visit</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px}h1{font-size:40px;margin:0 0 6px}p{font-size:20px;color:#444;margin:0 0 24px}img{width:340px;height:340px;image-rendering:pixelated}small{display:block;margin-top:24px;color:#777;font-size:14px}</style>
+    <h1>${esc(D.biz.name)}</h1><p>Scan with your phone camera to add your visit to your loyalty card</p><img src="${img}" alt=""><small>Open your card link once on your phone first. One visit per ${+D.prog.selfin_hours || 12} hours. Rewards are given at the counter.</small><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+}
 async function lyScratch() {
   const el = $("#ly-scratch"); if (!el) return;
   const [prizes, cards] = await Promise.all([q(sb.from("scratch_prizes").select("*").eq("business_id", BID).order("sort")).catch(() => []),
@@ -711,6 +746,7 @@ after.loyalty = () => {
   $$("[data-lyt-go]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); LYT = b.dataset.lytGo; render(); scrollTo(0, 0); }));
   $$('input[name="ly-kind"]').forEach((r) => (r.onchange = () => lySetKind(r.value).catch((e) => { toast(e.message || "Couldn't save", "bad"); render(); })));
   if (LYT === "scratch") return lyScratch();
+  if (LYT === "selfin") return lySelfin();
   if (LYT === "msgs") { lyMsgs(); $("#ly-msgs").addEventListener("change", (e) => { if (e.target.matches('[data-am="enabled"]')) e.target.closest("[data-auto]").querySelector('[data-a="am-save"]').click(); }); return; }
   const qi = $("#ly-q"); if (qi) { qi.focus(); const n = qi.value.length; qi.setSelectionRange(n, n);
     qi.oninput = () => { LQ = qi.value; $("#ly-res").innerHTML = lyResults(lyFind(LQ), LQ.replace(/\D/g, "")); };
@@ -1594,6 +1630,14 @@ document.addEventListener("click", async (e) => {
         await q(sb.rpc("save_points", { p_business: BID, p: v })); await reload("loyalty"); toast("Points saved ⭐"); render(); break; }
       case "sc-add": scRead(); SCP.push({ type: "percent", value: 10, label: "", weight: 1, active: true }); lyScratch(); break;
       case "sc-del": scRead(); SCP.splice(+id, 1); lyScratch(); break;
+      case "si-save": { const r = await q(sb.rpc("save_selfin", { p_business: BID, p: { enabled: $("#si-on").checked, hours: +$("#si-hours").value, approve: $("#si-ok").checked } }));
+        Object.assign(D.prog, { selfin_enabled: r.enabled, selfin_hours: r.hours, selfin_approve: r.approve, selfin_code: r.code }); toast(r.enabled ? "Self check-in is on. Print the QR for your counter." : "Saved (off)"); lySelfin(); break; }
+      case "si-new": if (!(await confirmBox("Change the QR?", "The old QR stops working straight away. Print the new one and put it on the counter.", "Change QR"))) break;
+        { const r = await q(sb.rpc("save_selfin", { p_business: BID, p: { new_code: true } })); D.prog.selfin_code = r.code; toast("New QR ready. Print it."); lySelfin(); } break;
+      case "si-print": siPrint(); break;
+      case "si-copy": copy(siUrl(), "Check-in link"); break;
+      case "si-ok": case "si-no": { const r = await q(sb.rpc("selfin_decide", { p_business: BID, p_id: id, p_ok: a === "si-ok" }));
+        if (a === "si-ok") { await reload("customers"); toast(`Visit added: ${r.stamps} of ${r.of} stamps`); } else toast("Turned down"); lySelfin(); break; }
       case "sc-save": { scRead(); const v = { scratch_enabled: $("#sc-on").checked, scratch_every: +$("#sc-every").value, scratch_min_bill: +$("#sc-min").value || 0, scratch_days: +$("#sc-days").value || 0,
           prizes: SCP.map((x) => ({ id: x.id || null, type: x.type, value: x.value, label: x.label, weight: x.weight, active: x.active !== false })) };
         if (v.scratch_enabled && !v.prizes.length) throw new Error("Add at least one prize");

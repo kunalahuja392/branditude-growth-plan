@@ -67,6 +67,14 @@ body{min-height:100vh;background:#f6f1e9;margin:0}
 .sc-tip{font-size:13px;color:#7b7464;margin:6px 0 0;text-align:center}
 .c-step{display:flex;gap:10px;align-items:flex-start;background:#fff;border-radius:16px;padding:12px 14px;font-size:14.5px;line-height:1.45}
 .c-step b.n{flex:none;width:26px;height:26px;border-radius:50%;background:#2b170a;color:#fff;display:grid;place-items:center;font-size:13px}
+/* Self check-in result + offer pop-up (26 Dec 2026) */
+.c-done{background:#e7f6ec;color:#0f4d27;border-radius:16px;padding:14px 16px;font-size:15px;line-height:1.45}
+.c-done.wait{background:#fff6e0;color:#6a4a00}.c-done.gift{background:#fde8f0;color:#7a1f45}
+.op-back{position:fixed;inset:0;background:rgba(20,14,6,.55);display:grid;place-items:center;padding:20px;z-index:50}
+.op{background:#fff;border-radius:22px;padding:22px;max-width:360px;width:100%;text-align:center;border-top:6px solid var(--accent)}
+.op-k{margin:0;font-size:13px;color:#8a8373}.op h2{font:800 24px/1.15 "Bricolage Grotesque",sans-serif;margin:6px 0 10px}
+.op p{margin:0 0 10px;color:#4b463c;line-height:1.5}.op code{font-weight:800;background:var(--accent-soft);padding:2px 8px;border-radius:8px}
+.op .btn{width:100%;justify-content:center;margin-top:6px}
 </style>
 </head>
 <body>
@@ -76,11 +84,33 @@ body{min-height:100vh;background:#f6f1e9;margin:0}
 // Public digital loyalty card: c.html?t=<card token>. No sign-in. The counter scans the QR to add a visit.
 import { sb } from "./assets/js/sb.js";
 import { $, $$, esc, inr, pointsBox, prettyPhone, fmtDate, THEMES } from "./assets/js/ui.js";
-const t = new URLSearchParams(location.search).get("t") || "";
+const qs = new URLSearchParams(location.search), inCode = qs.get("in") || "";
+let t = qs.get("t") || "";
 const el = $("#c");
-const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>Card not found</h2><p class="muted">${esc(m)}</p></div>`);
+const fail = (m, h = "Card not found") => (el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>${esc(h)}</h2><p class="muted">${m}</p></div>`);
+// Cards opened on this phone are remembered, so scanning a shop's QR knows whose card it is.
+const myCards = () => { try { return JSON.parse(localStorage.getItem("bgp_cards") || "[]").filter((x) => typeof x === "string" && x.length >= 16).slice(0, 20); } catch { return []; } };
+const remember = (tok) => { try { localStorage.setItem("bgp_cards", JSON.stringify([tok, ...myCards().filter((x) => x !== tok)].slice(0, 20))); } catch {} };
+let banner = "";
 (async () => {
+  if (inCode) {
+    // Customer scanned the shop's "add my visit" QR
+    el.innerHTML = `<div class="c-sec" style="text-align:center;margin-top:60px"><h2>Adding your visit…</h2></div>`;
+    const { data: r, error } = await sb.rpc("self_checkin", { p_code: inCode, p_tokens: myCards() });
+    if (error) return fail("Check your internet and scan the QR again.", "Couldn't add your visit");
+    const when = (x) => new Date(x).toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" });
+    if (r.status === "off") return fail("Adding your own visit isn't switched on at this shop right now. Show your card at the counter instead.", "Ask at the counter");
+    if (r.status === "no_card") return fail(`Open your ${esc(r.business || "loyalty")} card link once on this phone (the one the shop sent you on WhatsApp), then scan the QR again.<br><br>No card yet? Ask at the counter, they'll give you one in a few seconds.`, "Open your card first");
+    t = r.token || "";
+    banner = r.status === "added" ? `<div class="c-done">✅ <b>Visit added!</b> You now have ${+r.stamps} of ${+r.of} stamps.</div>`
+      : r.status === "pending" ? `<div class="c-done wait">⏳ <b>Sent to the shop.</b> Your stamp appears here as soon as they OK it.</div>`
+      : r.status === "wait" ? `<div class="c-done wait">🕒 <b>Your visit is already on the card.</b> You can add the next one after ${esc(when(r.next_at))}.</div>`
+      : r.status === "start" ? `<div class="c-done gift">👋 <b>Ask at the counter to start your card.</b> After that you can add visits by scanning.</div>`
+      : r.status === "counter" ? `<div class="c-done gift">🎁 <b>Your next visit gets a reward!</b> Show this card at the counter so the shop can give it to you.</div>` : "";
+    history.replaceState(null, "", location.pathname + "?t=" + encodeURIComponent(t));
+  }
   if (t.length < 16) return fail("This link looks incomplete. Ask the shop to send it again.");
+  remember(t);
   const { data: d, error } = await sb.rpc("public_card", { p_token: t });
   if (error) return fail("We couldn't load your card. Check your internet and try again.");
   if (!d) return fail("This card link isn't valid any more. Ask the shop to send it again.");
@@ -128,6 +158,7 @@ const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center
   }
   el.innerHTML = `
     <div class="c-head"><div class="c-logo">${B.logo_url ? `<img src="${esc(B.logo_url)}" alt="">` : esc(B.icon || "🎁")}</div><div><h1>${esc(B.name)}</h1><p>Hi ${esc(C.name)}, here's your card${B.locality || B.city ? " · " + esc(B.locality || B.city) : ""}</p></div></div>
+    ${banner}
     ${card}
     ${P.enabled && P.points_enabled ? pointsBox({ bizName: B.name, prog: P, customer: C }) : ""}
     ${(d.scratch || []).length ? `<div class="c-sec"><h2>🎁 Your scratch cards</h2><div class="sc-grid">${d.scratch.map((x) => scHtml(x)).join("")}</div></div>` : ""}
@@ -143,6 +174,19 @@ const fail = (m) => (el.innerHTML = `<div class="c-sec" style="text-align:center
     <p class="c-hint" id="save-hint" hidden></p>
     <p class="c-foot">${B.address ? esc(B.address) + "<br>" : ""}Digital loyalty card by <a href="https://scale.branditudeglobal.com" target="_blank" rel="noopener">Branditude</a></p>`;
   $$(".sc-c[data-id]").forEach(scInit);
+  // Offers pop up when the card is opened (once a day per card, never over a visit message)
+  const offs = d.offers || [], key = "bgp_offpop_" + t.slice(0, 12), day = new Date().toISOString().slice(0, 10);
+  let seen = ""; try { seen = localStorage.getItem(key) || ""; } catch {}
+  if (offs.length && !banner && seen !== day) setTimeout(() => {
+    try { localStorage.setItem(key, day); } catch {}
+    const k = offs[0], box = document.createElement("div"); box.className = "op-back";
+    box.innerHTML = `<div class="op" role="dialog" aria-modal="true" aria-labelledby="op-t"><p class="op-k">Offer from ${esc(B.name)}</p><h2 id="op-t">${esc(k.title || deal(k))}</h2>
+      <p>Use code <code>${esc(k.code)}</code> at the counter${k.title ? " · " + esc(deal(k)) : ""}${+k.min_bill ? ` on bills above ${inr(k.min_bill)}` : ""}${k.expiry ? `. Valid till ${fmtDate(k.expiry)}` : ""}.</p>
+      ${offs.length > 1 ? `<p class="small muted">+ ${offs.length - 1} more offer${offs.length > 2 ? "s" : ""} on your card</p>` : ""}<button class="btn primary" type="button">Got it</button></div>`;
+    const close = () => box.remove(); box.onclick = (e) => { if (e.target === box || e.target.tagName === "BUTTON") close(); };
+    addEventListener("keydown", (e) => e.key === "Escape" && close(), { once: true });
+    document.body.appendChild(box); box.querySelector("button").focus();
+  }, 700);
   if (window.QRCode) new QRCode($("#qr"), { text: location.origin + location.pathname + "?t=" + t, width: 128, height: 128, colorDark: "#16203a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
   // Save: share sheet where available, otherwise add-to-home-screen steps for the device
   let bip = null; addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); bip = e; });
