@@ -208,7 +208,9 @@ const mailSubject = () => `Your ${D.prog?.name || "loyalty card"} from ${D.biz.n
 const onPhone = () => /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
 const mailLink = (c) => onPhone() ? `mailto:${encodeURIComponent(c.email || "")}?subject=${encodeURIComponent(mailSubject())}&body=${encodeURIComponent(cardMsg(c))}`
   : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email || "")}&su=${encodeURIComponent(mailSubject())}&body=${encodeURIComponent(cardMsg(c))}`;
-const sendCardBtns = (c) => `<a class="btn sm wa" href="${esc(waLink(c))}" target="_blank" rel="noopener">${ico("wa")} WhatsApp card link</a><a class="btn sm" href="${esc(mailLink(c))}"${onPhone() ? "" : ' target="_blank" rel="noopener"'}>✉️ Email${c.email ? "" : " (type their address)"}</a><button class="btn sm ghost" data-a="card-copy" data-id="${c.id}">${ico("copy")} Copy link</button>`;
+// Manual sending: one press copies the full message and opens WhatsApp (app on phones, WhatsApp Web on laptops) or a new mail, filled in.
+const waOpenLink = (c) => { const n = String(c.phone || "").replace(/\D/g, ""), t = encodeURIComponent(cardMsg(c)); return onPhone() ? `https://wa.me/${n}?text=${t}` : `https://web.whatsapp.com/send?phone=${n}&text=${t}`; };
+const sendCardBtns = (c) => `${String(c.phone || "").replace(/\D/g, "").length >= 10 ? `<a class="btn sm wa" href="${esc(waOpenLink(c))}" target="_blank" rel="noopener" data-a="copy-open" data-id="${c.id}">${ico("wa")} Copy and open WhatsApp</a>` : `<span class="btn sm" aria-disabled="true" title="Add their mobile number first">${ico("wa")} No mobile number</span>`}<a class="btn sm" href="${esc(mailLink(c))}"${onPhone() ? "" : ' target="_blank" rel="noopener"'} data-a="copy-open" data-id="${c.id}">✉️ Copy and open mail${c.email ? "" : " (type their address)"}</a><button class="btn sm ghost" data-a="card-copy" data-id="${c.id}">${ico("copy")} Copy link</button>`;
 async function startScan() {
   const tok = await scanCard();
   if (!tok) return;
@@ -594,6 +596,28 @@ document.addEventListener("change", (e) => { if (e.target.matches?.('[data-sp-k=
 document.addEventListener("input", (e) => { if (e.target.matches?.('[data-sp-k="weight"]')) { scRead(); const tw = SCP.filter((x) => x.active !== false).reduce((a, x) => a + x.weight, 0) || 1; $$("[data-sp]").forEach((row, i) => { const sp = row.querySelector(".sc-ch .num"); if (sp) sp.textContent = Math.round((SCP[i].weight / tw) * 100) + "%"; }); } });
 // Unused scratch prizes for one customer (counter and card screen)
 async function scFor(cid) { return q(sb.from("scratch_cards").select("id,label,type,scratched_at,expires_at").eq("business_id", BID).eq("customer_id", cid).is("used_at", null).order("created_at")).catch(() => []); }
+// How the card link and loyalty messages go out: Automatic or Manual, chosen separately for WhatsApp and mail.
+// WhatsApp Automatic = the existing "thank-you after visit" and "reward used" messages (both carry the card link), so no new template is needed.
+const WA_AUTO = ["visit_update", "reward_used"];
+const waAutoOn = () => WA_AUTO.some((k) => (D.autoRules || []).find((r) => r.kind === k)?.enabled);
+function lyModes(rate) {
+  const on = waAutoOn(), seg = (name, val, cur, label, dis = false) => `<label class="ly-mode ${cur === val ? "on" : ""} ${dis ? "dis" : ""}"><input type="radio" name="${name}" value="${val}" ${cur === val ? "checked" : ""} ${dis || !canWrite() ? "disabled" : ""}>${label}</label>`;
+  return `<div class="card" style="margin-bottom:16px" id="ly-modes"><div class="card-head"><h2>How the card link goes out</h2></div>
+    <div class="ly-mode-row"><div class="grow"><b>${ico("wa")} WhatsApp</b>
+      <p class="small muted" style="margin:4px 0 0">${on ? `<b>Automatic:</b> the customer gets their card link by itself in the thank-you message right after each visit (and the reward message when they use a reward).` : `<b>Manual:</b> you send it. On the "card is ready" screen tap <b>Copy and open WhatsApp</b>: the message is copied and WhatsApp opens at their number, so you just press send.`}</p>
+      <p class="small" style="margin:4px 0 0">${rate("utility") ? `Automatic costs <b>${rate("utility")} per message</b> (1 utility credit). ` : "Automatic uses 1 utility credit per message. "}You have <b class="num">${nfmt(D.walletU || 0)}</b> utility credits.${waOn() ? "" : " Automatic needs your WhatsApp business number connected (WhatsApp → Credits)."}</p></div>
+      <div class="ly-mode-seg" role="radiogroup" aria-label="WhatsApp sending">${seg("ly-wa-mode", "manual", on ? "auto" : "manual", "Manual")}${seg("ly-wa-mode", "auto", on ? "auto" : "manual", "Automatic")}</div></div>
+    <div class="ly-mode-row"><div class="grow"><b>✉️ Mail</b>
+      <p class="small muted" style="margin:4px 0 0"><b>Manual:</b> tap <b>Copy and open mail</b> on the customer's card. A new mail opens with their address, subject and message filled in (Gmail on a laptop, the mail app on a phone).</p>
+      <p class="small muted" style="margin:4px 0 0">Automatic mail isn't available yet. Ask Branditude if you'd like it.</p></div>
+      <div class="ly-mode-seg" role="radiogroup" aria-label="Mail sending">${seg("ly-mail-mode", "manual", "manual", "Manual")}${seg("ly-mail-mode", "auto", "manual", "Automatic", true)}</div></div></div>`;
+}
+async function lySetWaMode(auto) {
+  if (auto && !(await confirmBox("Send card links automatically on WhatsApp?", `After each visit the customer gets a thank-you message with their card link (and a message when they use a reward). Each message uses 1 utility credit${D.waRates ? ` (about ${inr2(+D.waRates.utility)})` : ""}. You have ${nfmt(D.walletU || 0)} utility credits. You can switch back to Manual any time.`, "Switch to Automatic"))) return lyMsgs();
+  for (const k of WA_AUTO) await q(sb.from("auto_msgs").upsert({ business_id: BID, kind: k, enabled: auto, daily_cap: 1000, updated_at: new Date().toISOString() }, { onConflict: "business_id,kind" }));
+  toast(auto ? "WhatsApp is Automatic: card links go out after each visit." : "WhatsApp is Manual: use Copy and open WhatsApp."); lyMsgs();
+}
+document.addEventListener("change", (e) => { if (e.target.name === "ly-wa-mode") lySetWaMode(e.target.value === "auto").catch((err) => { toast(err.message || "Couldn't save", "error"); lyMsgs(); }); });
 // Coupons live on the Loyalty page (the old "Offers & coupons" page redirects here)
 function lyCoupons() {
   const v30 = D.visits.filter((x) => x.coupon_code && daysSince(x.created_at) < 30);
@@ -671,6 +695,7 @@ async function lyMsgs() {
         <div class="ly-cr"><b class="num">${nfmt(D.walletU || 0)}</b><span>utility credits left</span><span class="small muted">Thank-you, reward used and loyalty reminders${rate("utility") ? ` · <b>${rate("utility")} per message</b>` : ""}</span></div>
         <div class="ly-cr"><b class="num">${nfmt(D.wallet || 0)}</b><span>promotional credits left</span><span class="small muted">Birthday, we miss you, offer ending and offers you send${rate("marketing") ? ` · <b>${rate("marketing")} per message</b>` : ""}</span></div></div>
       <p class="small muted" style="margin:10px 0 0">1 message = 1 credit. Rates are what you pay when you buy exact credits; packs cost less per message. Failed messages are refunded. Nothing is sent while a reminder is off or you have no credits of its type.</p></div>
+    ${lyModes(rate)}
     ${remindersCard(["visit_update", "reward_used", "loyalty", "win_back", "birthday", "offer_expiry"], "Send reminders", "Switch each one on (yes) or off (no). Thank-you and reward messages go right after a visit; the others go out every morning around 10 am to customers who are due.").replace('style="margin-top:16px"', "")}`;
   $$("#ly-msgs [data-lyt-go]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); LYT = b.dataset.lytGo; render(); }));
 }
@@ -1475,7 +1500,7 @@ function giveCardForm() {
 function cardReady(c) {
   openModal(`<div class="modal-head"><h2>✅ ${esc(c.name)}'s card is ready</h2><button class="btn ghost" data-close>Close</button></div>
     <ol class="ly-step-list ly-mini"><li class="done"><span>✓</span>Card created</li><li class="now"><span>2</span>Send it to them</li><li><span>3</span>Stamp on the next visit</li></ol>
-    <p><b>Now send them their card.</b> Tap WhatsApp to send the link, or let them scan this QR with their phone camera. They don't need an app.</p>
+    <p><b>Now send them their card.</b> Tap <b>Copy and open WhatsApp</b> to send the link, or let them scan this QR with their phone camera. They don't need an app.</p>
     <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:10px 0"><div id="cr-qr" style="background:#fff;padding:8px;border-radius:12px;line-height:0"></div><div class="row" style="flex-direction:column;align-items:stretch;gap:8px;flex:1;min-width:180px">${sendCardBtns(c)}</div></div>
     <div class="note"><b>Next step, on their next visit:</b> open <b>Loyalty card → Give & stamp</b>, type their mobile number (or tap <b>Scan card</b>), then tap <b>+ Stamp</b>. Rewards are applied by themselves.</div>
     <div class="modal-foot"><button class="btn" data-close>Done</button><button class="btn primary" data-a="cust-visit" data-id="${c.id}" ${canWrite() ? "" : "disabled"}>+ Stamp a visit now</button></div>`);
@@ -1531,6 +1556,7 @@ document.addEventListener("click", async (e) => {
     switch (a) {
       case "scan": startScan(); break;
       case "card-copy": copy(cardUrl(cust()), "Card link"); break;
+      case "copy-open": { const c = cust() || D.customers.find((x) => x.id === id); if (c) { try { await navigator.clipboard.writeText(cardMsg(c)); toast("Message copied. Paste it if it isn't filled in, then press send."); } catch {} } return; }
       case "visit": visitModal(); break;
       case "cust-open": customerSheet(id); break;
       case "cust-visit": { const c = cust(); if (modalOpen()) closeModal(); visitModal({ phone: c.phone, name: c.name }); break; }
