@@ -81,9 +81,9 @@ async function boot() {
   if (S.me.person?.must_change_pw) forcePw();
 }
 const TABS = () => isMgr()
-  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ["leads", "Website leads", "bell"], ["interns", "Interns", "users"],
+  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "CRM", "store"], ["leads", "New leads", "bell"], ["interns", "Interns", "users"],
      ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
-  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "Clients", "store"], ...(S.leadsOk ? [["leads", "Website leads", "bell"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
+  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "CRM", "store"], ...(S.leadsOk ? [["leads", "New leads", "bell"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
 const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt, leads: vLeads });
 function draw() {
   const p = S.me.person;
@@ -446,47 +446,148 @@ document.addEventListener("click", async (e) => {
 });
 const redraw = () => VIEWS()[S.tab]?.().catch((e) => toast(e.message, "error"));
 
-/* ---------------------------------------------------------------- Clients */
+/* ---------------------------------------------------------------- CRM: every lead and client. Website leads come in by themselves when the admin switches the automation on. */
+const SRC = { manual: "Added by hand", website: "Scale website", branditude: "Branditude website", scale_enquiry: "Scale enquiry", scale_signup: "Scale sign-up", whatsapp: "WhatsApp", call: "Phone call", walk_in: "Walk-in", referral: "Referral", instagram: "Instagram", google: "Google", other: "Other" };
+const AUTO_SRC = ["website", "branditude", "scale_enquiry", "scale_signup"];
+const isOpen = (c) => !["continued", "dropped"].includes(c.status);
+// next follow-up: the saved date; clients from before that existed count as due 3 days after their last update
+const dueOf = (c) => c.next_follow || (isOpen(c) ? addDays(new Date(c.status_at).toLocaleDateString("en-CA", { timeZone: IST }), 3) : null);
+const dueNow = (c) => { const d = dueOf(c); return !!d && d <= todayIST(); };
+const again = (c) => !!(c.enquiries > 0 && c.last_enquiry_at && new Date(c.last_enquiry_at) - new Date(c.created_at) > 6e4 && c.last_enquiry_at > c.status_at);
+const isNew = (c) => isOpen(c) && !c.followups && ["validated", "free_trial"].includes(c.status);
+const CL_PAGE = 60;
+function dueLabel(c) {
+  const d = dueOf(c); if (!d) return `<span class="muted">—</span>`;
+  const n = Math.round((new Date(d + "T12:00") - new Date(todayIST() + "T12:00")) / 864e5);
+  return `<span class="pill ${n < 0 ? "bad" : n === 0 ? "warn" : ""}">${n < 0 ? `${-n} day${n < -1 ? "s" : ""} late` : n === 0 ? "Today" : n === 1 ? "Tomorrow" : fmtShort(d)}</span>`;
+}
+const clTags = (c) => `${c.source && c.source !== "manual" ? `<span class="tag">${esc(SRC[c.source] || c.source)}</span>` : ""}${c.paid_at && c.status !== "continued" ? ` <span class="pill good">Paid on Scale</span>` : ""}${again(c) ? ` <span class="pill warn">Contacted us again</span>` : ""}`;
+const clHello = (c) => waLink(c.phone, `Hi ${c.name}, this is ${S.me.person?.name || "the Branditude team"} from Branditude.`);
+const stSelect = (c) => `<select data-cs="${c.id}" class="in-cs st-${c.status}" aria-label="Status of ${esc(c.name)}">${CST.map(([k, l]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
 async function vClients() {
-  const el = view(), mgr = isMgr();
-  const list = await q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000));
-  S.clients = list;
-  const f = S.cf, s = (S.cq || "").toLowerCase(), pf = S.cp || "";
-  const shown = list.filter((c) => (!f || c.status === f) && (!pf || c.person_id === pf) && (!s || `${c.name} ${c.phone} ${c.business}`.toLowerCase().includes(s)));
-  const cnt = (k) => list.filter((c) => c.status === k).length, fu = list.reduce((t, c) => t + (c.followups || 0), 0);
-  el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap"><input id="cl-q" type="search" value="${esc(S.cq || "")}" placeholder="Search name or phone" style="width:220px">
-      ${mgr ? `<select id="cl-p" style="width:auto" aria-label="Intern"><option value="">All interns</option>${S.people.map((p) => `<option value="${p.id}" ${pf === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : ""}</div>
-      <div class="row" style="gap:8px"><button class="btn" id="cl-quote">${ico("receipt")} Quotation</button><button class="btn primary" id="cl-new">${ico("plus")} Add client</button></div></div>
-    <div class="chips" style="margin-bottom:12px"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${list.length}</button>${CST.map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${k === "followed_up" ? `Followed up [${fu} msgs]` : l} ${cnt(k)}</button>`).join("")}</div>
-    ${shown.length ? `<div class="table-wrap"><table class="in-cl"><thead><tr><th>Sr</th><th>Client</th><th>Status</th><th>Arrived</th><th>Intern</th><th>Phone</th><th class="num">Follow-ups</th><th></th></tr></thead><tbody>
-      ${shown.map((c) => `<tr><td class="num">${c.sr}</td><td><b>${esc(c.name)}</b>${c.business ? `<br><span class="small muted">${esc(c.business)}</span>` : ""}${c.group_id ? `<br><span class="small muted">${esc(grpLabel(c.group_id))}</span>` : ""}</td>
-        <td><select data-cs="${c.id}" class="in-cs st-${c.status}" aria-label="Status">${CST.map(([k, l]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${l}</option>`).join("")}</select></td>
-        <td class="small">${fmtShort(c.arrive_date)}</td><td class="small">${esc(nameOf(c.person_id))}</td>
-        <td class="small">${c.phone ? `<a href="${esc(waLink(c.phone))}" target="_blank" rel="noopener">${esc(c.phone)}</a>` : "—"}</td><td class="num">${c.followups}</td>
-        <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-cl="fu" data-id="${c.id}" title="Count one more follow-up message">+1 follow-up</button> <button class="btn sm" data-cl="quote" data-id="${c.id}">Quote</button> <button class="btn sm ghost" data-cl="edit" data-id="${c.id}">Edit</button></td></tr>`).join("")}</tbody></table></div>`
-      : empty(list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.")}`;
-  $$("[data-cf]", el).forEach((b) => (b.onclick = () => { S.cf = b.dataset.cf; vClients(); }));
-  $("#cl-q").oninput = (e) => { S.cq = e.target.value; clearTimeout(S.cqT); S.cqT = setTimeout(() => { vClients().then(() => { const i = $("#cl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); };
-  $("#cl-p") && ($("#cl-p").onchange = (e) => { S.cp = e.target.value; vClients(); });
+  S.clients = await q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000));
+  drawClients();
+  if (isMgr()) crmAuto().catch(() => {});   // the card stays away until the database part is installed
+}
+function drawClients() {
+  const el = view(), mgr = isMgr(), list = S.clients, f = S.cf, s = (S.cq || "").trim().toLowerCase(), sd = s.replace(/\D/g, ""), pf = S.cp || "", sf = S.csrc || "", df = S.cdue || "", board = S.cview === "board";
+  const base = list.filter((c) => (!pf || (pf === "none" ? !c.person_id : c.person_id === pf)) && (!sf || (c.source || "manual") === sf)
+    && (!s || `${c.name} ${c.business} ${c.email || ""} ${c.city || ""}`.toLowerCase().includes(s) || (sd.length > 3 && c.phone.replace(/\D/g, "").includes(sd))));
+  const DUE = { due: dueNow, new: isNew }, month = todayIST().slice(0, 7);
+  const shown = base.filter((c) => (!f || c.status === f) && (!df || DUE[df](c)));
+  if (df === "due") shown.sort((a, b) => (dueOf(a) < dueOf(b) ? -1 : 1));
+  const cnt = (k) => base.filter((c) => c.status === k).length, won = base.filter((c) => c.status === "continued"), wonM = won.filter((c) => c.continued_at && new Date(c.continued_at).toLocaleDateString("en-CA", { timeZone: IST }).startsWith(month));
+  const page = shown.slice(0, S.cn || CL_PAGE), srcs = Object.keys(SRC).filter((k) => list.some((c) => (c.source || "manual") === k)), sel = (S.csel = S.csel || new Set());
+  const kpi = (k, l, n, cls = "") => `<button type="button" class="card in-kpi ${cls}" data-kpi="${k}" aria-pressed="${df === k}"><b>${n}</b><span>${l}</span></button>`;
+  el.innerHTML = `<div id="crm-auto"></div>
+    <div class="in-kpis crm-kpis">${kpi("due", "To call today", base.filter(dueNow).length, "warn")}${kpi("new", "Not contacted yet", base.filter(isNew).length, "info")}
+      <div class="card in-kpi"><b>${base.filter(isOpen).length}</b><span>Open</span></div><div class="card in-kpi good"><b>${wonM.length}</b><span>Continued this month</span></div></div>
+    <div class="row crm-bar"><input id="cl-q" type="search" value="${esc(S.cq || "")}" placeholder="Search name, phone, city" aria-label="Search clients">
+      ${mgr ? `<select id="cl-p" aria-label="Intern"><option value="">All interns</option><option value="none" ${pf === "none" ? "selected" : ""}>Not assigned (${list.filter((c) => !c.person_id).length})</option>${S.people.map((p) => `<option value="${p.id}" ${pf === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : ""}
+      ${srcs.length > 1 ? `<select id="cl-s" aria-label="Came from"><option value="">All sources</option>${srcs.map((k) => `<option value="${k}" ${sf === k ? "selected" : ""}>${SRC[k]}</option>`).join("")}</select>` : ""}
+      <div class="seg" role="group" aria-label="Layout">${[["list", "List"], ["board", "Board"]].map(([k, l]) => `<button type="button" data-cv="${k}" aria-pressed="${board === (k === "board")}">${l}</button>`).join("")}</div>
+      <span class="grow"></span><button class="btn" id="cl-quote">${ico("receipt")} Quotation</button><button class="btn primary" id="cl-new">${ico("plus")} Add client</button></div>
+    ${board ? "" : `<div class="chips crm-chips"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${base.length}</button>${CST.map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${l} ${cnt(k)}</button>`).join("")}</div>`}
+    ${mgr && !board ? `<div class="row crm-sel" ${sel.size ? "" : "hidden"}><b><span id="cl-n">${sel.size}</span> selected</b><select id="cl-to" aria-label="Give to"><option value="">Share equally in the sales team</option>${S.people.map((p) => `<option value="${p.id}">Give to ${esc(p.name)}</option>`).join("")}</select><button class="btn primary sm" id="cl-give">Assign</button><button class="btn ghost sm" id="cl-clear">Clear</button></div>` : ""}
+    ${!shown.length ? empty(list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.") : board ? clBoard(shown)
+      : `<div class="table-wrap crm-wrap"><table class="in-cl"><thead><tr>${mgr ? `<th><input type="checkbox" id="cl-all" aria-label="Select all shown"></th>` : ""}<th>Client</th><th>Status</th><th>Next follow-up</th>${mgr ? "<th>Intern</th>" : ""}<th>Phone</th><th></th></tr></thead><tbody>
+      ${page.map((c) => `<tr>${mgr ? `<td class="c-pick"><input type="checkbox" data-sel="${c.id}" ${sel.has(c.id) ? "checked" : ""} aria-label="Select ${esc(c.name)}"></td>` : ""}
+        <td class="c-name"><button type="button" class="crm-name" data-cl="open" data-id="${c.id}">${esc(c.name)}</button>${c.business && c.business !== c.name ? `<div class="small muted">${esc(c.business)}</div>` : ""}<div class="crm-tags">${clTags(c)}</div></td>
+        <td class="c-st">${stSelect(c)}</td><td class="c-due">${dueLabel(c)}${c.followups ? `<div class="small muted">${c.followups} follow-up${c.followups > 1 ? "s" : ""}</div>` : ""}</td>
+        ${mgr ? `<td class="small c-who">${c.person_id ? esc(nameOf(c.person_id)) : `<span class="pill bad">Not assigned</span>`}</td>` : ""}
+        <td class="small c-ph">${c.phone ? `<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : "—"}</td>
+        <td class="c-act">${c.phone ? `<a class="btn sm" href="${esc(clHello(c))}" target="_blank" rel="noopener">WhatsApp</a> ` : ""}<button class="btn sm" data-cl="fu" data-id="${c.id}">Follow-up</button> <button class="btn sm ghost" data-cl="quote" data-id="${c.id}">Quote</button></td></tr>`).join("")}</tbody></table></div>
+      ${shown.length > page.length ? `<p style="text-align:center;margin:12px 0"><button class="btn" id="cl-more">Show more (${shown.length - page.length} left)</button></p>` : ""}`}`;
+  const set = (o) => { Object.assign(S, { cn: CL_PAGE }, o); drawClients(); if (mgr && S.crm) drawAuto(); };
+  $$("[data-cf]", el).forEach((b) => (b.onclick = () => set({ cf: b.dataset.cf })));
+  $$("[data-kpi]", el).forEach((b) => (b.onclick = () => set({ cdue: df === b.dataset.kpi ? "" : b.dataset.kpi })));
+  $$("[data-cv]", el).forEach((b) => (b.onclick = () => set({ cview: b.dataset.cv, cf: "" })));
+  $("#cl-q").oninput = (e) => { S.cq = e.target.value; clearTimeout(S.cqT); S.cqT = setTimeout(() => { if (S.tab !== "clients") return; set({}); const i = $("#cl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+  $("#cl-p") && ($("#cl-p").onchange = (e) => set({ cp: e.target.value }));
+  $("#cl-s") && ($("#cl-s").onchange = (e) => set({ csrc: e.target.value }));
+  $("#cl-more") && ($("#cl-more").onclick = () => set({ cn: (S.cn || CL_PAGE) + CL_PAGE }));
   $("#cl-new").onclick = () => clientForm();
   $("#cl-quote").onclick = () => quoteForm();
-  $$("[data-cs]", el).forEach((s) => (s.onchange = async () => { const was = list.find((c) => c.id === s.dataset.cs).status;
-    try { await rpc("in_client_save", { p: { id: s.dataset.cs, status: s.value } }); toast(s.value === "continued" ? "🎉 Continued! Kunal gets a WhatsApp." : "Status updated"); vClients(); } catch (x) { s.value = was; toast(x.message, "error"); } }));
-  $$("[data-cl]", el).forEach((b) => (b.onclick = async () => { const c = list.find((x) => x.id === b.dataset.id);
-    if (b.dataset.cl === "edit") return clientForm(c);
-    if (b.dataset.cl === "quote") return quoteForm(c);
-    if (b.dataset.cl === "fu") formModal({ title: `Follow-up with ${c.name}`, submitLabel: "Save follow-up", fields: [{ key: "note", label: "What did you send or discuss? (optional)", type: "textarea" }],
-      onSave: async (v) => { await rpc("in_client_followup", { p_client: c.id, p_note: v.note || "" }); toast("Follow-up counted"); vClients(); } }); }));
+  const selN = () => { $("#cl-n").textContent = sel.size; $(".crm-sel", el).hidden = !sel.size; };
+  $$("[data-sel]", el).forEach((b) => (b.onchange = () => { b.checked ? sel.add(b.dataset.sel) : sel.delete(b.dataset.sel); selN(); }));
+  $("#cl-all") && ($("#cl-all").onchange = (e) => { shown.forEach((c) => (e.target.checked ? sel.add(c.id) : sel.delete(c.id))); $$("[data-sel]", el).forEach((b) => (b.checked = sel.has(b.dataset.sel))); selN(); });
+  $("#cl-clear") && ($("#cl-clear").onclick = () => { sel.clear(); set({}); });
+  $("#cl-give") && ($("#cl-give").onclick = async (e) => { const to = $("#cl-to").value, ids = [...sel], had = list.filter((c) => sel.has(c.id) && c.person_id && c.person_id !== to).length;
+    if (had && !(await confirmBox(`Assign ${ids.length} clients?`, `${had} of them already belong to an intern and will move.`, "Assign"))) return;
+    e.target.disabled = true; try { const n = await rpc("in_clients_assign", { p_ids: ids, p_person: to || null }); toast(`${n} client${n === 1 ? "" : "s"} assigned`); sel.clear(); vClients(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
+  wireClients(el);
+}
+function clBoard(rows) {
+  return `<div class="crm-board">${CST.map(([k, l]) => { const cs = rows.filter((c) => c.status === k);
+    return `<section aria-label="${esc(l)}"><h3>${l} <span class="muted">${cs.length}</span></h3>${cs.slice(0, 40).map((c) => `<article class="card"><button type="button" class="crm-name" data-cl="open" data-id="${c.id}">${esc(c.name)}</button>
+      ${c.business && c.business !== c.name ? `<div class="small muted">${esc(c.business)}</div>` : ""}<div class="crm-tags">${isOpen(c) || c.next_follow ? dueLabel(c) : ""} ${clTags(c)}</div>${isMgr() ? `<div class="small muted">${c.person_id ? esc(nameOf(c.person_id)) : "Not assigned"}</div>` : ""}${stSelect(c)}</article>`).join("")}
+      ${cs.length > 40 ? `<p class="small muted">${cs.length - 40} more in the list view</p>` : ""}</section>`; }).join("")}</div>`;
+}
+function wireClients(el) {
+  $$("[data-cs]", el).forEach((s) => (s.onchange = async () => { const was = S.clients.find((c) => c.id === s.dataset.cs).status;
+    try { await rpc("in_client_save", { p: { id: s.dataset.cs, status: s.value } }); toast(s.value === "continued" ? "🎉 Continued! Kunal gets a WhatsApp." : "Status updated"); vClients(); if (!isMgr()) chBanner().catch(() => {}); } catch (x) { s.value = was; toast(x.message, "error"); } }));
+  $$("[data-cl]", el).forEach((b) => (b.onclick = () => { const c = S.clients.find((x) => x.id === b.dataset.id), a = b.dataset.cl;
+    if (a === "open") return clientOpen(c);
+    if (a === "quote") return quoteForm(c);
+    if (a === "fu") followForm(c); }));
+}
+function followForm(c) {
+  formModal({ title: `Follow-up with ${c.name}`, submitLabel: "Save follow-up", fields: [{ key: "note", label: "What did you send or discuss? (optional)", type: "textarea", full: true },
+    ...("next_follow" in c ? [{ key: "next", label: "Call again on", type: "date", help: "Leave empty and it comes back in 2 days." }] : [])],
+    onSave: async (v) => { await rpc("in_client_followup", { p_client: c.id, p_note: v.note || "", ...(v.next ? { p_next: v.next } : {}) }); toast("Follow-up saved"); vClients(); } });
+}
+// one client: details, quick actions and everything that happened so far
+async function clientOpen(c) {
+  const row = (l, v) => (v ? `<div><span class="small muted">${l}</span><div>${v}</div></div>` : "");
+  const m = openModal(`<div class="modal-head"><h2>${esc(c.name)}</h2><button class="btn ghost" data-close>Close</button></div><div class="crm-tags">${clTags(c)}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0 14px">${c.phone ? `<a class="btn primary" href="tel:${esc(c.phone)}">Call</a><a class="btn" href="${esc(clHello(c))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}${c.email ? `<a class="btn" href="mailto:${esc(c.email)}">Email</a>` : ""}<button class="btn" data-o="fu">Follow-up</button><button class="btn" data-o="quote">Quote</button><button class="btn ghost" data-o="edit">Edit</button></div>
+    <div class="crm-facts">${row("Status", esc(cst(c.status)[1]))}${row("Next follow-up", dueOf(c) ? dueLabel(c) : "")}${row("Phone", esc(c.phone))}${row("Email", esc(c.email))}${row("Business", esc(c.business))}${row("City", esc(c.city))}${row("Intern", c.person_id ? esc(nameOf(c.person_id)) : "Not assigned")}${row("Arrived on", fmtDate(c.arrive_date))}</div>
+    ${c.notes ? `<h3 style="margin:16px 0 0">Notes</h3><p style="white-space:pre-wrap;margin:4px 0 0">${esc(c.notes)}</p>` : ""}<h3 style="margin:16px 0 0">History</h3><div id="cl-log"><span class="spinner"></span></div>`, { wide: true });
+  $$("[data-o]", m).forEach((b) => (b.onclick = () => ({ fu: followForm, quote: quoteForm, edit: clientForm })[b.dataset.o](c)));
+  const box = $("#cl-log", m);
+  try { const log = await q(sb.from("in_client_log").select("*").eq("client_id", c.id).order("at", { ascending: false }).limit(100));
+    box.innerHTML = log.length ? `<ol class="crm-log">${log.map((l) => `<li><span class="small muted">${new Date(l.at).toLocaleString("en-IN", { timeZone: IST, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${l.by_person ? " · " + esc(nameOf(l.by_person)) : ""}</span><div>${/^(note|followed_up)$/.test(l.status) && l.note ? "" : `<b>${esc(cst(l.status)[1])}</b>${l.note ? " · " : ""}`}${esc(l.note)}</div></li>`).join("")}</ol>` : `<p class="muted small">Nothing recorded yet.</p>`;
+  } catch (x) { box.textContent = x.message; }
+}
+// automation (admin): one switch, how leads are shared, which websites, and leads from before
+async function crmAuto() { S.crm = await rpc("in_crm_state"); if (S.tab === "clients") drawAuto(); }
+function drawAuto() {
+  const box = $("#crm-auto"), a = S.crm; if (!box) return;
+  const wait = AUTO_SRC.filter((k) => a.sources.includes(k)).reduce((n, k) => n + (a.waiting[k] || 0), 0);
+  box.innerHTML = `<details class="card crm-auto" ${S.crmOpen ?? !a.on ? "open" : ""}><summary><span class="pill ${a.on ? "good" : ""}">${a.on ? "On" : "Off"}</span> <b>Automatic leads</b> <span class="small muted">${a.on ? `${a.came_in} came in by themselves in the last 30 days` : "Website leads don't come into the CRM by themselves yet"}</span></summary>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin:12px 0"><button class="btn ${a.on ? "" : "primary"}" id="au-on">${a.on ? "Switch off" : "Switch on"}</button>
+      <label class="row" style="gap:6px"><span class="small">New leads go to</span><select id="au-share" style="width:auto"><option value="turns" ${a.share === "turns" ? "selected" : ""}>The sales team, in equal turns</option><option value="pick" ${a.share === "pick" ? "selected" : ""}>Whoever takes them first</option></select></label></div>
+    <div class="crm-src">${AUTO_SRC.map((k) => `<label class="check"><input type="checkbox" data-src="${k}" ${a.sources.includes(k) ? "checked" : ""}> ${{ website: "Contact form on scale.branditudeglobal.com", branditude: "Contact form on branditudeglobal.com", scale_enquiry: "Plan enquiries and call-back requests on Scale", scale_signup: "New sign-ups on Scale" }[k]}</label>`).join("")}</div>
+    <p class="small" style="margin:12px 0 0"><b>Sales team:</b> ${a.team.length ? a.team.map((t) => `${esc(t.name)} (${t.n}, until ${fmtShort(t.until)})`).join(", ") : "nobody. New leads will wait without an owner."} <button class="btn ghost sm" id="au-team">Change</button></p>
+    ${wait ? `<div class="row crm-wait"><span class="grow"><b>${wait} earlier lead${wait > 1 ? "s are" : " is"} not in the CRM.</b> ${AUTO_SRC.filter((k) => a.waiting[k] && a.sources.includes(k)).map((k) => `${SRC[k]} ${a.waiting[k]}`).join(", ")}</span><button class="btn sm" id="au-in">Bring ${wait > 1 ? "them" : "it"} in</button></div>` : ""}
+    <p class="small muted" style="margin:10px 0 0">Someone already in the CRM isn't added twice: their client gets a note and comes up for a call. No message is sent to the lead.</p></details>`;
+  $("details", box).ontoggle = (e) => (S.crmOpen = e.target.open);
+  const save = async (p, msg) => { try { S.crm = await rpc("in_crm_set", { p }); S.crmOpen = true; toast(msg); } catch (x) { toast(x.message, "error"); } drawAuto(); };
+  $("#au-on").onclick = () => save({ on: !a.on }, a.on ? "Automatic leads are off" : "On. New website leads now come in by themselves.");
+  $("#au-share").onchange = (e) => save({ share: e.target.value }, "Saved");
+  $$("[data-src]", box).forEach((i) => (i.onchange = () => save({ sources: $$("[data-src]", box).filter((x) => x.checked).map((x) => x.dataset.src) }, "Saved")));
+  $("#au-in") && ($("#au-in").onclick = async (e) => { if (!(await confirmBox(`Bring in ${wait} earlier lead${wait > 1 ? "s" : ""}?`, a.share === "turns" ? "They are shared in the sales team and come up for a call today." : "They go to New leads, where the sales team can take them.", "Bring in"))) return;
+    try { const n = await rpc("in_crm_bring_in"); toast(`${n} lead${n === 1 ? "" : "s"} brought in`); vClients(); } catch (x) { toast(x.message, "error"); } });
+  $("#au-team").onclick = () => { const on = a.team.map((t) => t.id);
+    formModal({ title: "Sales team", submitLabel: "Save", values: { ids: on, until: a.team.map((t) => t.until).sort().pop() || addDays(todayIST(), 21) },
+      fields: [{ key: "ids", label: "These interns get new leads", type: "multiselect", options: S.people.map((p) => [p.id, p.name]), full: true }, { key: "until", label: "Until", type: "date", required: true }],
+      onSave: async (v) => { for (const p of S.people) { if (v.ids.includes(p.id)) await rpc("in_sales_team_set", { p_person: p.id, p_on: true, p_until: v.until }); else if (on.includes(p.id)) await rpc("in_sales_team_set", { p_person: p.id, p_on: false }); }
+        toast("Sales team saved"); await crmAuto(); } }); };
 }
 function clientForm(c) {
-  const mgr = isMgr();
-  formModal({ title: c ? c.name : "Add client", submitLabel: "Save", values: c || { arrive_date: todayIST(), status: "validated", person_id: myId() || "" },
+  const mgr = isMgr(), full = !S.clients?.length || "source" in S.clients[0];
+  formModal({ title: c ? c.name : "Add client", submitLabel: "Save", values: c || { arrive_date: todayIST(), status: "validated", person_id: myId() || "", source: "" },
     fields: [{ key: "name", label: "Client name", required: true }, { key: "business", label: "Business / company" }, { key: "phone", label: "Phone number", type: "tel" },
-      { key: "status", label: "Current status", type: "select", options: CST.map(([k, l]) => [k, l]) }, { key: "arrive_date", label: "Client arrived on", type: "date" },
+      ...(full ? [{ key: "email", label: "Email", type: "email" }, { key: "city", label: "City" }, { key: "source", label: "Came from", type: "select", options: [...(c ? [] : [["", "Choose"]]), ...Object.entries(SRC).filter(([k]) => !AUTO_SRC.includes(k) || c?.source === k)] }] : []),
+      { key: "status", label: "Current status", type: "select", options: CST.map(([k, l]) => [k, l]) }, ...(full ? [{ key: "next_follow", label: "Next follow-up", type: "date", help: "Empty: set by itself from the status." }] : []), { key: "arrive_date", label: "Client arrived on", type: "date" },
       ...(mgr ? [{ key: "person_id", label: "Assigned to intern", type: "select", options: [["", "Not assigned"], ...S.people.map((p) => [p.id, p.name])] },
         { key: "group_id", label: "Group", type: "select", options: [["", "No group"], ...S.groups.map((g) => [g.id, grpLabel(g.id)])] }] : []),
       { key: "notes", label: "Notes", type: "textarea", full: true }],
-    onSave: async (v) => { await rpc("in_client_save", { p: { ...(c ? { id: c.id } : {}), ...v } }); toast(c ? "Saved" : "Client added"); if (S.tab === "clients") vClients(); else redraw(); } });
+    onSave: async (v) => {
+      const k = String(v.phone || "").replace(/\D/g, "").slice(-10), dup = !c && k.length === 10 && (S.clients || []).find((x) => x.phone.replace(/\D/g, "").slice(-10) === k);
+      if (dup) throw new Error(`This number is already in the CRM: ${dup.name}`);
+      if (c && v.next_follow === c.next_follow) delete v.next_follow;   // unchanged: let a new status move the date
+      await rpc("in_client_save", { p: { ...(c ? { id: c.id } : {}), ...v } }); toast(c ? "Saved" : "Client added"); if (S.tab === "clients") vClients(); else redraw(); } });
 }
 
 /* ---------------------------------------------------------------- Quotation (live prices from scale.branditudeglobal.com) on the Branditude letterhead */
@@ -809,7 +910,7 @@ async function vTeam(el) {
   $("#tm-xl").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importSheet(f); };
   $$("[data-tm]", el).forEach((b) => (b.onclick = () => { const a = b.dataset.tm;
     if (a === "edit") return personForm(list.find((p) => p.id === b.dataset.id));
-    if (a === "clients") { S.cp = b.dataset.id; S.cf = ""; return go("clients"); }
+    if (a === "clients") { S.cp = b.dataset.id; S.cf = S.cdue = S.csrc = ""; return go("clients"); }
     newTask({ to: b.dataset.id }); }));
 }
 function personForm(p) {
@@ -976,7 +1077,10 @@ async function buildAlerts() {
   tasks.filter((t) => t.created_at.slice(0, 10) >= wk && t.status === "todo").forEach((t) => out.push(["info", "🆕", `New task: “${t.title}”${t.due_date ? ` (due ${fmtShort(t.due_date)})` : ""}`, "tasks"]));
   reps.filter((r) => r.status === "returned").forEach((r) => out.push(["bad", "📝", `Your report for ${fmtShort(r.day)} was sent back${r.comment ? ": " + r.comment : ""}`, "reports"]));
   if (!reps.some((r) => r.day === d) && new Date().toLocaleTimeString("en-GB", { timeZone: IST }) > "17:00") out.push(["warn", "📝", "Send today's daily report before you leave", "today"]);
-  clients.filter((c) => !["continued", "dropped"].includes(c.status) && (Date.now() - new Date(c.status_at)) / 864e5 >= 3).forEach((c) => out.push(["warn", "📞", `Follow up with ${c.name}: no update for ${Math.floor((Date.now() - new Date(c.status_at)) / 864e5)} days`, "clients"]));
+  clients.filter((c) => AUTO_SRC.includes(c.source) && isNew(c)).forEach((c) => out.push(["bad", "🔔", `New lead: ${c.name}${c.business && c.business !== c.name ? ` (${c.business})` : ""}. Call within 15 minutes`, "clients"]));
+  const due = clients.filter((c) => dueNow(c) && !(AUTO_SRC.includes(c.source) && isNew(c))).sort((a, b) => again(b) - again(a) || (dueOf(a) < dueOf(b) ? -1 : 1));
+  due.slice(0, 5).forEach((c) => out.push(["warn", "📞", `Follow up with ${c.name}${again(c) ? ": they contacted us again" : ""}`, "clients"]));
+  if (due.length > 5) out.push(["warn", "📞", `${due.length - 5} more clients to follow up today`, "clients"]);
   return out;
 }
 async function alertBadge() {
@@ -993,26 +1097,26 @@ async function vAlerts() {
 /* ---------------------------------------------------------------- Feedback */
 const FBK = { praise: ["👏 Well done", "good"], improve: ["🛠 To improve", "warn"], note: ["📌 Note", "info"] };
 const fbWhen = (t) => new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
-/* ---------------------------------------------------------------- Website leads: the contact form on every sales page.
+/* ---------------------------------------------------------------- New leads: website leads without an owner.
    Interns on the sales challenge pick a lead (first come, first served); it becomes their client and counts in the challenge. */
 async function vLeads() {
   const el = view(), r = await rpc("in_leads");
-  if (!r.allowed) { el.innerHTML = `<div class="card"><p>Website leads are open to the sales challenge team.</p></div>`; return; }
+  if (!r.allowed) { el.innerHTML = `<div class="card"><p>New leads are open to the sales challenge team.</p></div>`; return; }
   const ago = (t) => { const m = Math.round((Date.now() - new Date(t)) / 6e4); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
   const open = r.leads.filter((l) => l.status === "new"), mine = r.leads.filter((l) => l.status !== "new" && (r.mgr || l.taken_by === myId()));
   const card = (l) => `<article class="card" style="padding:12px 14px;margin-bottom:8px">
-    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>#${l.no} · ${esc(l.name)}${l.business ? " · " + esc(l.business) : ""}</b><span class="small muted">${ago(l.created_at)}</span></div>
-    <p class="small" style="margin:4px 0">${l.need ? `<span class="pill info">${esc(l.need)}</span> ` : ""}${l.city ? esc(l.city) + " · " : ""}<span class="num">${esc(l.phone)}</span></p>
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(l.name)}${l.business ? " · " + esc(l.business) : ""}</b><span class="small muted">${ago(l.created_at)}</span></div>
+    <p class="small" style="margin:4px 0">${l.source && l.source !== "website" ? `<span class="tag">${esc(SRC[l.source] || l.source)}</span> ` : ""}${l.need ? `<span class="pill info">${esc(l.need)}</span> ` : ""}${l.city ? esc(l.city) + " · " : ""}<span class="num">${esc(l.phone)}</span></p>
     ${l.message ? `<p class="small muted" style="white-space:pre-wrap;margin:4px 0">${esc(l.message)}</p>` : ""}
     ${l.status === "new" ? `<button class="btn primary sm" data-take="${l.id}">Take this lead</button>`
       : `<p class="small" style="margin:6px 0 0">${l.taken_name ? `Taken by <b>${esc(l.taken_name)}</b> · ` : ""}${l.taken_at ? ago(l.taken_at) : ""}
          ${l.taken_by === myId() ? ` · <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${l.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${l.name}, this is ${S.me.person?.name || "the Branditude team"} from Branditude. You asked about ${l.need || "our software"} on our website. When is a good time for a quick 10-minute demo?`)}">WhatsApp</a> <a class="btn sm" href="tel:${esc(l.phone)}">Call</a>` : ""}</p>`}
   </article>`;
-  el.innerHTML = `<div class="card" style="margin-bottom:12px"><h2 style="margin:0 0 4px">Website leads</h2><p class="small muted" style="margin:0">People who filled "Contact us" on our website. Take one and it becomes your client, so it counts in your sales challenge. First come, first served: call or WhatsApp within 15 minutes.</p></div>
-    <h3>Open leads (${open.length})</h3>${open.length ? open.map(card).join("") : `<p class="muted">No open leads right now. New ones appear here as soon as someone fills the form.</p>`}
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><h2 style="margin:0 0 4px">New leads</h2><p class="small muted" style="margin:0">People who contacted us and have no intern yet. Take one and it becomes your client, so it counts in your sales challenge. First come, first served: call or WhatsApp within 15 minutes.</p></div>
+    <h3>Open leads (${open.length})</h3>${open.length ? open.map(card).join("") : `<p class="muted">No open leads right now. When leads are shared in turns, yours are already in the CRM.</p>`}
     <h3 style="margin-top:18px">${r.mgr ? "Taken leads" : "My leads"} (${mine.length})</h3>${mine.map(card).join("") || `<p class="muted">None yet.</p>`}`;
   $$("[data-take]", el).forEach((b) => (b.onclick = async () => { b.disabled = true;
-    try { await rpc("in_lead_take", { p_lead: b.dataset.take }); toast("Lead is yours. It's in your Clients too."); vLeads(); } catch (x) { toast(x.message, "error"); vLeads(); } }));
+    try { await rpc("in_lead_take", { p_lead: b.dataset.take }); toast("Lead is yours. It's in your CRM too."); vLeads(); } catch (x) { toast(x.message, "error"); vLeads(); } }));
 }
 async function vFeedback() {
   const el = view(), mgr = isMgr(), me = myId();
