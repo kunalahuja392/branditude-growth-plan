@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6f1e9">
+<link rel="icon" type="image/png" href="/assets/icons/favicon-64.png">
+<title>Get your loyalty card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/app.css">
+<!-- A shop's "Get your loyalty card" QR opens this page (join.html?s=<code>). Customers ask for a card here.
+     Shows the shop's name only: no prices, no links to other pages. -->
+<style>
+body{background:var(--bg,#f6f1e9);margin:0}
+.jw{max-width:440px;margin:0 auto;padding:28px 18px 40px}
+.jh{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.jlogo{width:54px;height:54px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:26px;overflow:hidden;box-shadow:0 6px 16px -8px rgba(60,35,10,.5);flex:none}
+.jlogo img{width:100%;height:100%;object-fit:cover}
+.jh h1{font:800 22px/1.15 "Bricolage Grotesque",sans-serif;margin:0}.jh p{margin:2px 0 0;color:var(--muted,#766f60);font-size:14px}
+.jc{background:#fff;border-radius:20px;padding:18px 16px}
+.jc h2{font:800 19px "Bricolage Grotesque",sans-serif;margin:0 0 4px}.jc>p{margin:0 0 14px;color:var(--muted,#766f60);font-size:14.5px}
+.jc .field{margin-bottom:12px}.jc .btn{width:100%;justify-content:center}
+.jmsg{border-radius:16px;padding:16px;font-size:15px;line-height:1.5;text-align:center}
+.jmsg b{display:block;font:800 19px "Bricolage Grotesque",sans-serif;margin-bottom:4px}
+.jmsg.ok{background:#e7f6ec;color:#0f4d27}.jmsg.wait{background:#fff6e0;color:#6a4a00}.jmsg.no{background:#fde8e8;color:#7a1f1f}
+.jerr{color:#b42318;font-size:14px;margin:0 0 10px;min-height:1em}
+.jfine{font-size:12.5px;color:var(--muted,#766f60);text-align:center;margin-top:14px}
+</style>
+</head>
+<body>
+<main class="jw" id="j" aria-live="polite"><div class="jc"><p>Loading…</p></div></main>
+<script type="module">
+import { sb } from "./assets/js/sb.js";
+import { $, esc } from "./assets/js/ui.js";
+const code = new URLSearchParams(location.search).get("s") || "", el = $("#j"), KEY = "bgp_req_" + code.slice(0, 12);
+const head = (i) => `<div class="jh"><div class="jlogo" aria-hidden="true">${i.logo ? `<img src="${esc(i.logo)}" alt="">` : "🎟️"}</div><div><h1>${esc(i.business || "Loyalty card")}</h1><p>${esc(i.card || "Loyalty card")}</p></div></div>`;
+const msg = (i, kind, title, txt) => (el.innerHTML = head(i) + `<div class="jmsg ${kind}"><b>${title}</b>${txt}</div>`);
+const openCard = (t) => location.replace("c.html?t=" + encodeURIComponent(t));
+let info = {};
+async function poll(req) {
+  const { data: s } = await sb.rpc("card_request_status", { p_req: req });
+  if (s?.status === "approved" && s.token) { try { localStorage.removeItem(KEY); } catch {} return openCard(s.token); }
+  if (s?.status === "rejected") { try { localStorage.removeItem(KEY); } catch {} return msg(info, "no", "The shop couldn't give a card this time", "Please ask at the counter."); }
+  if (s?.status === "pending") { msg(info, "wait", "Sent to the shop ⏳", "Your card will open here as soon as they approve it. You can keep this page open, or ask at the counter."); setTimeout(() => poll(req), 8000); return; }
+  try { localStorage.removeItem(KEY); } catch {} form();
+}
+function form(err = "") {
+  el.innerHTML = head(info) + `<form class="jc" id="jf" novalidate><h2>Get your loyalty card</h2><p>${info.auto ? "Fill this in and your card opens straight away." : "Fill this in and the shop will approve your card."}</p>
+    <div class="field"><label for="jn">Your name</label><input id="jn" autocomplete="name" required maxlength="80"></div>
+    <div class="field"><label for="jp">Mobile number</label><input id="jp" type="tel" inputmode="tel" autocomplete="tel" required placeholder="10-digit mobile number"></div>
+    <div class="field"><label for="jb">Birthday (optional)</label><input id="jb" type="date" max="${new Date().toISOString().slice(0, 10)}"><span class="hint">For a birthday treat.</span></div>
+    <div class="field"><label for="je">Email (optional)</label><input id="je" type="email" autocomplete="email"></div>
+    <p class="jerr" id="jx" role="alert">${esc(err)}</p><button class="btn primary" type="submit">${info.auto ? "Get my card" : "Send request"}</button>
+    <p class="jfine">Your details go only to ${esc(info.business || "this shop")}.</p></form>`;
+  $("#jf").onsubmit = async (e) => {
+    e.preventDefault(); const b = e.submitter || $("#jf button"); b.disabled = true; $("#jx").textContent = "";
+    const { data: r, error } = await sb.rpc("card_request", { p_code: code, p_name: $("#jn").value, p_phone: $("#jp").value, p_birthday: $("#jb").value || null, p_email: $("#je").value || null });
+    b.disabled = false;
+    if (error) { $("#jx").textContent = "Couldn't send. Check your internet and try again."; return; }
+    if (r.status === "bad") { $("#jx").textContent = r.error || "Check your details"; return; }
+    if (r.status === "approved" && r.token) return openCard(r.token);
+    if (r.status === "pending") { try { localStorage.setItem(KEY, r.req); } catch {} return poll(r.req); }
+    if (r.status === "exists") return msg(info, "wait", "This number already has a card here", "Please ask at the counter and they'll help you.");
+    if (r.status === "wait") return msg(info, "wait", "Please ask at the counter", "This number can't send another request just yet.");
+    if (r.status === "busy") return msg(info, "wait", "Lots of requests right now", "Please try again in a little while, or ask at the counter.");
+    return msg(info, "no", "Cards aren't being given by QR right now", "Please ask at the counter.");
+  };
+}
+(async () => {
+  if (code.length < 8) return (el.innerHTML = `<div class="jmsg no"><b>This QR looks incomplete</b>Please ask at the counter.</div>`);
+  const { data, error } = await sb.rpc("card_request_info", { p_code: code });
+  if (error) return (el.innerHTML = `<div class="jmsg no"><b>Couldn't open</b>Check your internet and scan again.</div>`);
+  info = data || {};
+  if (info.status !== "open") return (el.innerHTML = `<div class="jmsg no"><b>Cards aren't being given by QR right now</b>Please ask at the counter.</div>`);
+  let req = ""; try { req = localStorage.getItem(KEY) || ""; } catch {}
+  req ? poll(req) : form();
+})();
+</script>
+</body>
+</html>

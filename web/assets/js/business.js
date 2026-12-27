@@ -527,7 +527,7 @@ const valLabel = (t) => (t === "percent" ? "Percent" : t === "flat" ? "Amount �
 VIEWS.loyalty = () => {
   if (!LD) LD = draftFrom(); const d = LD, N = d.stamps, L = compiled(), used = new Set(d.mids.map((r) => r.visit_no));
   const holders = D.customers.filter((c) => c.stamps > 0 || c.cards_completed || c.card_started || +c.points > 0).sort((a, b) => b.stamps - a.stamps || (b.points || 0) - (a.points || 0));
-  const tabs = [["counter", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["selfin", "Self check-in QR"], ["msgs", "Messages & reminders"], ["coupons", "Coupons"]];
+  const tabs = [["counter", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["join", "Card request QR"], ["selfin", "Self check-in QR"], ["msgs", "Messages & reminders"], ["coupons", "Coupons"]];
   if (!tabs.some((t) => t[0] === LYT)) LYT = "counter";
   const top = head("Loyalty card", "Everything for your loyalty card is on this page: giving cards, stamps, points, scratch cards, rewards, coupons, messages and reminders.",
     `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Give a new card</button>`) + `
@@ -535,9 +535,10 @@ VIEWS.loyalty = () => {
   <div class="tabs ly-tabs" role="tablist" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${LYT === k}" data-lyt="${k}">${l}</button>`).join("")}</div>`;
   if (LYT === "msgs") return top + `<div id="ly-msgs"><div class="loading"><span class="spinner"></span></div></div>`;
   if (LYT === "scratch") return top + `<div id="ly-scratch"><div class="loading"><span class="spinner"></span></div></div>`;
+  if (LYT === "join") return top + `<div id="ly-join"><div class="loading"><span class="spinner"></span></div></div>`;
   if (LYT === "selfin") return top + `<div id="ly-selfin"><div class="loading"><span class="spinner"></span></div></div>`;
   if (LYT === "coupons") return top + lyCoupons();
-  if (LYT === "counter") return top + lyNextStep(holders) + lyCounter() + `
+  if (LYT === "counter") return top + `<div id="ly-reqwait"></div>` + lyNextStep(holders) + lyCounter() + `
   <div class="card" style="margin-top:16px"><div class="card-head"><h2>Card holders</h2><span class="muted small">${holders.length}</span></div>${holders.length ? `<div class="list">${holders.slice(0, 60).map((c) => { const st = Math.min(c.stamps, D.prog.stamps), nx = nextReward(st, D.prog, D.rewards);
     return `<div class="item"><div class="grow"><b>${esc(c.name)}</b><span class="muted small">${ptsOn() ? `⭐ ${nfmt(c.points || 0)} pts${loyOn() ? " · " : ""}` : ""}${!loyOn() ? "" : nx ? (nx.visit === st + 1 ? "Next visit: " : `Visit ${nx.visit}: `) + esc(rwLabel(nx.r)) : "Card complete"}${c.cards_completed ? ` · ${c.cards_completed} completed` : ""}</span>${loyOn() ? `<div class="bar" style="margin-top:6px;max-width:280px"><i style="width:${Math.round((st / D.prog.stamps) * 100)}%"></i></div>` : ""}</div>${loyOn() ? `<span class="num small">${st}/${D.prog.stamps}</span>` : ""}<button class="btn sm" data-a="card" data-id="${c.id}">View card</button></div>`; }).join("")}</div>` : `<div class="empty">No card holders yet. Tap <b>Give a new card</b> to add your first one.</div>`}</div>`;
   const kind = lyKind();
@@ -598,6 +599,44 @@ function lyNextStep(holders) {
 let SCP = null;
 const SC_TYPES = [["percent", "% off"], ["flat", "₹ off"], ["free", "Free item"], ["points", "Bonus points"], ["none", "Better luck next time"]];
 // Self check-in: customers scan the shop's QR to add their own visit (26 Dec 2026)
+// Card request QR: customers scan it, fill in their details and ask for a card; the owner approves, or lets everyone in (27 Dec 2026)
+const jnUrl = () => `${location.origin}/join.html?s=${encodeURIComponent(D.prog.req_code || "")}`;
+async function lyReqWait() {
+  const el = $("#ly-reqwait"); if (!el || !D.prog?.req_enabled) return;
+  const n = (await q(sb.from("card_requests").select("id").eq("business_id", BID).eq("status", "pending")).catch(() => [])).length;
+  if (n && $("#ly-reqwait")) $("#ly-reqwait").innerHTML = `<div class="banner" style="margin-bottom:16px"><p><b>${n} card request${n === 1 ? "" : "s"} waiting for you.</b> Customers asked for a card by scanning your QR.</p><button class="btn sm primary" id="ly-reqgo">Review requests</button></div>`;
+  const go = $("#ly-reqgo"); if (go) go.onclick = () => { LYT = "join"; render(); };
+}
+async function lyJoin() {
+  const el = $("#ly-join"); if (!el) return; const P = D.prog, on = !!P.req_enabled && !!P.req_code;
+  const rows = await q(sb.from("card_requests").select("id,name,phone,birthday,email,status,customer_id,created_at,decided_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(60)).catch(() => []);
+  const pend = rows.filter((r) => r.status === "pending"), done = rows.filter((r) => r.status !== "pending").slice(0, 12), cw = canWrite() ? "" : "disabled";
+  el.innerHTML = `
+  ${pend.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Waiting for your approval</h2><span class="pill warn">${pend.length}</span></div><div class="list">${pend.map((r) => `
+    <div class="item"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${prettyPhone(r.phone)}${r.birthday ? " · birthday " + fmtDate(r.birthday) : ""}${r.email ? " · " + esc(r.email) : ""} · asked ${ago(r.created_at)}</span></div>
+      <button class="btn sm primary" data-a="jn-ok" data-id="${r.id}" ${cw}>Approve card</button><button class="btn sm ghost" data-a="jn-no" data-id="${r.id}" ${cw}>Turn down</button></div>`).join("")}</div></div>` : ""}
+  <div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Customers ask for a card by QR</h2><span class="pill ${on ? "good" : ""}">${on ? "On" : "Off"}</span></div>
+    <p class="muted small" style="margin-top:0">For <b>new customers</b>. They scan this QR, type their name and mobile number (birthday and email are optional), and ask for a loyalty card. It isn't the Self check-in QR, which adds a visit for someone who already has a card.</p>
+    <label class="check" style="margin:8px 0"><input type="checkbox" id="jn-on" ${P.req_enabled ? "checked" : ""} ${cw}> Let customers ask for a card by scanning the QR</label>
+    <label class="check" style="margin:8px 0"><input type="checkbox" id="jn-auto" ${P.req_auto ? "checked" : ""} ${cw}> Allow everyone: give the card straight away, no approval needed</label>
+    <button class="btn primary" data-a="jn-save" style="margin-top:8px" ${cw}>Save</button>
+    <div class="note" style="margin-top:14px"><b>How it stays safe:</b> a number that's already your customer gets no second card, and the person who typed it sees nothing of the existing one (they're asked to come to the counter). One open request per number; a turned-down number can ask again after 24 hours. If the QR gets shared outside the shop, tap <b>Replace QR</b> and the old one stops working. No message is sent by itself: after approving, use <b>Copy and open WhatsApp</b> to send the card link.</div></div>
+  ${on ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Your "Get your loyalty card" QR</h2></div>
+    <div class="row" style="gap:20px;align-items:center;flex-wrap:wrap"><div id="jn-qr" class="si-qr" aria-label="Get your loyalty card QR"></div>
+      <div class="grow"><p style="margin-top:0"><b>Print it for the counter, the menu or the door.</b> The printout says "Get your loyalty card", so it isn't confused with the Self check-in QR.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="jn-print">🖨️ Print QR</button><button class="btn" data-a="jn-copy">${ico("copy")} Copy link</button><button class="btn ghost" data-a="jn-new" ${cw}>Replace QR</button></div></div></div></div>` : ""}
+  <div class="card"><div class="card-head"><h2>Recent requests</h2><span class="muted small">latest 12</span></div>${done.length ? `<div class="list">${done.map((r) => `
+    <div class="item"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${prettyPhone(r.phone)} · ${fmtDT(r.decided_at || r.created_at)}</span></div>
+      ${r.status === "approved" ? `<span class="pill good">Card given</span>${r.customer_id ? `<button class="btn sm" data-a="jn-send" data-id="${r.customer_id}">Send card</button>` : ""}` : `<span class="pill">Turned down</span>`}</div>`).join("")}</div>` : `<p class="muted small">No requests yet.</p>`}</div>`;
+  if (on && window.QRCode) new QRCode($("#jn-qr"), { text: jnUrl(), width: 170, height: 170, colorDark: "#16203a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+}
+function jnPrint() {
+  const img = $("#jn-qr img")?.src || $("#jn-qr canvas")?.toDataURL(); if (!img) return;
+  const w = open("", "_blank"); if (!w) return toast("Allow pop-ups to print", "bad");
+  w.document.write(`<!doctype html><title>Get your loyalty card</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px}h1{font-size:40px;margin:0 0 6px}h2{font-size:30px;margin:0 0 8px}p{font-size:20px;color:#444;margin:0 0 24px}img{width:340px;height:340px;image-rendering:pixelated}small{display:block;margin-top:24px;color:#777;font-size:14px}</style>
+    <h1>${esc(D.biz.name)}</h1><h2>Get your loyalty card</h2><p>Scan with your phone camera and fill in your name and mobile number</p><img src="${img}" alt=""><small>${D.prog.req_auto ? "Your card opens straight away." : "The shop approves your card, then it opens on your phone."}</small><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+}
 const siUrl = () => `${location.origin}/c.html?in=${encodeURIComponent(D.prog.selfin_code || "")}`;
 async function lySelfin() {
   const el = $("#ly-selfin"); if (!el) return; const P = D.prog, on = !!P.selfin_enabled && !!P.selfin_code;
@@ -780,6 +819,8 @@ after.loyalty = () => {
   $$('input[name="ly-kind"]').forEach((r) => (r.onchange = () => lySetKind(r.value).catch((e) => { toast(e.message || "Couldn't save", "bad"); render(); })));
   if (LYT === "scratch") return lyScratch();
   if (LYT === "selfin") return lySelfin();
+  if (LYT === "join") return lyJoin();
+  if (LYT === "counter") return lyReqWait();
   if (LYT === "msgs") { lyMsgs(); $("#ly-msgs").addEventListener("change", (e) => { if (e.target.matches('[data-am="enabled"]')) e.target.closest("[data-auto]").querySelector('[data-a="am-save"]').click(); }); return; }
   const qi = $("#ly-q"); if (qi) { qi.focus(); const n = qi.value.length; qi.setSelectionRange(n, n);
     qi.oninput = () => { LQ = qi.value; $("#ly-res").innerHTML = lyResults(lyFind(LQ), LQ.replace(/\D/g, "")); };
@@ -1675,6 +1716,17 @@ document.addEventListener("click", async (e) => {
         await q(sb.rpc("save_points", { p_business: BID, p: v })); await reload("loyalty"); toast("Points saved ⭐"); render(); break; }
       case "sc-add": scRead(); SCP.push({ type: "percent", value: 10, label: "", weight: 1, active: true }); lyScratch(); break;
       case "sc-del": scRead(); SCP.splice(+id, 1); lyScratch(); break;
+      case "jn-save": { const r = await q(sb.rpc("save_card_request", { p_business: BID, p: { enabled: $("#jn-on").checked, auto: $("#jn-auto").checked } }));
+        Object.assign(D.prog, { req_enabled: r.enabled, req_auto: r.auto, req_code: r.code }); toast(r.enabled ? (r.auto ? "On: everyone gets a card straight away. Print the QR." : "On: requests wait for your approval. Print the QR.") : "Saved (off)"); lyJoin(); break; }
+      case "jn-new": if (!(await confirmBox("Replace the QR?", "The old \"Get your loyalty card\" QR stops working straight away. Print the new one.", "Replace QR"))) break;
+        { const r = await q(sb.rpc("save_card_request", { p_business: BID, p: { new_code: true } })); D.prog.req_code = r.code; toast("New QR ready. Print it."); lyJoin(); } break;
+      case "jn-print": jnPrint(); break;
+      case "jn-copy": copy(jnUrl(), "Card request link"); break;
+      case "jn-ok": { const r = await q(sb.rpc("card_request_decide", { p_business: BID, p_id: id, p_ok: true })); await reload("customers");
+        const c = D.customers.find((x) => x.id === r.id); toast("Card given"); lyJoin(); if (c) cardReady(c); break; }
+      case "jn-no": if (!(await confirmBox("Turn down this request?", "No card is given. They can ask again after 24 hours.", "Turn down"))) break;
+        await q(sb.rpc("card_request_decide", { p_business: BID, p_id: id, p_ok: false })); toast("Turned down"); lyJoin(); break;
+      case "jn-send": { const c = D.customers.find((x) => x.id === id); if (c) cardReady(c); else toast("Customer not found", "bad"); break; }
       case "si-save": { const r = await q(sb.rpc("save_selfin", { p_business: BID, p: { enabled: $("#si-on").checked, hours: +$("#si-hours").value, approve: $("#si-ok").checked } }));
         Object.assign(D.prog, { selfin_enabled: r.enabled, selfin_hours: r.hours, selfin_approve: r.approve, selfin_code: r.code }); toast(r.enabled ? "Self check-in is on. Print the QR for your counter." : "Saved (off)"); lySelfin(); break; }
       case "si-new": if (!(await confirmBox("Change the QR?", "The old QR stops working straight away. Print the new one and put it on the counter.", "Change QR"))) break;
