@@ -447,16 +447,30 @@ document.addEventListener("click", async (e) => {
 const redraw = () => VIEWS()[S.tab]?.().catch((e) => toast(e.message, "error"));
 
 /* ---------------------------------------------------------------- Clients */
+// Latest leads: when each lead reached us, so new ones are contacted first. A website lead counts from when the form was filled, not from when it was taken;
+// a client added by hand counts from when it was added, or from the end of its "arrived on" day if that is earlier.
+const LATEST = [["", "All leads"], ["today", "Came today"], ["day", "Last 24 hours"]];
+const dayIST = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: IST });
+const cameAt = (c) => new Date(S.leadAt?.[c.id] || (c.arrive_date && c.arrive_date < dayIST(c.created_at) ? c.arrive_date + "T23:59:59+05:30" : c.created_at));
+const isLatest = (c, k) => !k || (k === "today" ? dayIST(cameAt(c)) === todayIST() : Date.now() - cameAt(c) < 864e5);
+const latestSeg = (list) => `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><b class="small">Latest leads</b><div class="seg" role="group" aria-label="Latest leads">${LATEST.map(([k, l]) => `<button type="button" data-late="${k}" aria-pressed="${(S.clate || "") === k}">${l}${k ? ` ${list.filter((c) => isLatest(c, k)).length}` : ""}</button>`).join("")}</div></div>`;
+const noLatest = () => `No leads ${S.clate === "today" ? "came today" : "in the last 24 hours"}${S.cf || S.cq || S.cp ? " with these filters" : ""}.`;
+async function loadClients() {
+  const [list, web] = await Promise.all([q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000)), S.leadsOk ? rpc("in_leads").catch(() => null) : null]);
+  S.leadAt = Object.fromEntries((web?.leads || []).filter((l) => l.client_id).map((l) => [l.client_id, l.created_at]));
+  return (S.clients = list);
+}
 async function vClients() {
   const el = view(), mgr = isMgr();
-  const list = await q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000));
-  S.clients = list;
+  const list = await loadClients();
   const f = S.cf, s = (S.cq || "").toLowerCase(), pf = S.cp || "";
-  const shown = list.filter((c) => (!f || c.status === f) && (!pf || c.person_id === pf) && (!s || `${c.name} ${c.phone} ${c.business}`.toLowerCase().includes(s)));
+  const shown = list.filter((c) => (!f || c.status === f) && (!pf || c.person_id === pf) && (!s || `${c.name} ${c.phone} ${c.business}`.toLowerCase().includes(s)) && isLatest(c, S.clate));
+  if (S.clate) shown.sort((a, b) => cameAt(b) - cameAt(a));
   const cnt = (k) => list.filter((c) => c.status === k).length, fu = list.reduce((t, c) => t + (c.followups || 0), 0);
   el.innerHTML = `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:8px;flex-wrap:wrap"><input id="cl-q" type="search" value="${esc(S.cq || "")}" placeholder="Search name or phone" style="width:220px">
       ${mgr ? `<select id="cl-p" style="width:auto" aria-label="Intern"><option value="">All interns</option>${S.people.map((p) => `<option value="${p.id}" ${pf === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : ""}</div>
       <div class="row" style="gap:8px"><button class="btn" id="cl-quote">${ico("receipt")} Quotation</button><button class="btn primary" id="cl-new">${ico("plus")} Add client</button></div></div>
+    ${latestSeg(list)}
     <div class="chips" style="margin-bottom:12px"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${list.length}</button>${CST.map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${k === "followed_up" ? `Followed up [${fu} msgs]` : l} ${cnt(k)}</button>`).join("")}</div>
     ${shown.length ? `<div class="table-wrap"><table class="in-cl"><thead><tr><th>Sr</th><th>Client</th><th>Status</th><th>Arrived</th><th>Intern</th><th>Phone</th><th class="num">Follow-ups</th><th></th></tr></thead><tbody>
       ${shown.map((c) => `<tr><td class="num">${c.sr}</td><td><b>${esc(c.name)}</b>${c.business ? `<br><span class="small muted">${esc(c.business)}</span>` : ""}${c.group_id ? `<br><span class="small muted">${esc(grpLabel(c.group_id))}</span>` : ""}</td>
@@ -464,8 +478,9 @@ async function vClients() {
         <td class="small">${fmtShort(c.arrive_date)}</td><td class="small">${esc(nameOf(c.person_id))}</td>
         <td class="small">${c.phone ? `<a href="${esc(waLink(c.phone))}" target="_blank" rel="noopener">${esc(c.phone)}</a>` : "—"}</td><td class="num">${c.followups}</td>
         <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-cl="fu" data-id="${c.id}" title="Count one more follow-up message">+1 follow-up</button> <button class="btn sm" data-cl="quote" data-id="${c.id}">Quote</button> <button class="btn sm ghost" data-cl="edit" data-id="${c.id}">Edit</button></td></tr>`).join("")}</tbody></table></div>`
-      : empty(list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.")}`;
+      : empty(list.length && S.clate ? noLatest() : list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.")}`;
   $$("[data-cf]", el).forEach((b) => (b.onclick = () => { S.cf = b.dataset.cf; vClients(); }));
+  $$("[data-late]", el).forEach((b) => (b.onclick = () => { S.clate = b.dataset.late; vClients(); }));
   $("#cl-q").oninput = (e) => { S.cq = e.target.value; clearTimeout(S.cqT); S.cqT = setTimeout(() => { vClients().then(() => { const i = $("#cl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); };
   $("#cl-p") && ($("#cl-p").onchange = (e) => { S.cp = e.target.value; vClients(); });
   $("#cl-new").onclick = () => clientForm();
@@ -809,7 +824,7 @@ async function vTeam(el) {
   $("#tm-xl").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importSheet(f); };
   $$("[data-tm]", el).forEach((b) => (b.onclick = () => { const a = b.dataset.tm;
     if (a === "edit") return personForm(list.find((p) => p.id === b.dataset.id));
-    if (a === "clients") { S.cp = b.dataset.id; S.cf = ""; return go("clients"); }
+    if (a === "clients") { S.cp = b.dataset.id; S.cf = S.clate = ""; return go("clients"); }
     newTask({ to: b.dataset.id }); }));
 }
 function personForm(p) {
