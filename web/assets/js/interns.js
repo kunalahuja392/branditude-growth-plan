@@ -464,8 +464,21 @@ function dueLabel(c) {
 const clTags = (c) => `${c.source && c.source !== "manual" ? `<span class="tag">${esc(SRC[c.source] || c.source)}</span>` : ""}${c.paid_at && c.status !== "continued" ? ` <span class="pill good">Paid on Scale</span>` : ""}${again(c) ? ` <span class="pill warn">Contacted us again</span>` : ""}`;
 const clHello = (c) => waLink(c.phone, `Hi ${c.name}, this is ${S.me.person?.name || "the Branditude team"} from Branditude.`);
 const stSelect = (c) => `<select data-cs="${c.id}" class="in-cs st-${c.status}" aria-label="Status of ${esc(c.name)}">${CST.map(([k, l]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+// Latest leads: when each lead reached us, so new ones are contacted first. A website lead counts from when the form was filled, not from when it was taken;
+// a client added by hand counts from when it was added, or from the end of its "arrived on" day if that is earlier.
+const LATEST = [["", "All leads"], ["today", "Came today"], ["day", "Last 24 hours"]];
+const dayIST = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: IST });
+const cameAt = (c) => new Date(c.last_enquiry_at || S.leadAt?.[c.id] || (c.arrive_date && c.arrive_date < dayIST(c.created_at) ? c.arrive_date + "T23:59:59+05:30" : c.created_at));
+const isLatest = (c, k) => !k || (k === "today" ? dayIST(cameAt(c)) === todayIST() : Date.now() - cameAt(c) < 864e5);
+const latestSeg = (list) => `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><b class="small">Latest leads</b><div class="seg" role="group" aria-label="Latest leads">${LATEST.map(([k, l]) => `<button type="button" data-late="${k}" aria-pressed="${(S.clate || "") === k}">${l}${k ? ` ${list.filter((c) => isLatest(c, k)).length}` : ""}</button>`).join("")}</div></div>`;
+const noLatest = () => `No leads ${S.clate === "today" ? "came today" : "in the last 24 hours"}${S.cf || S.cq || S.cp || S.cdue || S.csrc ? " with these filters" : ""}.`;
+async function loadClients() {
+  const [list, web] = await Promise.all([q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000)), S.leadsOk ? rpc("in_leads").catch(() => null) : null]);
+  S.leadAt = Object.fromEntries((web?.leads || []).filter((l) => l.client_id).map((l) => [l.client_id, l.created_at]));
+  return (S.clients = list);
+}
 async function vClients() {
-  S.clients = await q(sb.from("in_clients").select("*").order("sr", { ascending: false }).limit(2000));
+  await loadClients();
   drawClients();
   if (isMgr()) crmAuto().catch(() => {});   // the card stays away until the database part is installed
 }
@@ -474,8 +487,9 @@ function drawClients() {
   const base = list.filter((c) => (!pf || (pf === "none" ? !c.person_id : c.person_id === pf)) && (!sf || (c.source || "manual") === sf)
     && (!s || `${c.name} ${c.business} ${c.email || ""} ${c.city || ""}`.toLowerCase().includes(s) || (sd.length > 3 && c.phone.replace(/\D/g, "").includes(sd))));
   const DUE = { due: dueNow, new: isNew }, month = todayIST().slice(0, 7);
-  const shown = base.filter((c) => (!f || c.status === f) && (!df || DUE[df](c)));
-  if (df === "due") shown.sort((a, b) => (dueOf(a) < dueOf(b) ? -1 : 1));
+  const shown = base.filter((c) => (!f || c.status === f) && (!df || DUE[df](c)) && isLatest(c, S.clate));
+  if (S.clate) shown.sort((a, b) => cameAt(b) - cameAt(a));
+  else if (df === "due") shown.sort((a, b) => (dueOf(a) < dueOf(b) ? -1 : 1));
   const cnt = (k) => base.filter((c) => c.status === k).length, won = base.filter((c) => c.status === "continued"), wonM = won.filter((c) => c.continued_at && new Date(c.continued_at).toLocaleDateString("en-CA", { timeZone: IST }).startsWith(month));
   const page = shown.slice(0, S.cn || CL_PAGE), srcs = Object.keys(SRC).filter((k) => list.some((c) => (c.source || "manual") === k)), sel = (S.csel = S.csel || new Set());
   const kpi = (k, l, n, cls = "") => `<button type="button" class="card in-kpi ${cls}" data-kpi="${k}" aria-pressed="${df === k}"><b>${n}</b><span>${l}</span></button>`;
@@ -487,9 +501,10 @@ function drawClients() {
       ${srcs.length > 1 ? `<select id="cl-s" aria-label="Came from"><option value="">All sources</option>${srcs.map((k) => `<option value="${k}" ${sf === k ? "selected" : ""}>${SRC[k]}</option>`).join("")}</select>` : ""}
       <div class="seg" role="group" aria-label="Layout">${[["list", "List"], ["board", "Board"]].map(([k, l]) => `<button type="button" data-cv="${k}" aria-pressed="${board === (k === "board")}">${l}</button>`).join("")}</div>
       <span class="grow"></span><button class="btn" id="cl-quote">${ico("receipt")} Quotation</button><button class="btn primary" id="cl-new">${ico("plus")} Add client</button></div>
+    ${latestSeg(base)}
     ${board ? "" : `<div class="chips crm-chips"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${base.length}</button>${CST.map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${l} ${cnt(k)}</button>`).join("")}</div>`}
     ${mgr && !board ? `<div class="row crm-sel" ${sel.size ? "" : "hidden"}><b><span id="cl-n">${sel.size}</span> selected</b><select id="cl-to" aria-label="Give to"><option value="">Share equally in the sales team</option>${S.people.map((p) => `<option value="${p.id}">Give to ${esc(p.name)}</option>`).join("")}</select><button class="btn primary sm" id="cl-give">Assign</button><button class="btn ghost sm" id="cl-clear">Clear</button></div>` : ""}
-    ${!shown.length ? empty(list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.") : board ? clBoard(shown)
+    ${!shown.length ? empty(list.length && S.clate ? noLatest() : list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.") : board ? clBoard(shown)
       : `<div class="table-wrap crm-wrap"><table class="in-cl"><thead><tr>${mgr ? `<th><input type="checkbox" id="cl-all" aria-label="Select all shown"></th>` : ""}<th>Client</th><th>Status</th><th>Next follow-up</th>${mgr ? "<th>Intern</th>" : ""}<th>Phone</th><th></th></tr></thead><tbody>
       ${page.map((c) => `<tr>${mgr ? `<td class="c-pick"><input type="checkbox" data-sel="${c.id}" ${sel.has(c.id) ? "checked" : ""} aria-label="Select ${esc(c.name)}"></td>` : ""}
         <td class="c-name"><button type="button" class="crm-name" data-cl="open" data-id="${c.id}">${esc(c.name)}</button>${c.business && c.business !== c.name ? `<div class="small muted">${esc(c.business)}</div>` : ""}<div class="crm-tags">${clTags(c)}</div></td>
@@ -500,6 +515,7 @@ function drawClients() {
       ${shown.length > page.length ? `<p style="text-align:center;margin:12px 0"><button class="btn" id="cl-more">Show more (${shown.length - page.length} left)</button></p>` : ""}`}`;
   const set = (o) => { Object.assign(S, { cn: CL_PAGE }, o); drawClients(); if (mgr && S.crm) drawAuto(); };
   $$("[data-cf]", el).forEach((b) => (b.onclick = () => set({ cf: b.dataset.cf })));
+  $$("[data-late]", el).forEach((b) => (b.onclick = () => set({ clate: b.dataset.late })));
   $$("[data-kpi]", el).forEach((b) => (b.onclick = () => set({ cdue: df === b.dataset.kpi ? "" : b.dataset.kpi })));
   $$("[data-cv]", el).forEach((b) => (b.onclick = () => set({ cview: b.dataset.cv, cf: "" })));
   $("#cl-q").oninput = (e) => { S.cq = e.target.value; clearTimeout(S.cqT); S.cqT = setTimeout(() => { if (S.tab !== "clients") return; set({}); const i = $("#cl-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
@@ -910,7 +926,7 @@ async function vTeam(el) {
   $("#tm-xl").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importSheet(f); };
   $$("[data-tm]", el).forEach((b) => (b.onclick = () => { const a = b.dataset.tm;
     if (a === "edit") return personForm(list.find((p) => p.id === b.dataset.id));
-    if (a === "clients") { S.cp = b.dataset.id; S.cf = S.cdue = S.csrc = ""; return go("clients"); }
+    if (a === "clients") { S.cp = b.dataset.id; S.cf = S.cdue = S.csrc = S.clate = ""; return go("clients"); }
     newTask({ to: b.dataset.id }); }));
 }
 function personForm(p) {
