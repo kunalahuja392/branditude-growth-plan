@@ -151,6 +151,8 @@ psql -d bgp -f tests/test_platform.sql      # ends with "ALL TESTS PASSED"
 ```
 They cover: anonymous store access, registration, a business can't activate itself or see another business, the visit → coupon → loyalty logic, the customer seeing only their own data, the public feedback link, team vs super-admin permissions, payment confirmation, WhatsApp credit reserve/overdraw/refund, and paused accounts going read-only.
 
+Intern portal weekly meets (one-to-one with the admin): migration `…116_intern_weekly_meets.sql`, test `tests/test_intern_weekly_meets.sql` ("WEEKLY MEETS TESTS PASSED").
+
 Click-through UI test against the same database: `node tests/fake-supabase/server.mjs 8787 web` (edit the psql connection at the top of the file), then open `http://localhost:8787`.
 
 ## Next steps worth building
