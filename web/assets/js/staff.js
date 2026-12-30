@@ -149,6 +149,7 @@ const RULE_GROUPS = [
   ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
     { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
     { key: "staff_view", label: "Staff can see their own attendance and salary after entering their PIN", type: "checkbox" },
+    { key: "qr_only_right", label: "Allow a \"Check-in QR only\" right in Team & logins: the staff member who opens the shop can show this QR without seeing salaries, records, PINs or rules", type: "checkbox" },
     { key: "out_passes", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
     { key: "geo_on", label: "Staff must be at the shop to check in", type: "checkbox" },
     { key: "geo_lat", label: "Shop latitude", type: "number", step: "any" }, { key: "geo_lng", label: "Shop longitude", type: "number", step: "any" },
@@ -536,6 +537,9 @@ export function registerStaff(api) {
   A = api;
   api.VIEWS.staff = () => `<div id="st-view"><div class="loading"><span class="spinner"></span></div></div>`;
   api.after.staff = async () => { if (/\?bio/.test(location.hash) && bioOn(ctx().D.biz)) { S.tab = "bio"; history.replaceState(null, "", "#staff"); } const want = S.tab === "today" ? ymNow() : S.ym || ymNow(); S.ym = want; try { await load(want); drawStaff(); } catch (e) { $("#st-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
+  // "Check-in QR only" logins: just the shop screen with the check-in QR
+  api.VIEWS.checkin = () => `<div class="card" style="text-align:center;padding:28px"><h2 style="margin-top:0">Staff check-in QR</h2><p class="muted">Keep this screen open at the counter. Staff scan the QR with their own phone and enter their PIN.</p><button class="btn primary" id="ck-open">Open shop screen</button></div>`;
+  api.after.checkin = () => { const b = $("#ck-open"); if (b) b.onclick = () => liveQr(); liveQr(); };
   api.VIEWS.salary = () => `<div id="sal-view"><div class="loading"><span class="spinner"></span></div></div>`;
   api.after.salary = async () => { S.ym = S.ym || ymNow(); try { await load(S.ym); drawSalary(); } catch (e) { $("#sal-view").innerHTML = `<div class="card empty">${esc(e.message)}</div>`; } };
 }
