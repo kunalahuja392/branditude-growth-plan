@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS = {
   grace_minutes: 10, late_allowed: 3, late_rule: "half_day_per", late_rule_value: 3,
   count_early_leave: true, early_grace_minutes: 10,
   half_day_below_hours: 6, absent_below_hours: 3, deduction_basis: "day",
-  month_days: "calendar", fixed_days: 30, paid_leaves: 1, absent_uses_leave: true, leave_payout: false,
+  month_days: "calendar", fixed_days: 30, paid_leaves: 1, absent_uses_leave: true, leave_payout: false, phone_check: true,
   paid_weekly_off: true, paid_holidays: true, sandwich_rule: false, offday_work_pay: true,
   overtime_on: false, overtime_after_min: 30, overtime_multiplier: 1, missed_checkout: "full",
   // late passes (late_rule "passes"): ≤ t1 min allowed t1 days, ≤ t2 min allowed t2 days; other late minutes are owed (made up later or cut)

@@ -4,7 +4,7 @@ import { drawBio, bioOn } from "./biometric.js";
 import { $, esc, inr, inr2, fmtDate, toast, openModal, closeModal, confirmBox, formModal, ico, normPhone, prettyPhone, phoneOk, phoneHint, copy } from "./ui.js";
 import { computeStaffMonth, DEFAULT_SETTINGS, CODES, ist, todayIST, monthDates } from "./payroll.js";
 
-const STAFF_COLS = "id,business_id,name,phone,designation,pay_type,pay_rate,shift_start,shift_end,break_minutes,weekly_off,joined_on,active,sort,created_at,rules";
+const STAFF_COLS = "id,business_id,name,phone,designation,pay_type,pay_rate,shift_start,shift_end,break_minutes,weekly_off,joined_on,active,sort,created_at,rules,device_set_at";
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PAY = { monthly: "per month", daily: "per day", hourly: "per hour" };
 const MARKS = [["", "Auto (from check-in times)"], ["present", "Present"], ["half_day", "Half day"], ["absent", "Absent"], ["leave", "Leave (uses paid leave allowance)"],
@@ -65,6 +65,12 @@ function drawStaff() {
 function outsTxt(rec) { const o = Array.isArray(rec?.outs) ? rec.outs : []; if (!o.length) return "";
   const open = !rec.check_out && !o[o.length - 1].back, mins = Math.round(o.reduce((t, x) => t + Math.max(0, Date.parse(x.back || rec.check_out || new Date().toISOString()) - Date.parse(x.out)), 0) / 6e4);
   return `<div class="muted small">${open ? `🚶 out since ${tOf(o[o.length - 1].out)}` : `out ${o.length}× · ${mins} min`}</div>`; }
+// Phone check (shop setting, on by default): red when a tap came from a new phone/browser or from another employee's phone
+const ACT_TXT = { in: "Check-in", out: "Check-out", went_out: "Going out", back: "Coming back" };
+const markTxt = (m) => `${ACT_TXT[m.act] || "Tap"} ${m.kind === "other" ? `marked from ${m.other_name || "another employee"}'s phone` : "marked from a new phone or browser"} at ${tOf(m.t)}`;
+const marksOf = (rec) => (settings().phone_check && Array.isArray(rec?.marks) ? rec.marks : []);
+function phoneTxt(rec, buttons = true) { const ms = marksOf(rec); if (!ms.length) return "";
+  return ms.map((m, i) => `<div class="small" style="color:${m.accepted ? "var(--muted)" : "var(--bad, #c0392b)"};margin-top:2px">${m.accepted ? "" : "⚠ "}${esc(markTxt(m))}${m.accepted ? ` <span class="pill">accepted as new phone ${esc(fmtDate(String(m.accepted).slice(0, 10)))}</span>` : buttons && can() ? ` <button class="btn sm ghost" data-st="ph-accept" data-att="${rec.id}" data-k="${i}">Accept as new phone</button>` : ""}</div>`).join(""); }
 function tabToday() {
   const today = todayIST(), list = (S.d.staff || []).filter((s) => s.active);
   if (!list.length) return `<div class="card empty">No staff yet. <button class="btn primary sm" data-st="add" ${can() ? "" : "disabled"}>Add your first staff member</button></div>`;
@@ -73,7 +79,7 @@ function tabToday() {
   const notIn = rows.filter((r) => r.day?.pending).length, off = rows.filter((r) => ["WO", "HO", "L", "PL", "UL"].includes(r.day?.code)).length;
   return `<div class="grid g4" style="margin-bottom:16px">${A.kpi("In now", inNow, `of ${list.length} staff`)}${A.kpi("Late today", late, `grace ${settings().grace_minutes} min`)}${A.kpi("Not in yet", notIn, "working today")}${A.kpi("Off / leave", off, fmtDate(today))}</div>
   <div class="table-wrap"><table><thead><tr><th>Staff</th><th>Shift</th><th>In</th><th>Out</th><th>Status</th><th></th></tr></thead><tbody>
-  ${rows.map(({ s, day, rec }) => `<tr><td><div class="who"><b>${esc(s.name)}</b><span>${esc(s.designation || prettyPhone(s.phone))}</span></div></td><td class="small">${shiftTxt(s)}</td>
+  ${rows.map(({ s, day, rec }) => `<tr><td><div class="who"><b>${esc(s.name)}</b><span>${esc(s.designation || prettyPhone(s.phone))}</span></div>${phoneTxt(rec)}</td><td class="small">${shiftTxt(s)}</td>
     <td class="num">${tOf(rec?.check_in)}</td><td class="num">${tOf(rec?.check_out)}${outsTxt(rec)}</td>
     <td><span class="pill ${day.pending ? "warn" : CODE_CLS[day.code]}">${day.pending ? "Not in yet" : day.inProgress ? "Working" : CODES[day.code]}</span>${day.late ? ` <span class="pill warn">late ${day.late} min</span>` : ""}${rec?.mark ? ` <span class="pill">set by you</span>` : ""}${day.pass ? ` <span class="pill">late pass ${day.pass === 1 ? "≤" + settings().late_t1_min : "≤" + settings().late_t2_min} min</span>` : ""}${day.madeUp ? ` <span class="pill good">made up ${day.madeUp} min</span>` : ""}${day.ot ? ` <span class="pill ${day.otPending ? "warn" : "good"}">OT ${day.ot} min${day.otPending ? " · needs approval" : " · approved"}</span>` : ""}${["WO", "HO"].includes(day.code) || day.offWork ? (rec?.offday_approved ? ' <span class="pill good">off-day work approved</span>' : "") : ""}</td>
     <td><div class="row" style="justify-content:flex-end">${!rec?.check_in ? `<button class="btn sm" data-st="in" data-id="${s.id}" ${can() ? "" : "disabled"}>Check in now</button>` : !rec?.check_out ? `<button class="btn sm" data-st="out" data-id="${s.id}" ${can() ? "" : "disabled"}>Check out now</button>` : ""}
@@ -90,7 +96,7 @@ function tabRegister() {
   if (!list.length) return nav + `<div class="card empty">No staff yet.</div>`;
   return nav + `<div class="table-wrap reg"><table style="min-width:${260 + dates.length * 34}px"><thead><tr><th class="reg-name">Staff</th>${dates.map((d) => `<th class="c">${+d.slice(8)}<br><span>${DOW[new Date(d + "T00:00:00Z").getUTCDay()][0]}</span></th>`).join("")}<th>P</th><th>½</th><th>A</th><th>L</th><th>Late</th></tr></thead><tbody>
   ${list.map((s) => { const c = monthCalc(s); return `<tr><td class="reg-name"><div class="who"><b>${esc(s.name)}</b><span>${esc(s.designation || "")}</span></div></td>
-    ${c.days.map((d) => `<td class="c tap" data-st="day" data-id="${s.id}" data-day="${d.date}" title="${esc(CODES[d.code])}${d.late ? `, late ${d.late} min` : ""}${d.offOk ? ", off-day work approved" : ""}${d.otPending ? `, OT ${d.ot} min waiting for approval` : d.ot ? `, OT ${d.ot} min` : ""}${d.note ? " · " + esc(d.note) : ""}"><span class="cc cc-${d.code}">${SHORT[d.code]}</span>${d.late || d.early ? '<i class="late-dot"></i>' : ""}</td>`).join("")}
+    ${c.days.map((d) => `<td class="c tap" data-st="day" data-id="${s.id}" data-day="${d.date}" title="${esc(CODES[d.code])}${d.late ? `, late ${d.late} min` : ""}${d.offOk ? ", off-day work approved" : ""}${d.otPending ? `, OT ${d.ot} min waiting for approval` : d.ot ? `, OT ${d.ot} min` : ""}${d.note ? " · " + esc(d.note) : ""}${marksOf(recOf(s.id, d.date)).map((m) => " · ⚠ " + esc(markTxt(m)) + (m.accepted ? " (accepted)" : "")).join("")}"><span class="cc cc-${d.code}"${marksOf(recOf(s.id, d.date)).some((m) => !m.accepted) ? ' style="outline:2px solid var(--bad, #c0392b);outline-offset:1px"' : ""}>${SHORT[d.code]}</span>${d.late || d.early ? '<i class="late-dot"></i>' : ""}</td>`).join("")}
     <td class="num">${c.counts.P}</td><td class="num">${c.counts.H}</td><td class="num">${c.counts.A + c.counts.UL}</td><td class="num">${c.counts.L}</td><td class="num">${c.lateCount}</td></tr>`; }).join("")}
   </tbody></table></div>`;
 }
@@ -102,7 +108,7 @@ function tabStaffList() {
     <td class="num">${inr(s.pay_rate)} <span class="muted small">${PAY[s.pay_type]}</span></td><td class="small">${shiftTxt(s)}${s.break_minutes ? `<br><span class="muted">${s.break_minutes} min break</span>` : ""}</td>
     <td class="small">${(s.weekly_off || []).map((d) => DOW[d]).join(", ") || "None"}</td>
     <td>${p?.locked ? '<span class="pill bad">Locked</span>' : p?.has_pin ? '<span class="pill good">Set</span>' : '<span class="pill warn">Not set</span>'}</td>
-    <td><div class="row" style="justify-content:flex-end"><button class="btn sm" data-st="pin" data-id="${s.id}" ${can() ? "" : "disabled"}>${p?.has_pin ? "Reset PIN" : "Set PIN"}</button><button class="btn sm ghost" data-st="edit" data-id="${s.id}">Edit</button></div></td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">No staff yet.</td></tr>`}
+    <td><div class="row" style="justify-content:flex-end"><button class="btn sm" data-st="pin" data-id="${s.id}" ${can() ? "" : "disabled"}>${p?.has_pin ? "Reset PIN" : "Set PIN"}</button>${settings().phone_check && s.device_set_at ? `<button class="btn sm ghost" data-st="ph-reset" data-id="${s.id}" ${can() ? "" : "disabled"} title="Phone saved ${esc(fmtDate(String(s.device_set_at).slice(0, 10)))}. The next check-in saves the phone used then.">Reset phone</button>` : ""}<button class="btn sm ghost" data-st="edit" data-id="${s.id}">Edit</button></div></td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">No staff yet.</td></tr>`}
   </tbody></table></div>${left ? `<label class="check" style="margin-top:10px"><input type="checkbox" data-st="showleft" ${S.showLeft ? "checked" : ""}> Show ${left} staff who left</label>` : ""}`;
 }
 
@@ -149,6 +155,7 @@ const RULE_GROUPS = [
   ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
     { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
     { key: "staff_view", label: "Staff can see their own attendance and salary after entering their PIN", type: "checkbox" },
+    { key: "phone_check", label: "Show in red when someone marks attendance from a new phone or browser, or from another employee's phone (it only warns, it never blocks)", type: "checkbox" },
     { key: "qr_only_right", label: "Allow a \"Check-in QR only\" right in Team & logins: the staff member who opens the shop can show this QR without seeing salaries, records, PINs or rules", type: "checkbox" },
     { key: "out_passes", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
     { key: "geo_on", label: "Staff must be at the shop to check in", type: "checkbox" },
@@ -267,6 +274,7 @@ function dayForm(s, day) {
       <label class="check" style="grid-column:1/-1"><input type="checkbox" id="d-off" ${r.offday_approved ? "checked" : ""}> Approved to work on this weekly off / holiday (extra day's pay)</label>
       <div class="field" style="grid-column:1/-1"><label for="d-note">Note</label><input id="d-note" value="${esc(r.note || "")}" placeholder="Doctor visit, came late because of rain…"></div></div>
       <p class="small muted" style="margin-top:8px">Shift ${shiftTxt(s)}. "Auto" works out present, half day, late and overtime from the times. Any other status overrides the times.${r.source === "self" ? " Times were recorded by the staff member's own check-in." : ""}</p>
+      ${phoneTxt(r)}
       <p class="err" id="d-err"></p>
       <div class="modal-foot">${r.id ? `<button type="button" class="btn ghost" id="d-clear" style="margin-right:auto">Clear day</button>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" ${can() ? "" : "disabled"}>Save</button></div></form>`);
   const iso = (t, nextDay) => { if (!t) return null; const d = new Date(`${day}T${t}:00+05:30`); if (nextDay) d.setTime(d.getTime() + 864e5); return d.toISOString(); };
@@ -335,6 +343,10 @@ async function onStaffClick(e) {
   const a = el.dataset.st, id = el.dataset.id, s = (S.d?.staff || []).find((x) => x.id === id), BID = ctx().BID;
   try {
     if (a === "add") return staffForm();
+    if (a === "ph-accept") { if (!(await confirmBox("Accept as the new phone?", "From now on this phone counts as the employee's own. The red mark stays in the history, marked as accepted.", "Accept as new phone"))) return;
+      await q(sb.rpc("att_phone_accept", { p_attendance: el.dataset.att, p_idx: +el.dataset.k })); closeModal(); toast("Accepted as new phone"); await load(); return A.isRoute("salary") ? drawSalary() : drawStaff(); }
+    if (a === "ph-reset") { if (!(await confirmBox(`Reset ${s.name}'s phone?`, "The next check-in saves the phone used then as their phone.", "Reset phone"))) return;
+      await q(sb.rpc("att_phone_reset", { p_staff: id })); toast("Phone reset"); await load(); return drawStaff(); }
     if (a === "edit") return staffForm(s);
     if (a === "pin") return pinForm(s);
     if (a === "qr") return qrModal();
@@ -526,6 +538,7 @@ async function exportSalary(kind) {
     const adds = c.lines.filter((l) => l.adjustmentId && l.amount > 0).reduce((t, l) => t + l.amount, 0), cuts = c.lines.filter((l) => l.adjustmentId && l.amount < 0).reduce((t, l) => t - l.amount, 0);
     return [s.name, s.designation, s.pay_type, +s.pay_rate, c.counts.P, c.counts.H, c.counts.A, c.counts.L, c.counts.UL, c.counts.WO, c.counts.HO, c.lateCount, c.latePenalty, c.otHours, c.otPay, adds, cuts, c.net, slip?.paid_on || "", slip?.paid_mode || ""];
   });
+  if (settings().phone_check && S.d.att.some((r) => (r.marks || []).length)) { head.push("Other-phone marks"); (S.d.staff || []).filter((s) => s.active || S.d.att.some((r) => r.staff_id === s.id)).forEach((s, i) => rows[i].push(S.d.att.filter((r) => r.staff_id === s.id).reduce((t, r) => t + (r.marks || []).length, 0))); }
   const name = `Salary ${ymLabel(S.d.ym)}`;
   if (kind === "csv") return downloadCSV([head, ...rows], name + ".csv");
   const X = await loadXLSX(); const ws = X.utils.aoa_to_sheet([head, ...rows]); ws["!cols"] = head.map((h) => ({ wch: Math.max(10, h.length + 2) }));
