@@ -148,7 +148,7 @@ const RULE_GROUPS = [
   ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
     { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
     { key: "staff_view", label: "Staff can see their own attendance and salary after entering their PIN", type: "checkbox" },
-    { key: "out_passes", ea: "going_out", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
+    { key: "out_passes", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
     { key: "geo_on", label: "Staff must be at the shop to check in", type: "checkbox" },
     { key: "geo_lat", label: "Shop latitude", type: "number", step: "any" }, { key: "geo_lng", label: "Shop longitude", type: "number", step: "any" },
     { key: "geo_radius", label: "Allowed distance (metres)", type: "number", min: 30 },
