@@ -148,12 +148,14 @@ const RULE_GROUPS = [
   ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
     { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
     { key: "staff_view", label: "Staff can see their own attendance and salary after entering their PIN", type: "checkbox" },
-    { key: "out_passes", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
+    { key: "out_passes", ea: "going_out", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
     { key: "geo_on", label: "Staff must be at the shop to check in", type: "checkbox" },
     { key: "geo_lat", label: "Shop latitude", type: "number", step: "any" }, { key: "geo_lng", label: "Shop longitude", type: "number", step: "any" },
     { key: "geo_radius", label: "Allowed distance (metres)", type: "number", min: 30 },
   ]],
 ];
+// A rule behind an early-access flag (e.g. "going_out") only shows for shops that have that flag
+const fieldOn = (f) => !f.ea || (ctx().D.biz?.early_access || []).includes(f.ea);
 function ruleField(f, v) {
   const id = "rl-" + f.key, val = v[f.key] ?? "";
   if (f.type === "checkbox") return `<label class="check" style="grid-column:1/-1"><input type="checkbox" id="${id}" ${val ? "checked" : ""} ${can() ? "" : "disabled"}> ${esc(f.label)}</label>`;
@@ -163,8 +165,8 @@ function ruleField(f, v) {
 }
 function tabRules() {
   const v = settings();
-  return `<form id="rules-form"><div class="grid g2">${RULE_GROUPS.map(([t, p, fs]) => `<div class="card"><div class="card-head"><h2>${t}</h2></div>${p ? `<p class="small muted" style="margin:-4px 0 12px">${p}</p>` : ""}
-    <div class="fields">${fs.map((f) => ruleField(f, v)).join("")}</div>${t === "Check-in location" ? `<button type="button" class="btn sm" data-st="geo" style="margin-top:10px" ${can() ? "" : "disabled"}>Use my current location</button>` : ""}</div>`).join("")}</div>
+  return `<form id="rules-form"><div class="grid g2">${RULE_GROUPS.map(([t, p, all]) => { const fs = all.filter(fieldOn); return `<div class="card"><div class="card-head"><h2>${t}</h2></div>${p ? `<p class="small muted" style="margin:-4px 0 12px">${p}</p>` : ""}
+    <div class="fields">${fs.map((f) => ruleField(f, v)).join("")}</div>${t === "Check-in location" ? `<button type="button" class="btn sm" data-st="geo" style="margin-top:10px" ${can() ? "" : "disabled"}>Use my current location</button>` : ""}</div>`; }).join("")}</div>
     <div class="card note" id="rule-example" style="margin-top:16px"></div>
     <div class="row" style="margin-top:16px"><button class="btn primary" type="submit" ${can() ? "" : "disabled"}>Save rules</button><span class="small muted">Changes apply to salary calculations straight away, including this month.</span></div></form>`;
 }
