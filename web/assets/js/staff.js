@@ -61,6 +61,10 @@ function drawStaff() {
   if (S.tab === "bio") drawBio($("#st-body"), { BID: ctx().BID, can: A.can, reload: () => drawBio($("#st-body"), { BID: ctx().BID, can: A.can, reload: () => A.softRender() }) }).catch((e) => ($("#st-body").innerHTML = `<div class="card empty">${esc(e.message)}</div>`));
 }
 
+// "Going out" taps (shop setting): show who is out now and how long people were out today
+function outsTxt(rec) { const o = Array.isArray(rec?.outs) ? rec.outs : []; if (!o.length) return "";
+  const open = !rec.check_out && !o[o.length - 1].back, mins = Math.round(o.reduce((t, x) => t + Math.max(0, Date.parse(x.back || rec.check_out || new Date().toISOString()) - Date.parse(x.out)), 0) / 6e4);
+  return `<div class="muted small">${open ? `🚶 out since ${tOf(o[o.length - 1].out)}` : `out ${o.length}× · ${mins} min`}</div>`; }
 function tabToday() {
   const today = todayIST(), list = (S.d.staff || []).filter((s) => s.active);
   if (!list.length) return `<div class="card empty">No staff yet. <button class="btn primary sm" data-st="add" ${can() ? "" : "disabled"}>Add your first staff member</button></div>`;
@@ -70,7 +74,7 @@ function tabToday() {
   return `<div class="grid g4" style="margin-bottom:16px">${A.kpi("In now", inNow, `of ${list.length} staff`)}${A.kpi("Late today", late, `grace ${settings().grace_minutes} min`)}${A.kpi("Not in yet", notIn, "working today")}${A.kpi("Off / leave", off, fmtDate(today))}</div>
   <div class="table-wrap"><table><thead><tr><th>Staff</th><th>Shift</th><th>In</th><th>Out</th><th>Status</th><th></th></tr></thead><tbody>
   ${rows.map(({ s, day, rec }) => `<tr><td><div class="who"><b>${esc(s.name)}</b><span>${esc(s.designation || prettyPhone(s.phone))}</span></div></td><td class="small">${shiftTxt(s)}</td>
-    <td class="num">${tOf(rec?.check_in)}</td><td class="num">${tOf(rec?.check_out)}</td>
+    <td class="num">${tOf(rec?.check_in)}</td><td class="num">${tOf(rec?.check_out)}${outsTxt(rec)}</td>
     <td><span class="pill ${day.pending ? "warn" : CODE_CLS[day.code]}">${day.pending ? "Not in yet" : day.inProgress ? "Working" : CODES[day.code]}</span>${day.late ? ` <span class="pill warn">late ${day.late} min</span>` : ""}${rec?.mark ? ` <span class="pill">set by you</span>` : ""}${day.pass ? ` <span class="pill">late pass ${day.pass === 1 ? "≤" + settings().late_t1_min : "≤" + settings().late_t2_min} min</span>` : ""}${day.madeUp ? ` <span class="pill good">made up ${day.madeUp} min</span>` : ""}${day.ot ? ` <span class="pill ${day.otPending ? "warn" : "good"}">OT ${day.ot} min${day.otPending ? " · needs approval" : " · approved"}</span>` : ""}${["WO", "HO"].includes(day.code) || day.offWork ? (rec?.offday_approved ? ' <span class="pill good">off-day work approved</span>' : "") : ""}</td>
     <td><div class="row" style="justify-content:flex-end">${!rec?.check_in ? `<button class="btn sm" data-st="in" data-id="${s.id}" ${can() ? "" : "disabled"}>Check in now</button>` : !rec?.check_out ? `<button class="btn sm" data-st="out" data-id="${s.id}" ${can() ? "" : "disabled"}>Check out now</button>` : ""}
       ${day.otPending ? `<button class="btn sm" data-st="approve" data-k="ot" data-id="${s.id}" data-day="${today}" ${can() ? "" : "disabled"}>Approve OT</button>` : ""}${settings().offday_needs_approval && (["WO", "HO"].includes(day.code) || day.offWork) && !rec?.offday_approved ? `<button class="btn sm" data-st="approve" data-k="off" data-id="${s.id}" data-day="${today}" ${can() ? "" : "disabled"}>Approve off-day work</button>` : ""}
@@ -144,6 +148,7 @@ const RULE_GROUPS = [
   ["Check-in safety", "Stop check-ins from home: a QR on the shop screen that keeps changing, and/or a location check. Open this page at the shop and tap 'Use my location'.", [
     { key: "qr_dynamic", label: "Changing QR: staff must scan the QR on the shop screen (it changes every 30 seconds)", type: "checkbox" },
     { key: "staff_view", label: "Staff can see their own attendance and salary after entering their PIN", type: "checkbox" },
+    { key: "out_passes", label: "Staff tap out when they go out during the day and tap back in when they return (time outside is not counted as work)", type: "checkbox" },
     { key: "geo_on", label: "Staff must be at the shop to check in", type: "checkbox" },
     { key: "geo_lat", label: "Shop latitude", type: "number", step: "any" }, { key: "geo_lng", label: "Shop longitude", type: "number", step: "any" },
     { key: "geo_radius", label: "Allowed distance (metres)", type: "number", min: 30 },

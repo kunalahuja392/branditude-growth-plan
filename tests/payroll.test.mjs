@@ -63,5 +63,11 @@ t("pre-approved off day with no check-in yet stays a weekly off", () => { const 
 t("approved late (late_ok) is not counted and uses no pass", () => { const r = run(full({ [workdays[0]]: rec(workdays[0], "10:50", "19:00", { late_ok: true }) }), P); assert.equal(r.passes.used1 + r.passes.used2, 0); assert.equal(r.latePenalty, 0); });
 t("early passes: 4 × leave 12 min early + 4 × 25 min early → no cut", () => { const e = Object.fromEntries([...workdays.slice(0, 4).map((d) => [d, rec(d, "10:00", "18:48")]), ...workdays.slice(4, 8).map((d) => [d, rec(d, "10:00", "18:35")])]); const r = run(full(e), { ...P, early_passes: true, count_early_leave: true, early_grace_minutes: 0, late_makeup: false }); assert.equal(r.passes.eused1, 4); assert.equal(r.passes.eused2, 4); assert.equal(r.latePenalty, 0); });
 t("early leaving beyond passes is cut", () => { const e = Object.fromEntries(workdays.slice(0, 9).map((d) => [d, rec(d, "10:00", "18:48")])); const r = run(full(e), { ...P, early_passes: true, count_early_leave: true, early_grace_minutes: 0, late_makeup: false }); assert.equal(r.passes.owedMin, 12); });
+// going out during the day (outs): time outside is not work
+t("10–19 with 4 h out = 5 h worked → half day", () => { const d = workdays[0]; const r = run(full({ [d]: rec(d, "10:00", "19:00", { outs: [{ out: T(d, "12:00"), back: T(d, "16:00") }] }) })); assert.equal(r.counts.H, 1); assert.equal(r.net, 29500); });
+t("short outings (2 × 30 min) keep a full day", () => { const d = workdays[0]; const r = run(full({ [d]: rec(d, "10:00", "19:00", { outs: [{ out: T(d, "12:00"), back: T(d, "12:30") }, { out: T(d, "15:00"), back: T(d, "15:30") }] }) })); assert.equal(r.counts.P, 25); assert.equal(r.net, 30000); });
+t("outing still open at check-out counts until check-out", () => { const d = workdays[0]; const r = run(full({ [d]: rec(d, "10:00", "19:00", { outs: [{ out: T(d, "14:00") }] }) })); assert.equal(r.counts.H, 1); });
+t("hour-wise: 1 h out on a 9 h shift → 1 h short", () => { const d = workdays[0]; const r = run(full({ [d]: rec(d, "10:00", "19:00", { outs: [{ out: T(d, "13:00"), back: T(d, "14:00") }] }) }), { deduction_basis: "hour" }); assert.equal(r.shortHours, 1); });
+t("empty outs change nothing", () => { const r = run(full().map((x) => ({ ...x, outs: [] }))); assert.equal(r.net, 30000); });
 
 console.log(`\n${n} payroll tests passed`);

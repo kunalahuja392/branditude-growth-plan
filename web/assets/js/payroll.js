@@ -71,8 +71,11 @@ export function classifyDay(st, staff, rec, { date, today, isOff, isHol }) {
     return { ...d, code: "P", worked: sh.expected };
   }
   const span = (new Date(rec.check_out) - new Date(rec.check_in)) / 6e4;
-  const worked = Math.max(0, span - (span > (+staff.break_minutes || 0) * 2 ? (+staff.break_minutes || 0) : 0));
-  d.worked = worked;
+  // time out of the shop during the day ("going out" taps): an outing still open at check-out runs until check-out
+  const awayMin = (Array.isArray(rec.outs) ? rec.outs : []).reduce((t, o) => { const a = Date.parse(o.out), b = Date.parse(o.back || rec.check_out);
+    return t + (a && b && b > a ? Math.min(b, Date.parse(rec.check_out)) - Math.max(a, Date.parse(rec.check_in)) : 0) / 6e4; }, 0);
+  const worked = Math.max(0, span - Math.max(0, awayMin) - (span > (+staff.break_minutes || 0) * 2 ? (+staff.break_minutes || 0) : 0));
+  d.worked = worked; if (awayMin > 0) d.away = Math.round(awayMin);
   const outMin = out.min + (out.date > tin.date ? 1440 : 0);
   const earlyRaw = sh.end - outMin;
   d.early = st.count_early_leave && earlyRaw > (+st.early_grace_minutes || 0) ? earlyRaw : 0;

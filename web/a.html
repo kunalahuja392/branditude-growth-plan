@@ -48,9 +48,10 @@ function form(msg = "") {
     try { if ($("#rem").checked) localStorage.setItem("bgp_staff_phone_" + slug, phone); else localStorage.removeItem("bgp_staff_phone_" + slug); } catch {}
     const pos = await new Promise((res) => { if (!navigator.geolocation) return res(null);
       navigator.geolocation.getCurrentPosition((p) => res(p.coords), () => res(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }); });
-    const { data, error } = await sb.rpc("staff_punch", { p_slug: slug, p_phone: "+" + phone, p_pin: pin, p_lat: pos?.latitude ?? null, p_lng: pos?.longitude ?? null, p_token: tok || null });
+    const args = { p_slug: slug, p_phone: "+" + phone, p_pin: pin, p_lat: pos?.latitude ?? null, p_lng: pos?.longitude ?? null, p_token: tok || null };
+    const { data, error } = await sb.rpc("staff_punch", args);
     if (error || data?.error) { btn.disabled = false; btn.textContent = "Check in / Check out"; $("#pin").value = ""; $("#err").textContent = data?.error || friendly(error); return; }
-    last = { phone, pin }; done(data);
+    last = { phone, pin }; data.choose ? choose(data, args) : done(data);
   };
   $("#mine").onclick = () => { const phone = readPhone("ph"), pin = $("#pin").value.trim();
     if (!phoneOk(phone)) { $("#err").textContent = phoneHint(phone); return; } if (!pin) { $("#err").textContent = "Enter your PIN"; $("#pin").focus(); return; }
@@ -83,10 +84,25 @@ async function mine(month) {
   $("#mp").onclick = () => mine(prev); $("#mn").onclick = () => mine(next); $("#back").onclick = () => { last = null; form(); };
   timer = setTimeout(() => { last = null; form(); }, 120000);
 }
+// Shop allows going out during the day: ask whether this tap is a short outing or the end of the day.
+function choose(r, args) {
+  const first = (r.name || "").split(" ")[0];
+  k.innerHTML = `<p class="k-biz">${esc(r.business || B.name)}</p><h1 class="k-q">${esc(first)}, are you going out or leaving for the day?</h1>
+    <p class="k-sub">In since <b>${esc(r.since || "")}</b></p><p class="err" id="err" role="alert"></p>
+    <div class="k-actions" style="flex-direction:column"><button class="btn primary k-btn" data-k="out">🚶 Going out, coming back</button><button class="btn k-btn" data-k="day">👋 Leaving for the day</button>
+    <button class="btn ghost" id="cancel">Cancel</button></div><p class="k-quiet">Tap again when you are back. Time outside is not counted as work.</p>`;
+  k.querySelectorAll("[data-k]").forEach((b) => (b.onclick = async () => { k.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    const { data, error } = await sb.rpc("staff_punch", { ...args, p_kind: b.dataset.k });
+    if (error || data?.error) { k.querySelectorAll("button").forEach((x) => (x.disabled = false)); $("#err").textContent = data?.error || friendly(error); return; }
+    done(data); }));
+  $("#cancel").onclick = () => { last = null; form(); }; timer = setTimeout(() => { last = null; form(); }, 60000);
+}
 function done(r) {
   const first = (r.name || "").split(" ")[0];
   k.innerHTML = r.action === "in"
     ? `<div class="res">✅</div><h1 class="k-q">Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(first)}!</h1><p class="k-sub">Checked in at <b>${esc(r.time)}</b>${r.late_minutes ? ` · <span style="color:var(--warn)">${r.late_minutes} min late</span>` : " · on time"}</p>`
+    : r.action === "went_out" ? `<div class="res">🚶</div><h1 class="k-q">See you soon, ${esc(first)}!</h1><p class="k-sub">Went out at <b>${esc(r.time)}</b>. Tap again when you are back.</p>`
+    : r.action === "back" ? `<div class="res">✅</div><h1 class="k-q">Welcome back, ${esc(first)}!</h1><p class="k-sub">Back in at <b>${esc(r.time)}</b></p>`
     : `<div class="res">👋</div><h1 class="k-q">Bye, ${esc(first)}!</h1><p class="k-sub">Checked out at <b>${esc(r.time)}</b>. See you tomorrow.</p>`;
   k.insertAdjacentHTML("beforeend", `<div class="k-actions"><button class="btn k-btn" id="again">Done</button></div>`);
   if (r.staff_view !== false) $(".k-actions").insertAdjacentHTML("afterbegin", `<button class="btn k-btn" id="mymonth">📅 My attendance &amp; salary</button>`);
