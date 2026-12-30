@@ -1062,14 +1062,20 @@ async function drawBookings() {
 async function bookingModal(after, pre = {}) {
   const st = await q(sb.from("gc_stations").select("id,name,type").eq("business_id", BID()).eq("active", true).order("sort")).catch(() => []);
   const edit = !!pre.id;
-  formModal({ title: edit ? `✎ Edit booking · ${pre.customer_name}` : "📅 New booking", submitLabel: edit ? "Save changes" : "Save booking",
+  // A station whose game still has booked time left: the save stops and asks; "Book anyway" saves again with allow_running.
+  let anyway = false;
+  const gameOn = (msg) => { const old = m.querySelector("#gk-anyway"); if (old) old.remove(); if (!/has a game on until/.test(msg || "")) return;
+    m.querySelector("#fm-err").insertAdjacentHTML("afterend", `<div class="row" id="gk-anyway" style="margin-top:6px"><span class="muted small">Book anyway if that game will be over before this booking starts.</span><button type="button" class="btn">Book anyway</button></div>`);
+    m.querySelector("#gk-anyway button").onclick = () => { anyway = true; m.querySelector("#fm").requestSubmit(); }; };
+  const m = formModal({ title: edit ? `✎ Edit booking · ${pre.customer_name}` : "📅 New booking", submitLabel: edit ? "Save changes" : "Save booking",
     fields: [{ key: "customer_name", label: "Customer name", required: true }, { key: "customer_phone", label: "WhatsApp number", type: "phone" },
       { key: "date", label: "Date", type: "date", required: true }, { key: "time", label: "Time", type: "time", required: true },
       { key: "station_id", label: "Station", type: "select", options: [["", "Any"], ...st.map((x) => [x.id, `${x.name} (${x.type})`])] },
       { key: "minutes", label: "Minutes", type: "number", min: 15 }, { key: "players", label: "Players", type: "number", min: 1 }, { key: "notes", label: "Notes" }],
     values: { date: todayISO(), minutes: 60, players: 1, ...pre },
-    onSave: async (v) => { const s = st.find((x) => x.id === v.station_id);
-      const k = await rpc("gc_booking_save", { p_business: BID(), p: { ...v, ...(edit ? { id: pre.id } : {}), station_type: s?.type || (edit ? pre.__type : null), start_at: new Date(`${v.date}T${v.time}:00+05:30`).toISOString() } });
+    onSave: async (v) => { const s = st.find((x) => x.id === v.station_id); const allow = anyway; anyway = false;
+      const k = await rpc("gc_booking_save", { p_business: BID(), p: { ...v, ...(edit ? { id: pre.id } : {}), ...(allow ? { allow_running: true } : {}), station_type: s?.type || (edit ? pre.__type : null), start_at: new Date(`${v.date}T${v.time}:00+05:30`).toISOString() } })
+        .catch((e) => { gameOn(e.message); throw e; });
       const moved = !edit || Date.parse(k.start_at) !== Date.parse(pre.__start) || +k.minutes !== +pre.minutes;
       const r = k.customer_phone && moved ? await viaAddon("booking", k.id) : {}; toast(r.ok ? `Booking ${edit ? "updated" : "saved"} · ${edit ? "new time" : "confirmation"} sent on WhatsApp` : `Booking ${edit ? "updated" : "saved"}`); after ? after() : A.isRoute("gboard") && refresh(); } });
 }

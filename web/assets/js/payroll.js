@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS = {
   grace_minutes: 10, late_allowed: 3, late_rule: "half_day_per", late_rule_value: 3,
   count_early_leave: true, early_grace_minutes: 10,
   half_day_below_hours: 6, absent_below_hours: 3, deduction_basis: "day",
-  month_days: "calendar", fixed_days: 30, paid_leaves: 1, absent_uses_leave: true,
+  month_days: "calendar", fixed_days: 30, paid_leaves: 1, absent_uses_leave: true, leave_payout: false, phone_check: true,
   paid_weekly_off: true, paid_holidays: true, sandwich_rule: false, offday_work_pay: true,
   overtime_on: false, overtime_after_min: 30, overtime_multiplier: 1, missed_checkout: "full",
   // late passes (late_rule "passes"): ≤ t1 min allowed t1 days, ≤ t2 min allowed t2 days; other late minutes are owed (made up later or cut)
@@ -71,8 +71,11 @@ export function classifyDay(st, staff, rec, { date, today, isOff, isHol }) {
     return { ...d, code: "P", worked: sh.expected };
   }
   const span = (new Date(rec.check_out) - new Date(rec.check_in)) / 6e4;
-  const worked = Math.max(0, span - (span > (+staff.break_minutes || 0) * 2 ? (+staff.break_minutes || 0) : 0));
-  d.worked = worked;
+  // time out of the shop during the day ("going out" taps): an outing still open at check-out runs until check-out
+  const awayMin = (Array.isArray(rec.outs) ? rec.outs : []).reduce((t, o) => { const a = Date.parse(o.out), b = Date.parse(o.back || rec.check_out);
+    return t + (a && b && b > a ? Math.min(b, Date.parse(rec.check_out)) - Math.max(a, Date.parse(rec.check_in)) : 0) / 6e4; }, 0);
+  const worked = Math.max(0, span - Math.max(0, awayMin) - (span > (+staff.break_minutes || 0) * 2 ? (+staff.break_minutes || 0) : 0));
+  d.worked = worked; if (awayMin > 0) d.away = Math.round(awayMin);
   const outMin = out.min + (out.date > tin.date ? 1440 : 0);
   const earlyRaw = sh.end - outMin;
   d.early = st.count_early_leave && earlyRaw > (+st.early_grace_minutes || 0) ? earlyRaw : 0;
@@ -191,6 +194,13 @@ export function computeStaffMonth({ settings, staff, records = [], holidays = []
     latePenalty = pz.owed * hourRate / 60;
     lines.push({ label: `Late: ${pz.owed} min not made up × ${r2(hourRate / 60)}/min (passes used ${pz.used1}/${pz.t1} ≤${st.late_t1_min} min, ${pz.used2}/${pz.t2} ≤${st.late_t2_min} min${pz.made ? `; ${pz.made} min made up` : ""})`, amount: -latePenalty });
   }
+  // Pay for paid leaves not taken (shop setting, off by default): only once the month is over, only for someone on staff the
+  // whole month (joined before the 1st). Leaves taken = marked leaves + absences covered by leave; half quotas pay half a day.
+  let leavePayDays = 0, leavePay = 0;
+  if (st.leave_payout && type !== "hourly" && !dates.some((d) => d >= today) && !c.NJ && quota > 0) {
+    leavePayDays = quota; leavePay = quota * dayRate;
+    lines.push({ label: `${r2(quota)} paid leave${quota !== 1 ? "s" : ""} not taken × ${r2(dayRate)}`, amount: leavePay });
+  }
   if (otPendMin > 0) lines.push({ label: `Overtime waiting for approval: ${r2(otPendMin / 60)} h (not paid until approved)`, amount: 0, pending: true });
   if (offdayPending) lines.push({ label: `Worked ${offdayPending} off day${offdayPending > 1 ? "s" : ""}/holiday without approval (no extra pay)`, amount: 0, pending: true });
   let shortCut = 0;
@@ -209,7 +219,7 @@ export function computeStaffMonth({ settings, staff, records = [], holidays = []
   const net = r2(lines.reduce((s, l) => s + l.amount, 0));
   return {
     staffId: staff.id, name: staff.name, payType: type, rate, basis, dayRate: r2(dayRate), hourRate: r2(hourRate), expectedHours: r2(sh.expected / 60),
-    days, counts: c, lateCount: lateDays.length, lateAllowed: +st.late_allowed, latePenalty: r2(latePenalty), otHours: r2(otMin / 60), otPay: r2(otPay), otPendingHours: r2(otPendMin / 60), offdayPending,
+    days, counts: c, lateCount: lateDays.length, lateAllowed: +st.late_allowed, latePenalty: r2(latePenalty), otHours: r2(otMin / 60), otPay: r2(otPay), otPendingHours: r2(otPendMin / 60), offdayPending, leavePayDays: r2(leavePayDays), leavePay: r2(leavePay),
     passes: passes ? { used1: pz.used1, t1: pz.t1, used2: pz.used2, t2: pz.t2, eused1: pz.eused1, eused2: pz.eused2, owedMin: pz.owed, countedMin: pz.counted, madeUpMin: pz.made } : null,
     shortHours: r2(shortMin / 60), workedHours: r2(workedMin / 60), offdayWorked, lines, net, inProgress: dates.some((d) => d >= today),
   };
