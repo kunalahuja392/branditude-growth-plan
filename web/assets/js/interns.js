@@ -78,16 +78,17 @@ async function boot() {
   }
   [S.people, S.groups, S.leadsOk] = await Promise.all([rpc("in_people_public").catch(() => []), q(sb.from("in_groups").select("*").order("no")).catch(() => []), rpc("in_on_sales_team").catch(() => false)]);
   await P.load();
+  S.meetsOk = await rpc("in_meet_mine").then(() => true, () => false);   // hidden until the weekly meets setup has run
   const want = (location.hash || "").slice(1).split("?")[0]; S.tab = want || (isMgr() ? "dash" : "today");
   draw();
   if (S.me.person?.must_change_pw) forcePw();
 }
 const ptsTab = () => (S.pts ? [["points", "Points", "chart"]] : []);
 const TABS = () => isMgr()
-  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ...ptsTab(), ["clients", "Clients", "store"], ["leads", "Website leads", "bell"], ["interns", "Interns", "users"],
+  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ...ptsTab(), ["clients", "Clients", "store"], ["leads", "Website leads", "bell"], ["interns", "Interns", "users"], ...(S.meetsOk ? [["meets", "Weekly meets", "book"]] : []),
      ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
-  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ...ptsTab(), ["clients", "Clients", "store"], ...(S.leadsOk ? [["leads", "Website leads", "bell"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
-const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt, leads: vLeads, points: P.vPoints });
+  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ...ptsTab(), ["clients", "Clients", "store"], ...(S.leadsOk ? [["leads", "Website leads", "bell"]] : []), ...(S.meetsOk ? [["meets", "Weekly meet", "book"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
+const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt, leads: vLeads, meets: vMeets, points: P.vPoints });
 function draw() {
   const p = S.me.person;
   if (!TABS().some((t) => t[0] === S.tab) && S.tab !== "college") S.tab = TABS()[0][0];
@@ -208,7 +209,7 @@ async function vToday() {
   S.me = me; const a = me.today, r = me.report || {};
   const by = rules.shift_start ? (() => { const [h, m] = rules.shift_start.split(":").map(Number), t = h * 60 + m + (+rules.grace || 0); return `${((Math.floor(t / 60) + 11) % 12) + 1}:${String(t % 60).padStart(2, "0")} ${t >= 720 ? "PM" : "AM"}`; })() : "";
   const state = !a ? "in" : !a.check_out ? "out" : "done";
-  el.innerHTML = `${P.weekCard()}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+  el.innerHTML = `<div id="td-meet"></div>${P.weekCard()}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
     <div class="card in-check ${state}"><div class="small muted">${new Date().toLocaleDateString("en-IN", { timeZone: IST, weekday: "long", day: "numeric", month: "long" })}</div>
       <h2 style="margin:6px 0">${state === "in" ? `Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(p.name.split(" ")[0])}` : state === "out" ? `Checked in at ${tIST(a.check_in)}` : `Done for today · ${hrs(a).toFixed(1)} h`}</h2>
       ${a ? `<p style="margin:0"><span class="pill ${a.late ? "bad" : "good"}">${a.late ? `Late by ${a.late_min} min` : "On time ✓"}</span></p>` : by ? `<p class="muted" style="margin:0">Check in by <b>${by}</b> to be on time${rules.geo_on ? " · office check-in uses your location" : ""}.</p>` : ""}
@@ -223,6 +224,7 @@ async function vToday() {
         <button class="btn">${r.id ? "Update report" : "Send report"}</button></form>
       ${r.comment ? `<p class="small" style="margin-top:8px;${r.status === "returned" ? "color:var(--bad)" : ""}"><b>Mentor:</b> ${esc(r.comment)}${r.status === "returned" ? " Edit your report and send it again." : ""}</p>` : ""}</div></div>
     <h3 style="margin:18px 0 8px">My open tasks</h3>${tasks.length ? taskCards(tasks, "mine") : empty("No open tasks. Nice!")}`;
+  if (S.meetsOk && !isMgr()) meetNext().then((h) => { if ($("#td-meet")) $("#td-meet").innerHTML = h; }).catch(() => {});
   let mode = "office";
   $$("[data-mode]", el).forEach((b) => (b.onclick = () => { mode = b.dataset.mode; $$("[data-mode]", el).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
   $("#chk") && ($("#chk").onclick = async (e) => { const b = e.target; b.disabled = true; b.textContent = "Getting location…";
@@ -908,8 +910,9 @@ function mCard(m) {
     ${m.new_starts_at ? `<p class="small" style="margin:6px 0 0">Asked to move to <b>${new Date(m.new_starts_at).toLocaleString("en-IN", { timeZone: IST, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</b>: ${esc(m.change_reason)}</p>` : ""}
     ${m.guest_reply ? `<p class="small" style="margin:6px 0 0"><b>${esc(m.with_name || "Guest")} suggested:</b> ${esc(m.guest_reply)}</p>` : ""}
     ${m.late_sent_at ? `<p class="small muted" style="margin:6px 0 0">Running-late message sent (${m.late_min} min) at ${tIST(m.late_sent_at)}</p>` : ""}
-    ${m.status === "cancelled" ? "" : `<p class="small muted" style="margin:6px 0 0">📲 Auto WhatsApp: ${m.with_phone ? `guest 2 h before ${m.rem_guest_at ? `<b>sent ${tIST(m.rem_guest_at)}</b>` : `at ${tIST(new Date(new Date(m.starts_at) - 2 * 36e5).toISOString())}`}` : "no guest number"} · you 2½ h before ${m.rem_owner_at ? `<b>sent ${tIST(m.rem_owner_at)}</b>` : `at ${tIST(new Date(new Date(m.starts_at) - 2.5 * 36e5).toISOString())}`}</p>`}
-    ${m.status === "cancelled" || m.status === "done" ? "" : `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-mt="late" data-id="${m.id}">I'm running late</button><button class="btn sm" data-mt="change" data-id="${m.id}">Change time</button><button class="btn sm ghost" data-mt="edit" data-id="${m.id}">Edit</button><button class="btn sm ghost" data-mt="done" data-id="${m.id}">Done</button><button class="btn sm ghost" data-mt="cancel" data-id="${m.id}">Cancel</button></div>`}</div>`;
+    ${m.status === "cancelled" || m.person_id ? "" : `<p class="small muted" style="margin:6px 0 0">📲 Auto WhatsApp: ${m.with_phone ? `guest 2 h before ${m.rem_guest_at ? `<b>sent ${tIST(m.rem_guest_at)}</b>` : `at ${tIST(new Date(new Date(m.starts_at) - 2 * 36e5).toISOString())}`}` : "no guest number"} · you 2½ h before ${m.rem_owner_at ? `<b>sent ${tIST(m.rem_owner_at)}</b>` : `at ${tIST(new Date(new Date(m.starts_at) - 2.5 * 36e5).toISOString())}`}</p>`}
+    ${m.person_id && m.status === "scheduled" ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-mt="meet" data-id="${m.id}">Change time</button><button class="btn sm ghost" data-mt="done" data-id="${m.id}">Done</button><button class="btn sm ghost" data-mt="cancel" data-id="${m.id}">Cancel</button></div>`
+      : m.status === "cancelled" || m.status === "done" ? "" : `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-mt="late" data-id="${m.id}">I'm running late</button><button class="btn sm" data-mt="change" data-id="${m.id}">Change time</button><button class="btn sm ghost" data-mt="edit" data-id="${m.id}">Edit</button><button class="btn sm ghost" data-mt="done" data-id="${m.id}">Done</button><button class="btn sm ghost" data-mt="cancel" data-id="${m.id}">Cancel</button></div>`}</div>`;
 }
 function meetingForm(m) {
   formModal({ title: m ? "Edit meeting" : "Book a meeting", submitLabel: m ? "Save" : "Book meeting",
@@ -921,11 +924,14 @@ function meetingForm(m) {
       if (!m && new Date(row.starts_at) < new Date()) throw new Error("Choose a time in the future");
       if (m) { if (row.starts_at !== new Date(m.starts_at).toISOString()) Object.assign(row, { rem_guest_at: null, rem_owner_at: null }); await q(sb.from("in_meetings").update(row).eq("id", m.id)); }
       else await q(sb.from("in_meetings").insert(row));
-      S.day = new Date(row.starts_at).toLocaleDateString("en-CA", { timeZone: IST }); toast(m ? "Saved" : "Meeting booked. Reminders go out on WhatsApp."); vCalendar(); } });
+      S.day = new Date(row.starts_at).toLocaleDateString("en-CA", { timeZone: IST }); toast(m ? "Saved" : "Meeting booked. Reminders go out on WhatsApp."); vCalendar();
+      if (S.meetsOk) { const a = new Date(row.starts_at), z = +a + row.minutes * 6e4, near = await q(sb.from("in_meetings").select("with_name,starts_at,minutes").not("person_id", "is", null).eq("status", "scheduled").gte("starts_at", new Date(+a - 36e5).toISOString()).lte("starts_at", new Date(z).toISOString())).catch(() => []);
+        const hit = near.find((x) => +new Date(x.starts_at) < z && +new Date(x.starts_at) + x.minutes * 6e4 > +a); if (hit) toast(`This overlaps ${hit.with_name}'s weekly meet at ${tIST(hit.starts_at)}. Move one of them.`, "error"); } } });
 }
 async function meetingAction(a, m) {
   try {
     if (a === "edit") return meetingForm(m);
+    if (a === "meet") return meetForm({ id: m.person_id, name: m.with_name }, m, vCalendar);
     if (a === "late") return formModal({ title: `Running late for ${m.with_name || "the meeting"}`, submitLabel: "Send on WhatsApp", values: { minutes: 15 },
       fields: [{ key: "minutes", label: "How many minutes late?", type: "number", min: 1, required: true }, { key: "reason", label: "Reason", required: true, placeholder: "of heavy traffic on Wardha Road" }],
       extraFoot: `<span class="small muted" style="margin-right:auto">Sent as: “I am running about N minutes late for our meeting because …. Sorry for the delay.”</span>`,
@@ -933,7 +939,7 @@ async function meetingAction(a, m) {
     if (a === "change") return formModal({ title: "Change meeting time", submitLabel: m.with_phone ? "Ask guest on WhatsApp" : "Change time", values: { at: dtLocal(m.starts_at) },
       fields: [{ key: "at", label: "New date & time", type: "datetime-local", required: true }, { key: "reason", label: "Reason (sent to the guest)", required: true }],
       onSave: async (v) => { await rpc("in_meeting_change", { p_meeting: m.id, p_new: new Date(v.at).toISOString(), p_reason: v.reason }); toast(m.with_phone ? "Asked the guest. You'll get their answer on WhatsApp." : "Time changed"); vCalendar(); } });
-    if (a === "done" || a === "cancel") { if (a === "cancel" && !(await confirmBox("Cancel this meeting?", "No more reminders will go out. Tell the guest yourself if needed.", "Cancel meeting", { danger: true }))) return;
+    if (a === "done" || a === "cancel") { if (a === "cancel" && !(await confirmBox("Cancel this meeting?", m.person_id ? "It disappears from the intern's portal too." : "No more reminders will go out. Tell the guest yourself if needed.", "Cancel meeting", { danger: true }))) return;
       await q(sb.from("in_meetings").update({ status: a === "done" ? "done" : "cancelled" }).eq("id", m.id)); vCalendar(); }
   } catch (x) { toast(x.message, "error"); }
 }
@@ -987,6 +993,73 @@ async function vRules() {
   $("#ru-ref").onclick = async (e) => { e.target.disabled = true; try { paintWa((await fn("status")).templates); } catch (x) { toast(x.message, "error"); } e.target.disabled = false; };
 }
 
+/* ---------------------------------------------------------------- Weekly meets: every intern's one-to-one with Kunal.
+   Admin sets days and hours, schedules the week and moves meets; interns see theirs and switch to another free time. */
+const mondayOf = (d) => addDays(d, -((dowOf(d) + 6) % 7));
+const meetDay = (d) => new Date(d + "T12:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" });
+const meetAt = (m) => `${meetDay(dayIST(m.starts_at))}, ${tIST(m.starts_at)}`;
+const placeHtml = (p) => (/^https?:\/\/\S+$/i.test(p) ? `<a href="${esc(p)}" target="_blank" rel="noopener">Join video call</a>` : esc(p));
+async function meetNext() {
+  const m = (await rpc("in_meet_mine")).meets.find((x) => x.status === "scheduled" && +new Date(x.starts_at) + x.minutes * 6e4 > Date.now());
+  return m ? `<a class="card in-alert" href="#meets" style="margin-bottom:14px;text-decoration:none;color:inherit"><span class="in-ai">🤝</span><span class="grow"><b>Weekly meet with Kunal sir</b><br><span class="small">${meetAt(m)} · ${m.minutes} min${m.place && !/^https?:/i.test(m.place) ? " · " + esc(m.place) : ""}</span></span><span class="muted">›</span></a>` : "";
+}
+async function vMeets() {
+  if (isMgr()) return vMeetsAdmin();
+  const el = view(), { meets } = await rpc("in_meet_mine");
+  el.innerHTML = `<div class="card" style="margin-bottom:12px"><h2 style="margin:0 0 4px">Weekly meet with Kunal sir</h2><p class="small muted" style="margin:0">Only you and Kunal sir. Share your updates, problems and challenges, and ask anything you want to ask. If the time doesn't suit you, switch to another free one.</p></div>
+    ${meets.map((m) => { const live = m.status === "scheduled" && new Date(m.starts_at) > new Date();
+      return `<article class="card" style="padding:14px;margin-bottom:10px"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${meetAt(m)}</b><div class="small muted">${m.minutes} minutes${m.place ? " · " + placeHtml(m.place) : ""}</div></div>
+        <span class="pill ${m.status === "done" ? "info" : live ? "good" : ""}">${m.status === "done" ? "Done" : live ? (m.moved ? "Switched" : "Scheduled") : "Time passed"}</span></div>
+        ${live ? m.free.length ? `<button class="btn sm" data-sw="${m.id}" style="margin-top:10px">Switch time</button>` : `<p class="small muted" style="margin:10px 0 0">No other free time this week. If you can't make it, tell Kunal sir.</p>` : ""}</article>`; }).join("") || empty("Your next meet isn't scheduled yet. It will show here with the day and time.")}`;
+  $$("[data-sw]", el).forEach((b) => (b.onclick = () => { const m = meets.find((x) => x.id === b.dataset.sw), days = [...new Set(m.free.map(dayIST))]; let pick = "";
+    const box = openModal(`<div class="modal-head"><h2>Switch time</h2><button class="btn ghost" data-close>Close</button></div><p class="muted" style="margin-top:-4px">Now: ${meetAt(m)}. Choose a free time:</p>
+      ${days.map((d) => `<h4 style="margin:12px 0 6px">${meetDay(d)}</h4><div class="row" style="gap:6px;flex-wrap:wrap">${m.free.filter((f) => dayIST(f) === d).map((f) => `<button type="button" class="chip" aria-pressed="false" data-at="${f}">${tIST(f)}</button>`).join("")}</div>`).join("")}
+      <p class="err" role="alert" id="sw-err"></p><div class="modal-foot"><button class="btn primary" id="sw-ok" disabled>Switch</button></div>`);
+    $$("[data-at]", box).forEach((c) => (c.onclick = () => { pick = c.dataset.at; $$("[data-at]", box).forEach((x) => x.setAttribute("aria-pressed", x === c)); $("#sw-ok", box).disabled = false; }));
+    $("#sw-ok", box).onclick = async (e) => { e.target.disabled = true; try { const r = await rpc("in_meet_switch", { p_meet: m.id, p_at: pick }); closeModal(); toast(`Switched to ${meetAt(r)}`); vMeets(); } catch (x) { $("#sw-err", box).textContent = x.message; e.target.disabled = false; } };
+  }));
+}
+function meetForm(p, m, again) {
+  const l = m && new Date(m.starts_at).toLocaleString("sv-SE", { timeZone: IST }).slice(0, 16).replace(" ", "T");
+  formModal({ title: `${m ? "Change" : "Book"} meet with ${p.name}`, submitLabel: m ? "Change time" : "Book", values: { at: l || "", minutes: m?.minutes || S.meetMin || 30 },
+    fields: [{ key: "at", label: "Date & time", type: "datetime-local", required: true }, { key: "minutes", label: "Minutes (30 to 60)", type: "number", min: 30, required: true }],
+    onSave: async (v) => { await rpc("in_meet_set", { p_meet: m?.id || null, p_person: p.id, p_at: new Date(v.at + ":00+05:30").toISOString(), p_minutes: v.minutes }); toast("Saved. It shows on the intern's portal."); again(); } });
+}
+async function vMeetsAdmin() {
+  const el = view(), now = mondayOf(todayIST()); S.meetWeek = S.meetWeek || now;
+  const r = await rpc("in_meet_board", { p_week: S.meetWeek }), c = r.settings; S.meetMin = c.minutes;
+  const none = r.people.filter((p) => !p.meets.length), set = c.windows.length > 0, past = r.week < now;
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3), fits = c.windows.reduce((n, w) => n + Math.floor((mins(w.to) - mins(w.from)) / c.minutes), 0);
+  const winRow = (w = {}) => `<div class="row mw" style="gap:6px;margin-bottom:6px;flex-wrap:wrap"><select class="mw-d" style="width:auto" aria-label="Day">${r.office.days.map((d) => `<option value="${d}" ${w.dow === d ? "selected" : ""}>${WD[d]}</option>`).join("")}</select>
+    <input class="mw-f" type="time" style="width:auto" aria-label="From" min="${r.office.from}" max="${r.office.to}" value="${w.from || ""}"><span class="muted">to</span><input class="mw-t" type="time" style="width:auto" aria-label="To" min="${r.office.from}" max="${r.office.to}" value="${w.to || ""}"><button type="button" class="btn sm ghost mw-x" aria-label="Remove">✕</button></div>`;
+  const row = (p) => (p.meets.length ? p.meets : [null]).map((m) => { const open = m?.status === "scheduled", up = open && new Date(m.starts_at) > new Date();
+    return `<tr><td><b>${esc(p.name)}</b></td><td>${m ? `${meetAt(m)} <span class="muted small">· ${m.minutes} min</span>${m.moved_from ? `<div class="small muted">Intern switched from ${meetAt({ starts_at: m.moved_from })}</div>` : ""}${m.clash ? `<div class="small" style="color:var(--bad)">Overlaps “${esc(m.clash)}”</div>` : ""}` : `<span class="muted">Not scheduled</span>`}</td>
+      <td>${m ? `<span class="pill ${m.status === "done" ? "info" : up ? "good" : "warn"}">${m.status === "done" ? "Done" : up ? "Scheduled" : "Mark done?"}</span>` : ""}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:wrap">${m ? open ? `<button class="btn sm" data-ma="move" data-p="${p.id}" data-id="${m.id}">Change time</button><button class="btn sm ghost" data-ma="done" data-id="${m.id}">Done</button><button class="btn sm ghost" data-ma="cancel" data-id="${m.id}">Cancel</button>` : "" : past ? "" : `<button class="btn sm" data-ma="book" data-p="${p.id}">Choose time</button>`}</div></td></tr>`; }).join("");
+  el.innerHTML = `<details class="card" style="margin-bottom:14px" ${set ? "" : "open"}><summary><b>Your days and hours for meets</b> <span class="small muted">${set ? `${c.windows.map((w) => `${WD[w.dow]} ${w.from}–${w.to}`).join(", ")} · ${c.minutes} min each` : "not chosen yet"}</span></summary>
+      <form id="mw" style="margin-top:12px"><p class="small muted" style="margin:0 0 8px">Choose when you're free to meet interns, within office hours. Meets are placed only in these times and never on top of your other meetings.</p>
+        <div id="mw-l">${(set ? c.windows : [{}]).map(winRow).join("")}</div><button type="button" class="btn sm" id="mw-add">${ico("plus")} Add a day</button>
+        <div class="fields" style="margin-top:12px"><div class="field"><label for="mw-m">Length of each meet</label><select id="mw-m">${[30, 45, 60].map((n) => `<option value="${n}" ${n === c.minutes ? "selected" : ""}>${n} minutes</option>`).join("")}</select></div>
+          <div class="field"><label for="mw-p">Place or video link</label><input id="mw-p" maxlength="300" value="${esc(c.place)}" placeholder="Khamla office"></div></div>
+        <label class="check"><input type="checkbox" id="mw-a" ${c.auto || !set ? "checked" : ""}> Schedule next week by itself every Thursday</label>
+        <p class="err" id="mw-err" role="alert"></p><button class="btn primary">Save</button></form></details>
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="row" style="gap:6px"><button class="btn sm" data-mwk="-7" aria-label="Week before">‹</button><b>${r.week === now ? "This week" : r.week === addDays(now, 7) ? "Next week" : "Week"} · ${fmtShort(r.week)} to ${fmtShort(addDays(r.week, 5))}</b><button class="btn sm" data-mwk="7" aria-label="Week after">›</button></div>
+      ${set && none.length && !past ? `<button class="btn primary" id="mw-plan">Schedule ${none.length === r.people.length ? "everyone" : `the ${none.length} left`}</button>` : ""}</div>
+    ${set && fits < r.people.length ? `<p class="small" style="margin:0 0 10px;color:#9a5b06">Your hours fit ${fits} meets a week and you have ${r.people.length} interns. Add more time so that everyone gets one.</p>` : ""}
+    <div class="card"><div class="table-wrap"><table><thead><tr><th>Intern</th><th>Meet</th><th>Status</th><th></th></tr></thead><tbody>${r.people.map(row).join("") || `<tr><td colspan="4" class="muted">No interns yet.</td></tr>`}</tbody></table></div></div>`;
+  const wire = () => $$(".mw-x", el).forEach((b) => (b.onclick = () => b.closest(".mw").remove())); wire();
+  $("#mw-add").onclick = () => { $("#mw-l").insertAdjacentHTML("beforeend", winRow()); wire(); };
+  $("#mw").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter; if (b) b.disabled = true;
+    try { await rpc("in_meet_settings_save", { p: { minutes: +$("#mw-m").value, place: $("#mw-p").value, auto: $("#mw-a").checked, windows: $$(".mw", el).map((x) => ({ dow: +$(".mw-d", x).value, from: $(".mw-f", x).value, to: $(".mw-t", x).value })) } }); toast("Hours saved"); vMeets(); }
+    catch (x) { $("#mw-err").textContent = x.message; if (b) b.disabled = false; } };
+  $$("[data-mwk]", el).forEach((b) => (b.onclick = () => { S.meetWeek = addDays(S.meetWeek, +b.dataset.mwk); vMeets(); }));
+  $("#mw-plan") && ($("#mw-plan").onclick = async (e) => { e.target.disabled = true; try { const x = await rpc("in_meet_plan", { p_week: S.meetWeek }); toast(x.left.length ? `${x.booked} scheduled. No free time left for ${x.left.join(", ")}.` : `${x.booked} meets scheduled`, x.left.length ? "error" : undefined); vMeets(); } catch (x) { toast(x.message, "error"); e.target.disabled = false; } });
+  $$("[data-ma]", el).forEach((b) => (b.onclick = async () => { const a = b.dataset.ma, p = r.people.find((x) => x.id === b.dataset.p), m = p?.meets.find((x) => x.id === b.dataset.id);
+    if (a === "move" || a === "book") return meetForm(p, m, vMeets);
+    if (a === "cancel" && !(await confirmBox("Cancel this meet?", "It disappears from the intern's portal too.", "Cancel meet", { danger: true }))) return;
+    try { await q(sb.from("in_meetings").update({ status: a === "done" ? "done" : "cancelled" }).eq("id", b.dataset.id)); vMeets(); } catch (x) { toast(x.message, "error"); } }));
+}
+
 /* ---------------------------------------------------------------- Intern: notifications & reminders */
 async function buildAlerts() {
   const me = myId(); if (!me) return [];
@@ -994,6 +1067,8 @@ async function buildAlerts() {
   const [tasks, reps, clients] = await Promise.all([q(sb.from("in_tasks").select("*").eq("person_id", me).order("created_at", { ascending: false }).limit(300)),
     q(sb.from("in_reports").select("day,status,comment").eq("person_id", me).gte("day", wk)), q(sb.from("in_clients").select("*").eq("person_id", me))]);
   const out = (S.pts?.offers || []).map((o) => ["info", "⭐", `Extra task you can take: “${o.title}” (${o.worth} points)`, "points"]);
+  const meets = S.meetsOk ? (await rpc("in_meet_mine").catch(() => ({ meets: [] }))).meets : [];
+  meets.filter((m) => m.status === "scheduled" && new Date(m.starts_at) > new Date()).forEach((m) => { const md = dayIST(m.starts_at); out.push([md <= addDays(d, 1) ? "warn" : "info", "🤝", `Weekly meet with Kunal sir: ${md === d ? "today" : md === addDays(d, 1) ? "tomorrow" : meetDay(md)}, ${tIST(m.starts_at)} (${m.minutes} min)`, "meets"]); });
   tasks.filter((t) => t.status !== "done" && t.due_date && t.due_date < d).forEach((t) => out.push(["bad", "⏰", `Overdue: “${t.title}” was due ${fmtShort(t.due_date)}`, "tasks"]));
   tasks.filter((t) => t.status !== "done" && t.due_date === d).forEach((t) => out.push(["warn", "📌", `Due today: “${t.title}”`, "tasks"]));
   tasks.filter((t) => t.status !== "done" && t.due_date === addDays(d, 1)).forEach((t) => out.push(["warn", "🗓️", `Due tomorrow: “${t.title}”`, "tasks"]));

@@ -19,6 +19,7 @@ import { registerSchool } from "./school.js";
 import { registerEdu, eduItems, EDU_ROUTE_MOD } from "./edu.js";
 import { registerFood } from "./food.js";
 import { scanCard } from "./card-scan.js";
+import { bulkCardsModal } from "./bulk-cards.js";
 
 let C, D = {}, BID;
 const gstOn = () => +(D.settings?.gst?.rate ?? 0) > 0;
@@ -32,7 +33,7 @@ const canWrite = () => activeOpen() || trialOpen() || (["trial", "pending_paymen
 const waOn = () => !!D.biz?.wa_enabled;
 
 // Which module each page belongs to. Pages without an entry are in every plan.
-const ROUTE_MOD = { waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", sclasses: "classes", sfeeset: "classes", sadv: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
+const ROUTE_MOD = { checkin: "attendance", waiter: "menu", inventory: "menu", insights: "menu", fdorders: "food_online", fdstore: "food_online", fdoffers: "food_online", fdmoney: "food_online", cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cfees: "classes", cenq: "classes", ctests: "classes", sclasses: "classes", sfeeset: "classes", sadv: "classes", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", feedback: "reviews", offers: "loyalty", loyalty: "loyalty", templates: "bulk_whatsapp", alerts: "campaigns", seo: "seo", replies: "google_replies", pos: "menu", orders: "menu", menu: "menu", staff: "attendance", salary: "attendance", accounts: "accounting",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "gaming", gsetup: "gaming", ...EDU_ROUTE_MOD };
 // What this login may do: owner and admin everything, staff only the areas the owner ticked. The database checks the same.
 const can = (area) => ["owner", "admin"].includes(D.me?.role) || (D.me?.perms || []).includes(area);
@@ -63,6 +64,7 @@ const ROUTES = () => [
     item("fdstore", "Online store", "store"), item("fdoffers", "Coupons & banners", "tag"), item("fdmoney", "Online sales & payouts", "rupee")] }] : []),
   { label: EDU() ? "Office" : "Daily", items: [item("dashboard", "Dashboard", "dash"), item("customers", EDU() ? "Parents & contacts" : "Customers", "users"), item("feedback", "Reviews & feedback", "star", openComplaints() || ""), item("alerts", "Alerts", "bell", hasMod("campaigns") ? alerts().length || "" : ""),
     ...(fitsBiz("menu") ? [item("pos", "POS & billing", "rupee"), item("waiter", "Waiter app", "users"), item("orders", "Orders", "receipt", hasMod("menu") ? D.newOrders || "" : ""), item("menu", "QR menu", "food"), item("inventory", "Inventory", "box"), item("insights", "Menu insights & combos", "spark")] : []), item("staff", "Staff & attendance", "clock")] },
+  ...((D.me?.perms || []).includes("att_qr") && !(D.me?.perms || []).includes("attendance") && D.me?.role === "staff" ? [{ label: "Staff", items: [item("checkin", "Staff check-in QR", "check")] }] : []),
   { label: "Grow", items: [item("loyalty", "Loyalty card & coupons", "card"), item("whatsapp", "WhatsApp", "wa"), item("replies", "Google auto-reply", "star"), item("seo", "Keywords & SEO", "spark")] },
   { label: "Money", items: [item("salary", "Salary", "rupee"), item("accounts", "Accounts & GST", "chart")] },
   { label: "Account", items: [["plan", "Plan & services", "box"], ["profile", "Business profile", "store"], ["team", "Team & logins", "shield"], ["password", "Change password", "shield"], ["signout", "Sign out", "out"]] },
@@ -495,12 +497,30 @@ VIEWS.feedback = () => {
     <div class="card"><div class="card-head"><h2>Your feedback link & QR</h2></div>
       <div class="row" style="align-items:flex-start;gap:18px"><div class="qr" id="qr-fb"></div><div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:10px">
         <p class="small muted">Print this on bills and table tents. Customers rate you on their own phone. 4–5★ go to your Google review page, and 1–3★ come to this inbox.</p>
-        <p class="small" style="word-break:break-all">${esc(feedbackLink())}</p><div class="row"><button class="btn sm" data-a="copy" data-text="${esc(feedbackLink())}">${ico("copy")} Copy link</button><a class="btn sm" href="${esc(feedbackLink())}" target="_blank" rel="noopener">Open</a></div></div></div>
+        <p class="small" style="word-break:break-all">${esc(feedbackLink())}</p><div class="row"><button class="btn sm" data-a="copy" data-text="${esc(feedbackLink())}">${ico("copy")} Copy link</button><a class="btn sm" href="${esc(feedbackLink())}" target="_blank" rel="noopener">Open</a></div>
+        ${D.biz.qr_tools ? `<div class="row"><button class="btn sm primary" data-a="fb-qr-dl">⬇️ Download QR</button><button class="btn sm" data-a="fb-qr-print">🖨️ Print QR</button></div>` : ""}
+        ${"qr_tools" in D.biz && ["owner", "admin"].includes(D.me?.role) ? `<label class="check small muted"><input type="checkbox" data-a="qr-tools" ${D.biz.qr_tools ? "checked" : ""}> Show Download and Print buttons for this QR</label>` : ""}</div></div>
       <div class="note" style="margin-top:14px">Everyone can still post on Google from the feedback screen. Google and India's review standard (IS 19000) don't allow hiding the review option from unhappy customers, so we never do.</div></div>
   </div>
   <div class="card" style="margin-top:16px"><div class="card-head"><h2>All feedback</h2></div>
     ${fb.length ? `<div class="list">${fb.slice(0, 50).map((f) => `<div class="item"><div class="grow"><b>${esc(f.name || "Walk-in customer")} ${stars(f.rating)}</b><span class="muted small">${fmtDT(f.created_at)} · ${esc(f.source)}${f.text ? " · “" + esc(f.text) + "”" : ""}</span></div>${statusPill(f.status)}${f.status === "resolved" ? `<button class="btn sm ghost" data-a="fb-reopen" data-id="${f.id}">Reopen</button>` : ""}</div>`).join("")}</div>` : `<div class="empty">No feedback yet.</div>`}</div>`;
 };
+// Feedback QR as a large PNG with a white border (for printing), drawn off-screen at 1000 px
+function fbQrPng() {
+  return new Promise((res) => { if (!window.QRCode) return res(null);
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;left:-9999px;top:0"; document.body.appendChild(box);
+    new QRCode(box, { text: feedbackLink(), width: 1000, height: 1000, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+    setTimeout(() => { const src = box.querySelector("canvas"); if (!src) { box.remove(); return res(null); }
+      const pad = 100, c = document.createElement("canvas"); c.width = c.height = src.width + pad * 2; const g = c.getContext("2d");
+      g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, pad, pad); box.remove(); res(c.toDataURL("image/png")); }, 50); });
+}
+async function fbQrDownload() { const url = await fbQrPng(); if (!url) return toast("Couldn't make the QR. Reload and try again.", "bad");
+  const a = document.createElement("a"); a.href = url; a.download = `feedback-qr-${D.biz.slug}.png`; document.body.appendChild(a); a.click(); a.remove(); }
+async function fbQrPrint() { const url = await fbQrPng(); if (!url) return toast("Couldn't make the QR. Reload and try again.", "bad");
+  const w = open("", "_blank"); if (!w) return toast("Allow pop-ups to print", "bad");
+  w.document.write(`<!doctype html><title>Rate us</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px}h1{font-size:40px;margin:0 0 6px}p{font-size:22px;color:#444;margin:0 0 24px}img{width:360px;height:360px}</style>
+    <h1>${esc(D.biz.name)}</h1><p>How was your visit? Scan with your phone camera and rate us</p><img src="${url}" alt=""><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close(); }
 after.feedback = () => { const el = $("#qr-fb"); if (el && window.QRCode) new QRCode(el, { text: feedbackLink(), width: 150, height: 150, colorDark: "#16203a", colorLight: "#ffffff" }); };
 
 /* ---------- Offers ---------- */
@@ -530,7 +550,7 @@ VIEWS.loyalty = () => {
   const tabs = [["counter", "Give & stamp"], ["setup", "Card setup"], ["scratch", "Scratch cards"], ["join", "Card request QR"], ["selfin", "Self check-in QR"], ["msgs", "Messages & reminders"], ["coupons", "Coupons"]];
   if (!tabs.some((t) => t[0] === LYT)) LYT = "counter";
   const top = head("Loyalty card", "Everything for your loyalty card is on this page: giving cards, stamps, points, scratch cards, rewards, coupons, messages and reminders.",
-    `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Give a new card</button>`) + `
+    `<button class="btn" data-a="scan">${ico("grid")} Scan card</button><button class="btn" data-a="bulk-cards" ${canWrite() ? "" : "disabled"}>Add many cards</button><button class="btn primary" data-a="cust-new" ${canWrite() ? "" : "disabled"}>${ico("plus")} Give a new card</button>`) + `
   <div class="grid g4" style="margin-bottom:16px">${kpi("Card holders", holders.length, `of ${D.customers.length} customers`)}${kpi("Rewards given · 30 days", D.visits.filter((v) => v.loyalty_reward && daysSince(v.created_at) < 30).length, "")}${ptsOn() ? kpi("Points with customers", nfmt(D.customers.reduce((a, c) => a + (+c.points || 0), 0)), `worth ${inr(D.customers.reduce((a, c) => a + (+c.points || 0), 0) * (+D.prog.point_value || 1))}`) : kpi("Cards completed", D.customers.reduce((a, c) => a + c.cards_completed, 0), "")}${kpi("One visit from final reward", loyOn() ? D.customers.filter((c) => c.stamps === (D.prog?.stamps || 0) - 1).length : "–", "")}</div>
   <div class="tabs ly-tabs" role="tablist" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${LYT === k}" data-lyt="${k}">${l}</button>`).join("")}</div>`;
   if (LYT === "msgs") return top + `<div id="ly-msgs"><div class="loading"><span class="spinner"></span></div></div>`;
@@ -612,8 +632,9 @@ async function lyJoin() {
   const rows = await q(sb.from("card_requests").select("id,name,phone,birthday,email,status,customer_id,created_at,decided_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(60)).catch(() => []);
   const pend = rows.filter((r) => r.status === "pending"), done = rows.filter((r) => r.status !== "pending").slice(0, 12), cw = canWrite() ? "" : "disabled";
   el.innerHTML = `
-  ${pend.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Waiting for your approval</h2><span class="pill warn">${pend.length}</span></div><div class="list">${pend.map((r) => `
-    <div class="item"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${prettyPhone(r.phone)}${r.birthday ? " · birthday " + fmtDate(r.birthday) : ""}${r.email ? " · " + esc(r.email) : ""} · asked ${ago(r.created_at)}</span></div>
+  ${pend.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Waiting for your approval</h2><span class="pill warn">${pend.length}</span></div>
+    ${pend.length > 1 ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><label class="check"><input type="checkbox" id="jn-all" ${cw}> Select all</label><button class="btn sm" data-a="jn-oksel" ${cw}>Approve selected</button><button class="btn sm" data-a="jn-okall" ${cw}>Approve all (${pend.length})</button></div>` : ""}<div class="list">${pend.map((r) => `
+    <div class="item">${pend.length > 1 ? `<input type="checkbox" class="jn-sel" value="${r.id}" aria-label="Select ${esc(r.name)}" ${cw}>` : ""}<div class="grow"><b>${esc(r.name)}</b><span class="muted small">${prettyPhone(r.phone)}${r.birthday ? " · birthday " + fmtDate(r.birthday) : ""}${r.email ? " · " + esc(r.email) : ""} · asked ${ago(r.created_at)}</span></div>
       <button class="btn sm primary" data-a="jn-ok" data-id="${r.id}" ${cw}>Approve card</button><button class="btn sm ghost" data-a="jn-no" data-id="${r.id}" ${cw}>Turn down</button></div>`).join("")}</div></div>` : ""}
   <div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Customers ask for a card by QR</h2><span class="pill ${on ? "good" : ""}">${on ? "On" : "Off"}</span></div>
     <p class="muted small" style="margin-top:0">For <b>new customers</b>. They scan this QR, type their name and mobile number (birthday and email are optional), and ask for a loyalty card. It isn't the Self check-in QR, which adds a visit for someone who already has a card.</p>
@@ -624,7 +645,8 @@ async function lyJoin() {
   ${on ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Your "Get your loyalty card" QR</h2></div>
     <div class="row" style="gap:20px;align-items:center;flex-wrap:wrap"><div id="jn-qr" class="si-qr" aria-label="Get your loyalty card QR"></div>
       <div class="grow"><p style="margin-top:0"><b>Print it for the counter, the menu or the door.</b> The printout says "Get your loyalty card", so it isn't confused with the Self check-in QR.</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="jn-print">🖨️ Print QR</button><button class="btn" data-a="jn-copy">${ico("copy")} Copy link</button><button class="btn ghost" data-a="jn-new" ${cw}>Replace QR</button></div></div></div></div>` : ""}
+        <p class="muted small">Or share the same form as a link, for example on WhatsApp or Instagram. It works like the QR: same form, same approval.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="jn-print">🖨️ Print QR</button><button class="btn" data-a="jn-copy">${ico("copy")} Copy link</button><button class="btn" data-a="jn-wa">Share on WhatsApp</button><button class="btn ghost" data-a="jn-new" ${cw}>Replace QR</button></div></div></div></div>` : ""}
   <div class="card"><div class="card-head"><h2>Recent requests</h2><span class="muted small">latest 12</span></div>${done.length ? `<div class="list">${done.map((r) => `
     <div class="item"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${prettyPhone(r.phone)} · ${fmtDT(r.decided_at || r.created_at)}</span></div>
       ${r.status === "approved" ? `<span class="pill good">Card given</span>${r.customer_id ? `<button class="btn sm" data-a="jn-send" data-id="${r.customer_id}">Send card</button>` : ""}` : `<span class="pill">Turned down</span>`}</div>`).join("")}</div>` : `<p class="muted small">No requests yet.</p>`}</div>`;
@@ -700,6 +722,7 @@ async function lyScratch() {
 const scLabel = (x) => (x.label || "").trim() || (x.type === "percent" ? `${+x.value || 0}% off` : x.type === "flat" ? `${inr(+x.value || 0)} off` : x.type === "points" ? `${+x.value || 0} bonus points` : x.type === "free" ? "A free gift" : "Better luck next time");
 const scRead = () => { SCP = $$("[data-sp]").map((row) => { const i = +row.dataset.sp, g = (k) => row.querySelector(`[data-sp-k="${k}"]`); return { ...SCP[i], type: g("type").value, value: +(g("value")?.value || 0), label: g("label").value.trim(), weight: Math.max(1, +g("weight").value || 1) }; }); };
 document.addEventListener("change", (e) => { if (e.target.matches?.('[data-sp-k="type"]')) { scRead(); lyScratch(); } });
+document.addEventListener("change", (e) => { if (e.target.id === "jn-all") document.querySelectorAll(".jn-sel").forEach((x) => (x.checked = e.target.checked)); });
 document.addEventListener("input", (e) => { if (e.target.matches?.('[data-sp-k="weight"]')) { scRead(); const tw = SCP.filter((x) => x.active !== false).reduce((a, x) => a + x.weight, 0) || 1; $$("[data-sp]").forEach((row, i) => { const sp = row.querySelector(".sc-ch .num"); if (sp) sp.textContent = Math.round((SCP[i].weight / tw) * 100) + "%"; }); } });
 // Unused scratch prizes for one customer (counter and card screen)
 async function scFor(cid) { return q(sb.from("scratch_cards").select("id,label,type,scratched_at,expires_at").eq("business_id", BID).eq("customer_id", cid).is("used_at", null).order("created_at")).catch(() => []); }
@@ -1687,6 +1710,7 @@ document.addEventListener("click", async (e) => {
       case "cust-new": if (location.hash.startsWith("#loyalty") && hasMod("loyalty")) giveCardForm(); else customerForm(); break;
       case "cust-edit": customerForm(cust()); break;
       case "import": importModal(); break;
+      case "bulk-cards": bulkCardsModal({ D, BID, reload, render, cardUrl, sendCardBtns, ptsOn, loyOn, canWrite }); break;
       case "export": exportCSV(); break;
       case "card": cardModal(cust()); break;
       case "card-full": closeModal(); $("#kiosk-root").innerHTML = `<div class="kiosk"><button class="btn sm ghost k-exit" data-a="close-full">Close</button><div class="k-inner"><p class="k-biz">${esc(D.biz.name)}</p><h1 class="k-q">Your loyalty card</h1>${loyaltyCard({ bizName: D.biz.name, prog: D.prog, rewards: D.rewards, customer: cust() })}<div id="k-cardqr" style="background:#fff;padding:10px;border-radius:14px;margin:16px auto 0;width:max-content;line-height:0"></div><p class="k-fine">Scan to save this card on your phone.</p></div></div>`; if (window.QRCode) new QRCode($("#k-cardqr"), { text: cardUrl(cust()), width: 150, height: 150, colorDark: "#16203a", colorLight: "#ffffff" }); break;
@@ -1694,6 +1718,9 @@ document.addEventListener("click", async (e) => {
       case "mark-reviewed": await q(sb.from("customers").update({ review_status: "reviewed" }).eq("id", id)); await reload("customers"); toast("Marked as reviewed ⭐"); render(); break;
       case "mark-asked": await q(sb.from("customers").update({ review_status: "requested", review_requested_at: new Date().toISOString() }).eq("id", id)); await reload("customers"); render(); break;
       case "copy": copy(el.dataset.text); break;
+      case "qr-tools": { const on = el.checked; await q(sb.from("businesses").update({ qr_tools: on }).eq("id", BID)); D.biz.qr_tools = on; toast(on ? "Download and Print buttons on" : "Buttons hidden"); render(); break; }
+      case "fb-qr-dl": await fbQrDownload(); break;
+      case "fb-qr-print": await fbQrPrint(); break;
       case "fb-resolve": await q(sb.from("feedback").update({ status: "resolved" }).eq("id", id)); await reload("feedback"); toast("Resolved"); render(); break;
       case "fb-reopen": await q(sb.from("feedback").update({ status: "open" }).eq("id", id)); await reload("feedback"); render(); break;
       case "coupon-new": couponForm(); break;
@@ -1718,10 +1745,16 @@ document.addEventListener("click", async (e) => {
       case "sc-del": scRead(); SCP.splice(+id, 1); lyScratch(); break;
       case "jn-save": { const r = await q(sb.rpc("save_card_request", { p_business: BID, p: { enabled: $("#jn-on").checked, auto: $("#jn-auto").checked } }));
         Object.assign(D.prog, { req_enabled: r.enabled, req_auto: r.auto, req_code: r.code }); toast(r.enabled ? (r.auto ? "On: everyone gets a card straight away. Print the QR." : "On: requests wait for your approval. Print the QR.") : "Saved (off)"); lyJoin(); break; }
-      case "jn-new": if (!(await confirmBox("Replace the QR?", "The old \"Get your loyalty card\" QR stops working straight away. Print the new one.", "Replace QR"))) break;
-        { const r = await q(sb.rpc("save_card_request", { p_business: BID, p: { new_code: true } })); D.prog.req_code = r.code; toast("New QR ready. Print it."); lyJoin(); } break;
+      case "jn-new": if (!(await confirmBox("Replace the QR and link?", "The old \"Get your loyalty card\" QR and the link you shared both stop working straight away. Print the new QR and share the new link.", "Replace QR and link"))) break;
+        { const r = await q(sb.rpc("save_card_request", { p_business: BID, p: { new_code: true } })); D.prog.req_code = r.code; toast("New QR and link ready. Print the QR and share the new link."); lyJoin(); } break;
       case "jn-print": jnPrint(); break;
       case "jn-copy": copy(jnUrl(), "Card request link"); break;
+      case "jn-wa": window.open(`https://wa.me/?text=${encodeURIComponent(`Get your ${D.biz.name} loyalty card: fill in your name and mobile number here ${jnUrl()}`)}`, "_blank", "noopener"); break;
+      case "jn-oksel": case "jn-okall": { const ids = a === "jn-okall" ? [...document.querySelectorAll(".jn-sel")].map((x) => x.value) : [...document.querySelectorAll(".jn-sel:checked")].map((x) => x.value);
+        if (!ids.length) { toast("Tick the requests to approve first", "bad"); break; }
+        if (!(await confirmBox(`Approve ${ids.length} card request${ids.length === 1 ? "" : "s"}?`, `${ids.length} new loyalty card${ids.length === 1 ? "" : "s"} will be made. No message is sent; send each card link from Recent requests.`, `Approve ${ids.length}`))) break;
+        let ok = 0, bad = 0; for (const x of ids) { try { await q(sb.rpc("card_request_decide", { p_business: BID, p_id: x, p_ok: true })); ok++; } catch { bad++; } }
+        await reload("customers"); toast(`${ok} card${ok === 1 ? "" : "s"} given${bad ? `, ${bad} couldn't be approved (see the list)` : ""}`, bad ? "bad" : undefined); lyJoin(); break; }
       case "jn-ok": { const r = await q(sb.rpc("card_request_decide", { p_business: BID, p_id: id, p_ok: true })); await reload("customers");
         const c = D.customers.find((x) => x.id === r.id); toast("Card given"); lyJoin(); if (c) cardReady(c); break; }
       case "jn-no": if (!(await confirmBox("Turn down this request?", "No card is given. They can ask again after 24 hours.", "Turn down"))) break;

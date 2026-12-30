@@ -69,5 +69,19 @@ t("short outings (2 × 30 min) keep a full day", () => { const d = workdays[0]; 
 t("outing still open at check-out counts until check-out", () => { const d = workdays[0]; const r = run(full({ [d]: rec(d, "10:00", "19:00", { outs: [{ out: T(d, "14:00") }] }) })); assert.equal(r.counts.H, 1); });
 t("hour-wise: 1 h out on a 9 h shift → 1 h short", () => { const d = workdays[0]; const r = run(full({ [d]: rec(d, "10:00", "19:00", { outs: [{ out: T(d, "13:00"), back: T(d, "14:00") }] }) }), { deduction_basis: "hour" }); assert.equal(r.shortHours, 1); });
 t("empty outs change nothing", () => { const r = run(full().map((x) => ({ ...x, outs: [] }))); assert.equal(r.net, 30000); });
+// pay for paid leaves not taken (leave_payout): quota 4, day rate 30000/30 = 1000
+const lv = (d) => ({ staff_id: "s1", day: d, check_in: null, check_out: null, mark: "leave" });
+const withLeaves = (k) => full(Object.fromEntries(workdays.slice(0, k).map((d) => [d, lv(d)])));
+const Q = { paid_leaves: 4, leave_payout: true };
+t("leave payout off: quota 4, none taken → salary unchanged", () => { const r = run(full(), { paid_leaves: 4 }); assert.equal(r.net, 30000); assert.equal(r.leavePayDays, 0); });
+t("leave payout: 0 of 4 taken → +4 days", () => { const r = run(full(), Q); assert.equal(r.leavePayDays, 4); assert.equal(r.net, 34000); assert.ok(r.lines.some((l) => /4 paid leaves not taken/.test(l.label))); });
+t("leave payout: 2 of 4 taken → +2 days", () => { const r = run(withLeaves(2), Q); assert.equal(r.counts.L, 2); assert.equal(r.net, 32000); });
+t("leave payout: 4 of 4 taken → nothing extra", () => { const r = run(withLeaves(4), Q); assert.equal(r.leavePayDays, 0); assert.equal(r.net, 30000); });
+t("leave payout: 5 taken → 4 paid, 1 unpaid, nothing extra", () => { const r = run(withLeaves(5), Q); assert.equal(r.counts.UL, 1); assert.equal(r.net, 29000); });
+t("leave payout: absence covered by leave counts as taken", () => { const r = run(full({ [workdays[0]]: null }), Q); assert.equal(r.leavePayDays, 3); assert.equal(r.net, 33000); });
+t("leave payout: month still running → not added yet", () => { const r = run(full(), Q, staff, { today: "2026-11-20" }); assert.equal(r.leavePayDays, 0); });
+t("leave payout: joined mid-month → not added", () => { const r = run(full(), Q, { ...staff, joined_on: "2026-11-10" }); assert.equal(r.leavePayDays, 0); });
+t("leave payout: half quota 3.5, 2 taken → +1.5 days", () => { const r = run(withLeaves(2), { ...Q, paid_leaves: 3.5 }); assert.equal(r.leavePayDays, 1.5); assert.equal(r.net, 31500); });
+t("leave payout off: 2 taken with quota 4 → same as before", () => { const r = run(withLeaves(2), { paid_leaves: 4 }); assert.equal(r.net, 30000); });
 
 console.log(`\n${n} payroll tests passed`);

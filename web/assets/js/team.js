@@ -6,7 +6,7 @@ import { $, $$, esc, toast, copy, openModal, closeModal, confirmBox, fmtDate } f
 export const AREA_OF = {
   dashboard: "customers", customers: "customers", feedback: "customers", offers: "customers", loyalty: "customers", alerts: "customers",
   reviews: "reviews", seo: "reviews", replies: "reviews", whatsapp: "whatsapp", templates: "whatsapp",
-  orders: "menu", pos: "menu", menu: "menu", inventory: "menu", insights: "menu", waiter: "menu", fdorders: "menu", fdstore: "settings", fdoffers: "customers", fdmoney: "accounts", staff: "attendance", salary: "attendance", accounts: "accounts",
+  orders: "menu", pos: "menu", menu: "menu", inventory: "menu", insights: "menu", waiter: "menu", fdorders: "menu", fdstore: "settings", fdoffers: "customers", fdmoney: "accounts", staff: "attendance", checkin: "att_qr", salary: "attendance", accounts: "accounts",
   plan: "settings", profile: "settings", team: "settings",
   gboard: "gaming", gbookings: "gaming", gbills: "gaming", gstock: "gaming", gmembers: "gaming", gcash: "gaming", greports: "g_reports", gsetup: "settings",
   cdash: "classes", cstudents: "classes", cbatches: "classes", catt: "classes", cenq: "classes", ctests: "classes", cfees: "c_fees", sclasses: "classes", sadv: "c_fees", sreport: "classes", shw: "classes", sbus: "classes", scert: "classes", sfeeset: "c_fees",
@@ -18,6 +18,7 @@ export const AREAS = [
   ["whatsapp", "WhatsApp", "Send messages, reminders and templates"],
   ["menu", "QR menu & orders", "Take orders, edit the menu"],
   ["attendance", "Staff & salary", "Attendance, salaries and advances (sees pay)"],
+  ["att_qr", "Check-in QR only", "Opens the staff check-in QR screen to start the day. No salaries, attendance records, PINs or rules"],
   ["accounts", "Accounts", "Income, expenses, P&L, GST reports"],
   ["settings", "Business settings", "Business profile, plan and billing"],
   ["gaming", "Gaming front desk", "Start sessions, LP splits, snacks, bills and bookings"],
@@ -42,7 +43,8 @@ const inviteMsg = (email) => `Hi! I've added you to ${ctx().D.biz.name} on Brand
 
 const gamingBiz = () => ctx().D.biz?.categories?.slug === "gaming-club";
 const classBiz = () => ["coaching-education", "school", "college"].includes(ctx().D.biz?.categories?.slug);
-const areaFits = (k) => (k === "gaming" ? gamingBiz() : k === "classes" ? classBiz() : true);
+let QR_RIGHT = false; // shop switch: Salary & attendance rules → "Allow a Check-in QR only right"
+const areaFits = (k) => (k === "gaming" ? gamingBiz() : k === "classes" ? classBiz() : k === "att_qr" ? QR_RIGHT : true);
 async function callLogin(body) {
   const { data, error } = await sb.functions.invoke("team-login", { body });
   if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
@@ -66,7 +68,8 @@ function pwModal(mem) {
     try { if (pass.length < 8) throw new Error("The password needs at least 8 characters"); await callLogin({ action: "password", business_id: ctx().BID, user_id: mem.user_id, password: pass }); loginCard(mem.email, pass); }
     catch (e) { m.querySelector("#pw-err").textContent = e.message; b.disabled = false; } };
 }
-async function load() { T = await q(sb.rpc("team_list", { p_business: ctx().BID })); }
+async function load() { T = await q(sb.rpc("team_list", { p_business: ctx().BID }));
+  QR_RIGHT = !!(await q(sb.from("att_settings").select("*").eq("business_id", ctx().BID).maybeSingle()).catch(() => null))?.qr_only_right; }
 
 function draw() {
   const el = $("#team-view"); if (!el) return;
