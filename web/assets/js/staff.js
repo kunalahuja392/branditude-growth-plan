@@ -136,6 +136,7 @@ const RULE_GROUPS = [
     { key: "paid_leaves", label: "Paid leaves per month", type: "number", min: 0, step: "0.5" },
     { key: "absent_uses_leave", label: "Unused paid leave covers absences", type: "checkbox" },
     { key: "sandwich_rule", label: "Sandwich rule: an off day between two absences is also absent", type: "checkbox" },
+    { key: "leave_payout", label: "Pay for paid leaves not taken: one day's pay for each unused paid leave, added once the month is over", type: "checkbox" },
   ]],
   ["Overtime & extra days", "", [
     { key: "overtime_on", label: "Pay overtime", type: "checkbox" },

@@ -495,12 +495,30 @@ VIEWS.feedback = () => {
     <div class="card"><div class="card-head"><h2>Your feedback link & QR</h2></div>
       <div class="row" style="align-items:flex-start;gap:18px"><div class="qr" id="qr-fb"></div><div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:10px">
         <p class="small muted">Print this on bills and table tents. Customers rate you on their own phone. 4–5★ go to your Google review page, and 1–3★ come to this inbox.</p>
-        <p class="small" style="word-break:break-all">${esc(feedbackLink())}</p><div class="row"><button class="btn sm" data-a="copy" data-text="${esc(feedbackLink())}">${ico("copy")} Copy link</button><a class="btn sm" href="${esc(feedbackLink())}" target="_blank" rel="noopener">Open</a></div></div></div>
+        <p class="small" style="word-break:break-all">${esc(feedbackLink())}</p><div class="row"><button class="btn sm" data-a="copy" data-text="${esc(feedbackLink())}">${ico("copy")} Copy link</button><a class="btn sm" href="${esc(feedbackLink())}" target="_blank" rel="noopener">Open</a></div>
+        ${D.biz.qr_tools ? `<div class="row"><button class="btn sm primary" data-a="fb-qr-dl">⬇️ Download QR</button><button class="btn sm" data-a="fb-qr-print">🖨️ Print QR</button></div>` : ""}
+        ${"qr_tools" in D.biz && ["owner", "admin"].includes(D.me?.role) ? `<label class="check small muted"><input type="checkbox" data-a="qr-tools" ${D.biz.qr_tools ? "checked" : ""}> Show Download and Print buttons for this QR</label>` : ""}</div></div>
       <div class="note" style="margin-top:14px">Everyone can still post on Google from the feedback screen. Google and India's review standard (IS 19000) don't allow hiding the review option from unhappy customers, so we never do.</div></div>
   </div>
   <div class="card" style="margin-top:16px"><div class="card-head"><h2>All feedback</h2></div>
     ${fb.length ? `<div class="list">${fb.slice(0, 50).map((f) => `<div class="item"><div class="grow"><b>${esc(f.name || "Walk-in customer")} ${stars(f.rating)}</b><span class="muted small">${fmtDT(f.created_at)} · ${esc(f.source)}${f.text ? " · “" + esc(f.text) + "”" : ""}</span></div>${statusPill(f.status)}${f.status === "resolved" ? `<button class="btn sm ghost" data-a="fb-reopen" data-id="${f.id}">Reopen</button>` : ""}</div>`).join("")}</div>` : `<div class="empty">No feedback yet.</div>`}</div>`;
 };
+// Feedback QR as a large PNG with a white border (for printing), drawn off-screen at 1000 px
+function fbQrPng() {
+  return new Promise((res) => { if (!window.QRCode) return res(null);
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;left:-9999px;top:0"; document.body.appendChild(box);
+    new QRCode(box, { text: feedbackLink(), width: 1000, height: 1000, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+    setTimeout(() => { const src = box.querySelector("canvas"); if (!src) { box.remove(); return res(null); }
+      const pad = 100, c = document.createElement("canvas"); c.width = c.height = src.width + pad * 2; const g = c.getContext("2d");
+      g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, pad, pad); box.remove(); res(c.toDataURL("image/png")); }, 50); });
+}
+async function fbQrDownload() { const url = await fbQrPng(); if (!url) return toast("Couldn't make the QR. Reload and try again.", "bad");
+  const a = document.createElement("a"); a.href = url; a.download = `feedback-qr-${D.biz.slug}.png`; document.body.appendChild(a); a.click(); a.remove(); }
+async function fbQrPrint() { const url = await fbQrPng(); if (!url) return toast("Couldn't make the QR. Reload and try again.", "bad");
+  const w = open("", "_blank"); if (!w) return toast("Allow pop-ups to print", "bad");
+  w.document.write(`<!doctype html><title>Rate us</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px}h1{font-size:40px;margin:0 0 6px}p{font-size:22px;color:#444;margin:0 0 24px}img{width:360px;height:360px}</style>
+    <h1>${esc(D.biz.name)}</h1><p>How was your visit? Scan with your phone camera and rate us</p><img src="${url}" alt=""><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close(); }
 after.feedback = () => { const el = $("#qr-fb"); if (el && window.QRCode) new QRCode(el, { text: feedbackLink(), width: 150, height: 150, colorDark: "#16203a", colorLight: "#ffffff" }); };
 
 /* ---------- Offers ---------- */
@@ -1694,6 +1712,9 @@ document.addEventListener("click", async (e) => {
       case "mark-reviewed": await q(sb.from("customers").update({ review_status: "reviewed" }).eq("id", id)); await reload("customers"); toast("Marked as reviewed ⭐"); render(); break;
       case "mark-asked": await q(sb.from("customers").update({ review_status: "requested", review_requested_at: new Date().toISOString() }).eq("id", id)); await reload("customers"); render(); break;
       case "copy": copy(el.dataset.text); break;
+      case "qr-tools": { const on = el.checked; await q(sb.from("businesses").update({ qr_tools: on }).eq("id", BID)); D.biz.qr_tools = on; toast(on ? "Download and Print buttons on" : "Buttons hidden"); render(); break; }
+      case "fb-qr-dl": await fbQrDownload(); break;
+      case "fb-qr-print": await fbQrPrint(); break;
       case "fb-resolve": await q(sb.from("feedback").update({ status: "resolved" }).eq("id", id)); await reload("feedback"); toast("Resolved"); render(); break;
       case "fb-reopen": await q(sb.from("feedback").update({ status: "open" }).eq("id", id)); await reload("feedback"); render(); break;
       case "coupon-new": couponForm(); break;
