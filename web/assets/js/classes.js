@@ -41,15 +41,46 @@ async function load(force = false) {
     q(sb.from("cl_enrolments").select("*").eq("business_id", BID()).limit(10000)),
     feesOk() ? q(sb.from("cl_settings").select("*").eq("business_id", BID()).maybeSingle()).catch(() => null) : null,
   ]);
-  Object.assign(C, { students, batches, enrol, set });
+  const msg = langOn() || ea("marks_student") ? await rpc("cl_msg_prefs", { p_business: BID() }).catch(() => null) : null;
+  Object.assign(C, { students, batches, enrol, set, msg });
 }
 const S = (id) => C.students.find((s) => s.id === id);
 const B = (id) => C.batches.find((b) => b.id === id);
 const enrolOf = (sid) => C.enrol.filter((e) => e.student_id === sid && e.active);
 const studentsOf = (bid) => C.enrol.filter((e) => e.batch_id === bid && e.active).map((e) => S(e.student_id)).filter((s) => s && s.status === "active").sort((a, b) => a.name.localeCompare(b.name));
 const todaysBatches = () => { const d = new Date().getDay(); return C.batches.filter((b) => b.active && (b.days || []).includes(d)).sort((a, b) => hm(a.start_time).localeCompare(hm(b.start_time))); };
-const absentMsg = (s, b, d) => `Dear ${s.parent_name || "parent"}, ${first(s.name)} was absent ${d === today() ? "today" : "on " + fmtDate(d)} for ${b.name} at ${biz().name}. Please let us know if everything is okay.`;
-const feeMsg = (s, due) => `Dear ${s.parent_name || "parent"}, a gentle reminder from ${biz().name}: ${inr(due)} fees for ${first(s.name)} is pending.${C.set?.upi_id ? ` You can pay by UPI to ${C.set.upi_id}.` : ""} Details: ${reportLink(s)}`;
+// Message language and marks to students: only for classes Branditude switches on (early access 'msg_lang' / 'marks_student')
+const ea = (k) => (biz()?.early_access || []).includes(k);
+const langOn = () => ea("msg_lang"), marksStuOn = () => ea("marks_student") && C.msg?.marks_student !== false;
+const L = () => (langOn() && ["hi", "mr"].includes(C.msg?.lang) ? C.msg.lang : "en");
+const par = (s) => s.parent_name || { en: "parent", hi: "अभिभावक", mr: "पालक" }[L()];
+const absentMsg = (s, b, d) => ({
+  en: `Dear ${par(s)}, ${first(s.name)} was absent ${d === today() ? "today" : "on " + fmtDate(d)} for ${b.name} at ${biz().name}. Please let us know if everything is okay.`,
+  hi: `नमस्ते ${par(s)} जी, ${first(s.name)} ${d === today() ? "आज" : fmtDate(d) + " को"} ${biz().name} में ${b.name} की क्लास में नहीं आए। कृपया बताएँ कि सब ठीक है।`,
+  mr: `नमस्कार ${par(s)}, ${first(s.name)} ${d === today() ? "आज" : fmtDate(d) + " रोजी"} ${biz().name} येथील ${b.name} वर्गाला आले नाहीत. सर्व ठीक आहे ना, कृपया कळवा.` })[L()];
+const feeMsg = (s, due) => ({
+  en: `Dear ${par(s)}, a gentle reminder from ${biz().name}: ${inr(due)} fees for ${first(s.name)} is pending.${C.set?.upi_id ? ` You can pay by UPI to ${C.set.upi_id}.` : ""} Details: ${reportLink(s)}`,
+  hi: `नमस्ते ${par(s)} जी, ${biz().name} की ओर से याद दिला रहे हैं: ${first(s.name)} की ${inr(due)} फीस बाकी है।${C.set?.upi_id ? ` आप UPI से ${C.set.upi_id} पर भुगतान कर सकते हैं।` : ""} पूरी जानकारी: ${reportLink(s)}`,
+  mr: `नमस्कार ${par(s)}, ${biz().name} कडून आठवण: ${first(s.name)} यांची ${inr(due)} फी बाकी आहे.${C.set?.upi_id ? ` आपण UPI ने ${C.set.upi_id} वर भरू शकता.` : ""} संपूर्ण माहिती: ${reportLink(s)}` })[L()];
+const greet = (s) => ({ en: `Dear ${par(s)}, `, hi: `नमस्ते ${par(s)} जी, `, mr: `नमस्कार ${par(s)}, ` })[L()];
+const reportMsg = (s) => ({
+  en: `Dear ${par(s)}, here is ${first(s.name)}'s attendance, fees and test results from ${biz().name}: ${reportLink(s)}`,
+  hi: `नमस्ते ${par(s)} जी, ${biz().name} से ${first(s.name)} की हाज़िरी, फीस और टेस्ट के नतीजे यहाँ देखें: ${reportLink(s)}`,
+  mr: `नमस्कार ${par(s)}, ${biz().name} कडून ${first(s.name)} यांची हजेरी, फी आणि चाचणी निकाल येथे पाहा: ${reportLink(s)}` })[L()];
+const receiptMsg = (s, r) => ({
+  en: `Dear ${par(s)}, we have received ${inr(r.amount)} for ${first(s.name)} at ${biz().name}. Receipt #${r.receipt_no}.${+r.still_due > 0 ? ` Still due: ${inr(r.still_due)}.` : " All fees are paid. Thank you!"} ${reportLink(s)}`,
+  hi: `नमस्ते ${par(s)} जी, ${biz().name} में ${first(s.name)} के लिए ${inr(r.amount)} मिल गए हैं। रसीद #${r.receipt_no}।${+r.still_due > 0 ? ` अभी बाकी: ${inr(r.still_due)}।` : " पूरी फीस जमा हो गई है। धन्यवाद!"} ${reportLink(s)}`,
+  mr: `नमस्कार ${par(s)}, ${biz().name} येथे ${first(s.name)} यांच्यासाठी ${inr(r.amount)} मिळाले. पावती #${r.receipt_no}.${+r.still_due > 0 ? ` अजून बाकी: ${inr(r.still_due)}.` : " संपूर्ण फी भरली आहे. धन्यवाद!"} ${reportLink(s)}` })[L()];
+// k = { m, max, test, rank, of, avg } ; rank/of/avg only when more than one student scored
+const marksMsg = (s, k, toStudent = false) => { const rk = k.of > 1;
+  if (toStudent) return ({
+    en: `Hi ${first(s.name)}, you scored ${k.m}/${k.max} in ${k.test}${rk ? ` (rank ${k.rank} of ${k.of}, class average ${k.avg})` : ""}. Full report: ${reportLink(s)} – ${biz().name}`,
+    hi: `नमस्ते ${first(s.name)}, ${k.test} में तुम्हें ${k.m}/${k.max} अंक मिले${rk ? ` (${k.of} में से रैंक ${k.rank}, क्लास औसत ${k.avg})` : ""}। पूरी रिपोर्ट: ${reportLink(s)} – ${biz().name}`,
+    mr: `नमस्कार ${first(s.name)}, ${k.test} मध्ये तुला ${k.m}/${k.max} गुण मिळाले${rk ? ` (${k.of} पैकी क्रमांक ${k.rank}, वर्गाची सरासरी ${k.avg})` : ""}. संपूर्ण अहवाल: ${reportLink(s)} – ${biz().name}` })[L()];
+  return ({
+    en: `Dear ${par(s)}, ${first(s.name)} scored ${k.m}/${k.max} in ${k.test}${rk ? ` (rank ${k.rank} of ${k.of}, class average ${k.avg})` : ""}. Full report: ${reportLink(s)} – ${biz().name}`,
+    hi: `नमस्ते ${par(s)} जी, ${first(s.name)} को ${k.test} में ${k.m}/${k.max} अंक मिले${rk ? ` (${k.of} में से रैंक ${k.rank}, क्लास औसत ${k.avg})` : ""}। पूरी रिपोर्ट: ${reportLink(s)} – ${biz().name}`,
+    mr: `नमस्कार ${par(s)}, ${first(s.name)} यांना ${k.test} मध्ये ${k.m}/${k.max} गुण मिळाले${rk ? ` (${k.of} पैकी क्रमांक ${k.rank}, वर्गाची सरासरी ${k.avg})` : ""}. संपूर्ण अहवाल: ${reportLink(s)} – ${biz().name}` })[L()]; };
 
 /* ---------------------------------------------------------------- Today (dashboard) */
 async function drawDash() {
@@ -117,7 +148,7 @@ async function drawStudents() {
       return `<tr><td><button class="who link-like" data-cl="stu-open" data-id="${s.id}"><b>${esc(s.name)}</b><span class="num">#${s.admission_no}${s.grade ? " · " + esc(s.grade) : ""}</span></button>${s.status !== "active" ? ` <span class="pill">${s.status === "left" ? "Left" : "On break"}</span>` : ""}</td>
         <td class="small">${bs.length ? esc(bs.join(", ")) : '<span class="muted">No batch</span>'}</td><td class="small">${esc(s.parent_name || "")}${s.parent_phone ? `<br><span class="num muted">${esc(prettyPhone(s.parent_phone))}</span>` : ""}</td>
         ${feesOk() ? `<td style="text-align:right" class="num">${dd?.due > 0 ? `<b class="${dd.over > 0 ? "bad" : ""}">${inr(dd.due)}</b>${dd.over > 0 ? `<br><span class="small bad">${inr(dd.over)} overdue</span>` : ""}` : '<span class="muted">—</span>'}</td>` : ""}
-        <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap;gap:6px">${feesOk() && dd?.due > 0 ? `<button class="btn sm primary" data-cl="pay" data-id="${s.id}">Take fee</button>` : ""}${waBtn(s.parent_phone, `Dear ${s.parent_name || "parent"}, `, "WhatsApp")}</div></td></tr>`; }).join("")
+        <td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap;gap:6px">${feesOk() && dd?.due > 0 ? `<button class="btn sm primary" data-cl="pay" data-id="${s.id}">Take fee</button>` : ""}${waBtn(s.parent_phone, greet(s), "WhatsApp")}</div></td></tr>`; }).join("")
       : `<tr><td colspan="5"><div class="empty">${C.students.length ? "No student matches." : "No students yet. Add your first student."}</div></td></tr>`}</tbody></table></div>`;
   const qi = $("#cs-q"); qi.oninput = () => { C.sq = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { drawStudents().then(() => { const n = $("#cs-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250); };
   $("#cs-stat").onchange = (e) => { C.sstat = e.target.value; drawStudents(); };
@@ -187,7 +218,7 @@ async function studentSheet(id) {
     <div class="grid g3" style="margin:12px 0">${A.kpi("Attendance · 90 days", counted ? Math.round((100 * pres) / counted) + "%" : "—", `${att.filter((a) => a.status === "A").length} absent`)}
       ${feesOk() ? A.kpi("Fees due", inr(dueAmt), open.length ? `${open.length} fee${open.length === 1 ? "" : "s"}` : "all paid") : ""}${A.kpi("Batches", nfmt(enrolOf(id).length), enrolOf(id).map((e) => B(e.batch_id)?.name).filter(Boolean).join(", ") || "none")}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap">${feesOk() && dueAmt > 0 ? `<button class="btn primary" data-cl="pay" data-id="${id}">Take fee</button>` : ""}${feesOk() ? `<button class="btn" data-cl="fee-add" data-id="${id}">+ Extra fee</button>` : ""}
-      ${waBtn(s.parent_phone, `Dear ${s.parent_name || "parent"}, here is ${first(s.name)}'s attendance, fees and test results from ${biz().name}: ${reportLink(s)}`, "Send report card")}
+      ${waBtn(s.parent_phone, reportMsg(s), "Send report card")}
       <button class="btn" data-cl="copy-link" data-id="${id}">Copy parent link</button>${A.can("classes") ? `<button class="btn ghost" data-cl="stu-edit" data-id="${id}">Edit</button>` : ""}</div>
     ${feesOk() ? `<h3 style="margin:18px 0 6px">Fees</h3>${fees.length ? `<div class="table-wrap"><table style="min-width:0"><thead><tr><th>Fee</th><th>Due</th><th style="text-align:right">Amount</th><th style="text-align:right">Paid</th><th></th></tr></thead><tbody>
       ${fees.map((f) => `<tr><td>${esc(f.title)}</td><td class="small ${["due", "partial"].includes(f.status) && f.due_date < today() ? "bad" : "muted"}">${fmtDate(f.due_date)}</td><td class="num" style="text-align:right">${inr(+f.amount - +f.discount)}${+f.discount ? `<br><span class="small muted">${inr(f.discount)} off</span>` : ""}</td>
@@ -224,7 +255,7 @@ async function payForm(sid) {
     } catch (x) { g("#py-err").textContent = x.message; btn.disabled = false; } };
 }
 function receiptDone(s, r) {
-  const msg = `Dear ${s.parent_name || "parent"}, we have received ${inr(r.amount)} for ${first(s.name)} at ${biz().name}. Receipt #${r.receipt_no}.${+r.still_due > 0 ? ` Still due: ${inr(r.still_due)}.` : " All fees are paid. Thank you!"} ${reportLink(s)}`;
+  const msg = receiptMsg(s, r);
   openModal(`<div class="modal-head"><h2>✓ ${inr(r.amount)} received</h2><button class="btn ghost" data-close>Close</button></div>
     <p>Receipt <b>#${r.receipt_no}</b> for <b>${esc(s.name)}</b>.${+r.still_due > 0 ? ` Still due: <b>${inr(r.still_due)}</b>.` : " All fees are paid."}</p>
     <div class="modal-foot" style="justify-content:flex-start">${waBtn(s.parent_phone, msg, "Send receipt on WhatsApp")}<button class="btn" data-cl="rcpt" data-id="${r.id}">Print receipt</button></div>`);
@@ -262,7 +293,11 @@ async function drawFees() {
       <div class="field"><label for="fs-day">Monthly fees are due on day</label><input id="fs-day" type="number" min="1" max="28" value="${st.due_day || 5}"><span class="muted small">Fees for each month are raised on the 1st and are due on this day.</span></div>
       <div class="field"><label for="fs-upi">Your UPI ID <span class="muted">(shown to parents)</span></label><input id="fs-upi" value="${esc(st.upi_id || "")}" placeholder="name@okhdfcbank"></div>
       <div class="field" style="grid-column:1/-1"><label for="fs-note">Note on receipts <span class="muted">(optional)</span></label><input id="fs-note" maxlength="300" value="${esc(st.receipt_note || "")}" placeholder="Fees once paid are not refundable."></div></div>
-      <div class="modal-foot" style="justify-content:flex-start"><button class="btn primary" data-cl="fee-set">Save</button><button class="btn" data-cl="fee-run">Raise this month's fees now</button></div></div>`;
+      <div class="modal-foot" style="justify-content:flex-start"><button class="btn primary" data-cl="fee-set">Save</button><button class="btn" data-cl="fee-run">Raise this month's fees now</button></div></div>`
+      + (langOn() || ea("marks_student") ? `<div class="card" style="max-width:640px;margin-top:14px"><h2 style="margin-top:0">WhatsApp messages</h2><div class="fields">
+      ${langOn() ? `<div class="field"><label for="mp-lang">Language of messages to parents and students</label><select id="mp-lang">${[["en", "English"], ["hi", "हिंदी (Hindi)"], ["mr", "मराठी (Marathi)"]].map(([v, l]) => `<option value="${v}" ${L() === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="muted small">Fees, receipts, absences, report cards and marks.</span></div>` : ""}
+      ${ea("marks_student") ? `<label class="check" style="grid-column:1/-1"><input type="checkbox" id="mp-stu" ${C.msg?.marks_student !== false ? "checked" : ""}> Also send marks to the student, when the student's number is saved</label><p class="muted small" style="grid-column:1/-1;margin:0">Each mark gets two buttons, Parent and Student. Messages open in your own WhatsApp, so they use no WhatsApp credits.</p>` : ""}
+      </div><div class="modal-foot" style="justify-content:flex-start"><button class="btn primary" data-cl="msg-set">Save</button></div></div>` : "");
     return;
   }
   if (C.feeTab === "paid") {
@@ -338,7 +373,7 @@ async function batchSheet(bid) {
   openModal(`<div class="modal-head"><h2>${esc(b.name)}</h2><button class="btn ghost" data-close>Close</button></div><p class="muted" style="margin-top:-4px">${esc(when(b))}${b.teacher ? " · " + esc(b.teacher) : ""}</p>
     <div class="row" style="gap:8px;margin:10px 0"><button class="btn" data-cl="att-go" data-id="${bid}">Attendance</button>${A.can("classes") ? `<button class="btn" data-cl="stu-new" data-id="${bid}">+ New student</button>` : ""}
     ${list.length ? `<button class="btn" data-cl="bat-wa" data-id="${bid}">Message parents</button>` : ""}</div>
-    ${list.length ? `<div class="list">${list.map((s) => `<div class="item"><div class="grow"><button class="link-like" data-cl="stu-open" data-id="${s.id}"><b>${esc(s.name)}</b></button><span class="muted small">#${s.admission_no}${s.grade ? " · " + esc(s.grade) : ""}</span></div>${waBtn(s.parent_phone, `Dear ${s.parent_name || "parent"}, `, "WhatsApp")}</div>`).join("")}</div>` : `<div class="empty">No students in this batch yet.</div>`}`, { wide: true });
+    ${list.length ? `<div class="list">${list.map((s) => `<div class="item"><div class="grow"><button class="link-like" data-cl="stu-open" data-id="${s.id}"><b>${esc(s.name)}</b></button><span class="muted small">#${s.admission_no}${s.grade ? " · " + esc(s.grade) : ""}</span></div>${waBtn(s.parent_phone, greet(s), "WhatsApp")}</div>`).join("")}</div>` : `<div class="empty">No students in this batch yet.</div>`}`, { wide: true });
 }
 function batchMessage(bid) {
   const b = B(bid), list = studentsOf(bid).filter((s) => s.parent_phone);
@@ -470,7 +505,8 @@ async function marksForm(tid) {
     ${list.map((s) => { const x = have[s.id], got = x && x.marks != null; return `<tr data-s="${s.id}"><td>${esc(s.name)}</td><td><input class="mk-m" type="number" min="0" max="${+t.max_marks}" step="0.5" value="${got ? +x.marks : ""}" style="width:90px" aria-label="Marks for ${esc(s.name)}"></td>
       <td><input class="mk-a" type="checkbox" ${x?.absent ? "checked" : ""} aria-label="Absent"></td><td><input class="mk-r" maxlength="120" value="${esc(x?.remark || "")}" placeholder="Optional"></td>
       <td class="num">${got ? "#" + rank(+x.marks) : ""}</td>
-      <td>${got ? waBtn(s.parent_phone, `Dear ${s.parent_name || "parent"}, ${first(s.name)} scored ${+x.marks}/${+t.max_marks} in ${t.name}${scored.length > 1 ? ` (rank ${rank(+x.marks)} of ${scored.length}, class average ${avg})` : ""}. Full report: ${reportLink(s)} – ${biz().name}`, "Send") : ""}</td></tr>`; }).join("")}</tbody></table></div>
+      <td>${got ? (() => { const k = { m: +x.marks, max: +t.max_marks, test: t.name, rank: rank(+x.marks), of: scored.length, avg };
+        return marksStuOn() ? `<div class="row" style="gap:4px;flex-wrap:nowrap">${waBtn(s.parent_phone, marksMsg(s, k), "Parent")}${waBtn(s.phone, marksMsg(s, k, true), "Student")}</div>` : waBtn(s.parent_phone, marksMsg(s, k), "Send"); })() : ""}</td></tr>`; }).join("")}</tbody></table></div>
     <p class="err" id="mk-err"></p><div class="modal-foot">${owner() ? `<button type="button" class="btn ghost danger" id="mk-del" style="margin-right:auto">Delete test</button>` : ""}<button type="button" class="btn" data-close>Close</button><button class="btn primary">Save marks</button></div></form>`, { wide: true });
   m.querySelector("#mk-f").onsubmit = async (e) => { e.preventDefault(); const btn = m.querySelector("button.primary"); btn.disabled = true;
     try { const rows = $$("tbody tr", m).map((tr) => { const mk = tr.querySelector(".mk-m").value, ab = tr.querySelector(".mk-a").checked;
@@ -496,6 +532,7 @@ document.addEventListener("click", async (e) => {
     if (a === "fee-add") { closeModal(); feeAdd(id); }
     if (a === "fee-adj") { closeModal(); await feeAdj(id); }
     if (a === "fee-tab") { C.feeTab = id; if (location.hash !== "#cfees") location.hash = "#cfees"; else drawFees(); }
+    if (a === "msg-set") await guard(el, async () => { C.msg = await rpc("cl_msg_prefs_save", { p_business: BID(), p_lang: $("#mp-lang") ? $("#mp-lang").value : null, p_marks_student: $("#mp-stu") ? $("#mp-stu").checked : null }); toast("Saved"); drawFees(); });
     if (a === "fee-set") await guard(el, async () => { await rpc("cl_settings_save", { p_business: BID(), p: { due_day: +$("#fs-day").value, upi_id: $("#fs-upi").value, receipt_note: $("#fs-note").value } }); await load(true); toast("Saved"); });
     if (a === "fee-run") await guard(el, async () => { const n = await rpc("cl_fees_run", { p_business: BID() }); toast(n ? `${n} fee${n === 1 ? "" : "s"} raised` : "All fees are already raised"); });
     if (a === "bat-new") batchForm();
