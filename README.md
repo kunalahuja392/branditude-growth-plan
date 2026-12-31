@@ -26,6 +26,7 @@ web/                                       static site, no build step. Host anyw
   login.html      sign-in for business, customer (OTP) and Branditude team
   app.html        portal; opens the admin, business or customer app by role
   f.html          public feedback page per business: f.html?b=<business-slug>
+  *-demo.html     no-login demo screens for creators and resellers (attendance, qr-menu, pos, loyalty): made-up data, no database, noindex
   assets/js/      config.js (your keys), sb.js, ui.js, admin.js, business.js, customer.js
   assets/css/app.css
 tests/
