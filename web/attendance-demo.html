@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/app.css">
-<link rel="stylesheet" href="/assets/css/demo.css">
+<link rel="stylesheet" href="/assets/css/demo.css?v=2">
 <!-- Demo for creators' videos (31 Dec 2026). Made-up shop, staff and orders. Runs only in the visitor's browser:
      no sign-in, no database, no messages, nothing saved. Same screens and styles as the real product (app.css). -->
 <style>
@@ -134,7 +134,7 @@ $("#o").onclick = (e) => {
     modal(`<div class="modal-head"><h2>Payslip · ${s.name}</h2><button class="btn ghost" data-close>Close</button></div><p class="muted small" style="margin-bottom:8px">${SHOP} · ${MONTH}</p>${lines(c)}<div class="row" style="justify-content:space-between;margin-top:10px"><b>Net pay</b><b class="num" style="font-size:22px">${inr2(c.net)}</b></div>
       <div class="reg-strip">${c.days.map((d) => `<span class="cc cc-${d.code}">${+d.date.slice(8)}<br>${SHORT[d.code] || "&nbsp;"}</span>`).join("")}</div>`); }
 };
-const B = bar([["staff", "Staff phone"], ["owner", "Owner's screen"]], (v) => { if (v === "owner") { tab = fresh ? "today" : tab; owner(); B.badge("owner", 0); } });
+const B = bar([["staff", "Staff phone"], ["owner", "Owner"]], (v) => { if (v === "owner") { tab = fresh ? "today" : tab; owner(); B.badge("owner", 0); } });
 form(); B.show("staff");
 </script>
 </body>
