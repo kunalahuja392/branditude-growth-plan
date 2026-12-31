@@ -28,6 +28,13 @@ select pg_temp.back2();
 -- 3. Asha checks out from Ravi's phone -> red mark naming Ravi
 set role anon; select set_config('t.a2', staff_punch('level-up-gaming-af32', '+919811100001', '4321', p_device => current_setting('t.rdev'))::text, false); reset role;
 insert into res(k,v) select 'asha out on ravi phone', (current_setting('t.a2')::jsonb->>'action') || ' / ' || (marks->0->>'kind') || ' / ' || (marks->0->>'other_name') || ' / act ' || (marks->0->>'act') from attendance where staff_id=current_setting('t.asha')::uuid and day=(now() at time zone 'Asia/Kolkata')::date;
+-- 3b. A third employee's very FIRST check-in, on Ravi's phone -> red, and the phone is not saved as theirs
+insert into staff (business_id, name, phone, pay_type, pay_rate, active) values (current_setting('t.biz')::uuid, 'Test Third', '919811100077', 'monthly', 10000, true);
+select set_config('t.third', (select id::text from staff where business_id=current_setting('t.biz')::uuid and phone='919811100077'), false);
+update staff set pin_hash=pin_hash(id,'6666') where id=current_setting('t.third')::uuid;
+select set_config('t.tphone', (select '+'||phone from staff where id=current_setting('t.third')::uuid), false);
+set role anon; select set_config('t.t1', staff_punch('level-up-gaming-af32', current_setting('t.tphone'), '6666', p_device => current_setting('t.rdev'))::text, false); reset role;
+insert into res(k,v) select 'third first tap on ravi phone', (marks->0->>'kind') || ' / ' || (marks->0->>'other_name') || ' / own phone saved ' || ((select device_hash from staff where id=current_setting('t.third')::uuid) is not null)::text from attendance where staff_id=current_setting('t.third')::uuid and day=(now() at time zone 'Asia/Kolkata')::date;
 -- 4. Ravi checks out from his own phone -> no mark
 set role anon; select set_config('t.r2', staff_punch('level-up-gaming-af32', current_setting('t.rphone'), '5555', p_device => current_setting('t.rdev'))::text, false); reset role;
 insert into res(k,v) select 'ravi out own phone: marks', (current_setting('t.r2')::jsonb->>'action') || ' / ' || jsonb_array_length(marks)::text from attendance where staff_id=current_setting('t.ravi')::uuid and day=(now() at time zone 'Asia/Kolkata')::date;
