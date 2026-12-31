@@ -205,6 +205,9 @@ async function openBiz(id) {
         <div class="row" style="flex-wrap:wrap;gap:8px 16px">${(D.mods || []).filter((x) => !x.core).map((x) => `<label class="check"><input type="checkbox" data-addon="${esc(x.key)}" ${(b.addon_modules || []).includes(x.key) ? "checked" : ""}> ${esc(x.name)}</label>`).join("")}</div></fieldset>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn primary" id="bz-save">Save account</button></div>
+    <h3 style="margin:18px 0 8px">WhatsApp rates for this shop</h3>
+    <p class="small muted" style="margin:-4px 0 8px">Price per message before GST. Leave both empty for the standard prices. When set, the shop sees only these rates, GST on its own line and the total; the standard packs are hidden.</p>
+    <div class="row" style="flex-wrap:wrap"><input id="bz-rtu" type="number" step="0.0001" min="0" placeholder="Utility, e.g. 0.1219" value="${esc(b.wa_rates?.utility ?? "")}" style="max-width:190px" aria-label="Utility rate per message"><input id="bz-rtm" type="number" step="0.0001" min="0" placeholder="Promotional, e.g. 0.9149" value="${esc(b.wa_rates?.marketing ?? "")}" style="max-width:190px" aria-label="Promotional rate per message"><input id="bz-rtg" type="number" step="1" min="0" max="28" value="${esc(b.wa_rates?.gst ?? 18)}" style="max-width:90px" aria-label="GST %"><span class="small muted">% GST</span><button class="btn" id="bz-rts">Save rates</button></div>
     <h3 style="margin:18px 0 8px">WhatsApp credits · balance ${nfmt(rep.wa_balance ?? 0)}</h3>
     <div class="row"><select id="bz-crk" style="max-width:160px" aria-label="Credit type"><option value="marketing">Promotional</option><option value="utility">Utility</option></select><input id="bz-cr" type="number" placeholder="+500 or -100" style="max-width:160px" aria-label="Credits to add or remove"><input id="bz-crr" placeholder="Reason" style="flex:1;min-width:160px" aria-label="Reason"><button class="btn" id="bz-crb">Adjust</button></div>
     ${ledger.length ? `<div class="list" style="margin-top:8px">${ledger.map((x) => `<div class="item small"><div class="grow">${esc(x.reason)} <span class="muted">${x.kind === "utility" ? "utility" : "promotional"} · ${fmtDT(x.created_at)}</span></div><b class="num" style="color:${x.delta > 0 ? "var(--good)" : "var(--ink-2)"}">${x.delta > 0 ? "+" : ""}${x.delta}</b></div>`).join("")}</div>` : ""}
@@ -218,6 +221,11 @@ async function openBiz(id) {
       addon_modules: [...m.querySelectorAll("[data-addon]:checked")].map((x) => x.dataset.addon) } }));
       if (($("#bz-res").value || null) !== (b.reseller_id || null)) await q(sb.rpc("admin_set_business_reseller", { p_business: id, p_reseller: $("#bz-res").value || null }));
       toast("Business updated"); closeModal(); render(); } catch (e) { toast(e.message, "error"); }
+  };
+  m.querySelector("#bz-rts").onclick = async () => {
+    const u = $("#bz-rtu").value.trim(), k = $("#bz-rtm").value.trim();
+    try { const r = await q(sb.rpc("admin_set_wa_rates", { p_business: id, p_utility: u === "" ? null : +u, p_marketing: k === "" ? null : +k, p_gst: +$("#bz-rtg").value || 0 }));
+      b.wa_rates = r; toast(r ? `Rates saved: utility ₹${r.utility}, promotional ₹${r.marketing} + ${r.gst}% GST` : "Standard prices again"); } catch (e) { toast(e.message, "error"); }
   };
   m.querySelector("#bz-crb").onclick = async () => {
     const d = parseInt($("#bz-cr").value, 10); if (!d) return toast("Enter a number of credits", "error");
