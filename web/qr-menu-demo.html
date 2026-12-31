@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="/assets/icons/favicon-64.png">
+<title>QR Menu: demo</title>
+<meta name="description" content="Open a sample table menu, place an order and see it on the kitchen screen. No login needed.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="/assets/css/demo.css">
+<!-- Demo for creators' videos (31 Dec 2026). Made-up shop, staff and orders. Runs only in the visitor's browser:
+     no sign-in, no database, no messages, nothing saved. Same screens and styles as the real product (app.css). -->
+<style>
+.addw{display:inline-flex;flex-direction:column;align-items:center;gap:2px}.addw small{font-size:10.5px;color:var(--ink-3,#777)}
+.optg{margin:14px 0 4px}.optc{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid #eee;margin:0;cursor:pointer}.optc span:first-of-type{flex:1}.optc input{width:18px;height:18px}
+  body{background:var(--paper);min-height:100vh;padding-bottom:96px}
+  .mh{background:var(--ink);color:var(--paper);padding:22px 18px 16px}
+  .mh h1{font:800 26px/1.1 var(--display);margin:0}
+  .mh p{margin:4px 0 0;opacity:.8;font-size:14px}
+  .mh .tbl{display:inline-block;margin-top:10px;background:var(--accent);color:var(--accent-ink);border-radius:99px;padding:3px 12px;font-weight:700;font-size:13px}
+  .mbar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--line);padding:10px 14px 8px;display:grid;gap:8px}
+  .mbar .tools{display:flex;gap:8px;align-items:center}
+  .mbar input{flex:1;padding:10px 12px;font-size:15px}
+  .cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .cats::-webkit-scrollbar{display:none}
+  .cats .chip{white-space:nowrap}
+  .sec{padding:6px 14px 0;max-width:760px;margin:0 auto}
+  .sec h2{font:800 20px var(--display);margin:18px 0 8px;scroll-margin-top:110px}
+  .dish{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .dish .info{flex:1;min-width:0}
+  .dish .nm{font-weight:700;font-size:16px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .dish .ds{color:var(--ink-3);font-size:13px;margin:4px 0 6px}
+  .dish .pr{font-weight:700}
+  .dish .pic{width:108px;flex:none;display:flex;flex-direction:column;align-items:center;gap:0}
+  .dish .pic img{width:108px;height:96px;object-fit:cover;border-radius:12px;background:var(--soft)}
+  .dish.out{opacity:.5}
+  .qty{display:inline-flex;align-items:center;border:1.5px solid var(--accent);border-radius:10px;overflow:hidden;background:var(--card);margin-top:-14px}
+  .qty button{border:0;background:transparent;color:var(--accent);font:800 18px var(--body);width:34px;height:34px;cursor:pointer}
+  .qty b{min-width:22px;text-align:center;color:var(--accent)}
+  .add{border:1.5px solid var(--accent);background:var(--card);color:var(--accent);font:800 14px var(--body);border-radius:10px;padding:8px 22px;cursor:pointer;margin-top:-14px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  .nopic .add,.nopic .qty{margin-top:0}
+  .cartbar{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:10;background:var(--accent);color:var(--accent-ink);border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-weight:700;border:0;font-size:16px;cursor:pointer;max-width:736px;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+  .sheet{position:fixed;inset:0;z-index:20;background:rgba(10,14,25,.5);display:flex;align-items:flex-end;justify-content:center}
+  .sheet .in{background:var(--card);width:100%;max-width:760px;max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 18px max(18px,env(safe-area-inset-bottom))}
+  .line{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .line .grow{flex:1}
+  .status{max-width:520px;margin:30px auto;padding:0 18px;text-align:center}
+  .steps-o{display:flex;justify-content:space-between;margin:24px 0;position:relative}
+  .steps-o div{flex:1;font-size:13px;color:var(--ink-3)}
+  .steps-o div b{display:block;width:28px;height:28px;border-radius:50%;margin:0 auto 6px;background:var(--soft);line-height:28px;color:var(--ink-3)}
+  .steps-o div.on{color:var(--ink);font-weight:700}.steps-o div.on b{background:var(--good);color:#fff}
+  .callw{position:absolute;top:18px;right:14px;border:0;background:var(--accent);color:var(--accent-ink);font:700 14px var(--body);border-radius:99px;padding:8px 14px;cursor:pointer}
+  .mh{position:relative}
+  .spec{background:linear-gradient(135deg,#fff4e6,#ffe9ef);border-radius:16px;padding:4px 14px 2px;margin-top:12px}
+  .spec h2{margin-top:12px}
+  .was{color:var(--ink-3);font-weight:500;margin-left:6px}
+  .foot{max-width:760px;margin:24px auto 0;padding:0 14px;color:var(--ink-3);font-size:13px}
+.mh-logo{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#fff;flex:none;margin-right:8px}
+  .callgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .callgrid button{border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:18px 8px;font:700 15px var(--body);cursor:pointer}
+  .callgrid button span{display:block;font-size:26px;margin-bottom:4px}
+  body{padding-bottom:0}
+  #v-guest{padding-bottom:84px}
+  .mbar{top:var(--dm-h)}
+  .sec h2{scroll-margin-top:calc(var(--dm-h) + 110px)}
+  .pic .em{width:108px;height:96px;border-radius:12px;display:grid;place-items:center;font-size:52px}
+  .own{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .own .em{width:46px;height:46px;border-radius:10px;display:grid;place-items:center;font-size:25px;flex:none}
+  .own .grow{flex:1;min-width:0}.own .grow b{display:block;line-height:1.25}
+  .own input{width:84px;padding:8px;text-align:right;font-weight:700}
+  .own button{min-width:84px;justify-content:center}
+  .own.off .em,.own.off .grow{opacity:.45}
+</style>
+</head>
+<body>
+<main>
+  <section class="dm-view" id="v-guest"><div id="app"></div></section>
+  <section class="dm-view" id="v-kitchen" hidden><div class="dm-pad" id="kit"></div></section>
+  <section class="dm-view" id="v-owner" hidden><div class="dm-pad" id="own" style="max-width:760px"></div></section>
+</main>
+<p class="dm-foot">FoodieWoodie QR Menu by Branditude. Demo with a made-up café. No order is really placed, and nothing is saved or sent.</p>
+<script type="module">
+import { $, esc, inr2, SHOP, AREA, mark, mins, toast, bar, CATS, MENU, item } from "/assets/js/demo.js";
+const TABLE = "Table 4", ago = (m) => Date.now() - m * 6e4;
+const orders = [
+  { no: 26, table: "Table 2", st: "preparing", at: ago(9), lines: [["pizza", 1], ["cold", 2]] },
+  { no: 25, table: "Table 7", st: "ready", at: ago(16), lines: [["pasta", 1], ["lemon", 1]] },
+].map((o) => ({ ...o, lines: o.lines.map(([id, n]) => ({ i: item(id), n, unit: item(id).price })) }));
+let cart = {}, q = "", veg = false, mine = null, view = "guest";
+const count = () => Object.values(cart).reduce((t, l) => t + l.n, 0), total = (L) => L.reduce((t, l) => t + l.unit * l.n, 0);
+const add = (id, d = 1, ice = false) => { const i = item(id), k = ice ? id + "+" : id, l = cart[k] || (cart[k] = { k, i, n: 0, unit: i.price + (ice ? 30 : 0), label: ice ? "Extra ice cream" : "" }); l.n = Math.min(20, l.n + d); if (l.n <= 0) delete cart[k]; };
+const have = (id) => Object.values(cart).filter((l) => l.i.id === id).reduce((t, l) => t + l.n, 0);
+
+/* ---------- guest's phone ---------- */
+function control(i) {
+  if (!i.on) return `<span class="small muted">Sold out</span>`;
+  const n = have(i.id);
+  if (i.opt) return `<span class="addw"><button class="add" data-pick="${i.id}">${n ? `ADD MORE · ${n}` : "ADD"}</button><small>customisable</small></span>`;
+  return n ? `<span class="qty"><button data-dec="${i.id}" aria-label="Remove one">−</button><b>${n}</b><button data-inc="${i.id}" aria-label="Add one">+</button></span>` : `<button class="add" data-inc="${i.id}">ADD</button>`;
+}
+const dish = (i) => `<div class="dish ${i.on ? "" : "out"}"><div class="info"><div class="nm">${mark(i.type)} ${i.name}${i.best ? ' <span class="pill acc">Bestseller</span>' : ""}</div><div class="ds">${i.desc}</div><div class="pr">${inr2(i.price)}</div></div><div class="pic"><div class="em" style="background:${i.bg}">${i.pic}</div>${control(i)}</div></div>`;
+const top = () => `<header class="mh"><h1>${SHOP}</h1><p>${AREA}</p><span class="tbl">${TABLE}</span><button class="callw" data-call>🙋 Call waiter</button></header>`;
+function guest() {
+  if (mine) return status();
+  const ok = (i) => (!veg || i.type === "veg") && (!q || (i.name + i.desc).toLowerCase().includes(q.toLowerCase()));
+  const best = !q && !veg ? MENU.filter((i) => i.best && i.on) : [], groups = CATS.map(([id, n]) => [id, n, MENU.filter((i) => i.cat === id && ok(i))]).filter((g) => g[2].length);
+  $("#app").innerHTML = top() + `<div class="mbar"><div class="tools"><input id="q" type="search" placeholder="Search dishes" value="${esc(q)}" aria-label="Search dishes"><label class="check small"><input type="checkbox" id="veg" ${veg ? "checked" : ""}> ${mark("veg")} Veg only</label></div>
+      <div class="cats">${best.length ? `<button class="chip" data-go="best">★ Bestsellers</button>` : ""}${groups.map(([id, n]) => `<button class="chip" data-go="${id}">${n}</button>`).join("")}</div></div>
+    ${best.length ? `<section class="sec"><h2 id="sec-best">★ Bestsellers</h2>${best.map(dish).join("")}</section>` : ""}
+    ${groups.map(([id, n, l]) => `<section class="sec"><h2 id="sec-${id}">${n}</h2>${l.map(dish).join("")}</section>`).join("") || `<p class="foot">No dishes match.</p>`}
+    ${count() ? `<button class="cartbar" id="viewcart"><span>${count()} item${count() > 1 ? "s" : ""} · ${inr2(total(Object.values(cart)))}</span><span>View order ›</span></button>` : ""}`;
+  $("#q").oninput = (e) => { q = e.target.value; const p = e.target.selectionStart; guest(); const n = $("#q"); n.focus(); n.setSelectionRange(p, p); };
+  $("#veg").onchange = (e) => { veg = e.target.checked; guest(); };
+  const v = $("#viewcart"); if (v) v.onclick = sheet;
+}
+const sheetEl = (id, label, html) => { $("#" + id)?.remove(); const el = document.createElement("div"); el.className = "sheet"; el.id = id; el.innerHTML = `<div class="in" role="dialog" aria-label="${label}">${html}</div>`; el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-x]")) { el.remove(); guest(); } }); document.body.appendChild(el); return el; };
+const shead = (t) => `<div class="row" style="justify-content:space-between"><h2 style="margin:0;font:800 22px var(--display)">${t}</h2><button class="btn ghost" data-x>Close</button></div>`;
+function sheet() {
+  const L = Object.values(cart); if (!L.length) { $("#sheet")?.remove(); return guest(); }
+  const el = sheetEl("sheet", "Your order", shead("Your order") + L.map((l) => `<div class="line">${mark(l.i.type)}<div class="grow"><b>${l.i.name}</b>${l.label ? `<div class="small">${l.label}</div>` : ""}<div class="small muted">${inr2(l.unit)} each</div></div><span class="qty" style="margin:0"><button data-l="${l.k}" data-d="-1" aria-label="One less">−</button><b>${l.n}</b><button data-l="${l.k}" data-d="1" aria-label="One more">+</button></span><b class="num" style="min-width:62px;text-align:right">${inr2(l.unit * l.n)}</b></div>`).join("")
+    + `<button class="btn ghost" data-x style="width:100%;margin-top:6px;justify-content:center">+ Add more items</button><div class="line"><div class="grow"><b>Total</b></div><b class="num" style="font-size:18px">${inr2(total(L))}</b></div>
+    <div class="field" style="margin-top:12px"><label for="note">Cooking instructions (optional)</label><input id="note" placeholder="Less spicy, no onion…"></div>
+    <button class="btn primary k-btn" id="place" style="width:100%;margin-top:12px;justify-content:center">Place order · ${inr2(total(L))}</button><p class="small muted" style="text-align:center;margin-top:8px">Order goes to the kitchen for ${TABLE}. Pay at the counter as usual.</p>`);
+  el.addEventListener("click", (e) => { const b = e.target.closest("[data-l]"); if (b) { const l = cart[b.dataset.l]; l.n += +b.dataset.d; if (l.n <= 0) delete cart[l.k]; sheet(); } });
+  $("#place").onclick = () => { mine = { no: 27 + orders.filter((o) => o.me).length, me: true, table: TABLE, st: "new", at: Date.now(), note: $("#note").value.trim(), lines: L }; orders.unshift(mine); cart = {}; el.remove(); guest(); window.scrollTo(0, 0); badge(); toast("Order sent to the kitchen"); };
+}
+function pick(id) {
+  const i = item(id); let ice = false;
+  const el = sheetEl("sheet", i.name, "");
+  const paint = () => { $(".in", el).innerHTML = shead(`${mark(i.type)} ${i.name}`) + `<div class="optg"><b>Add-ons</b> <span class="small muted">optional</span><label class="optc"><input type="checkbox" id="ice" ${ice ? "checked" : ""}><span>Extra ice cream</span><span class="num">+${inr2(30)}</span></label></div><button class="btn primary k-btn" id="addo" style="width:100%;margin-top:10px;justify-content:center">Add · ${inr2(i.price + (ice ? 30 : 0))}</button>`;
+    $("#ice").onchange = (e) => { ice = e.target.checked; paint(); }; $("#addo").onclick = () => { add(id, 1, ice); el.remove(); guest(); }; };
+  paint();
+}
+const STEPS = [["new", "Pending"], ["preparing", "Cooking"], ["ready", "Serving"], ["served", "Delivered"]];
+function status() {
+  const o = mine, n = STEPS.findIndex(([s]) => s === o.st);
+  $("#app").innerHTML = top() + `<div class="status"><div class="k-big">${{ new: "🧾", preparing: "👨‍🍳", ready: "🔔", served: "😋" }[o.st]}</div><h1 class="k-q">Order #${o.no} ${{ new: "is with the kitchen", preparing: "is cooking", ready: "is ready and on its way", served: "is served. Enjoy!" }[o.st]}</h1>
+    <div class="steps-o">${STEPS.map(([, l], i) => `<div class="${i <= n ? "on" : ""}"><b>${i < n ? "✓" : i + 1}</b>${l}</div>`).join("")}</div>
+    <div class="card" style="text-align:left">${o.lines.map((l) => `<div class="line"><div class="grow">${l.n} × ${l.i.name}</div><b class="num">${inr2(l.n * l.unit)}</b></div>`).join("")}<div class="line"><div class="grow"><b>Total</b></div><b class="num">${inr2(total(o.lines))}</b></div></div>
+    <button class="btn primary" id="more" style="margin-top:16px">Order something more</button><p class="small muted" style="margin-top:10px">This page updates by itself.</p></div>`;
+  $("#more").onclick = () => { mine = null; guest(); window.scrollTo(0, 0); };
+}
+function waiter() {
+  const el = sheetEl("sheet", "Call a waiter", shead("What do you need?") + `<div class="callgrid">${[["🙋", "A waiter"], ["💧", "Water"], ["🧾", "The bill"], ["🍴", "Cutlery"]].map(([e, l]) => `<button data-need><span>${e}</span>${l}</button>`).join("")}</div><p class="small muted" id="callmsg" style="text-align:center;margin-top:12px">Staff at ${TABLE} get it on their phone.</p>`);
+  el.addEventListener("click", (e) => { if (e.target.closest("[data-need]")) $("#callmsg").textContent = "✓ Sent. Someone is on the way."; });
+}
+$("#app").onclick = (e) => { const t = (a) => e.target.closest(`[data-${a}]`)?.dataset[a];
+  if (e.target.closest("[data-call]")) return waiter();
+  if (t("go")) return $("#sec-" + t("go"))?.scrollIntoView({ behavior: "smooth" });
+  if (t("pick")) return pick(t("pick"));
+  if (t("inc")) { add(t("inc")); guest(); } else if (t("dec")) { add(t("dec"), -1); guest(); } };
+
+/* ---------- kitchen ---------- */
+const NEXT = { new: ["preparing", "Start cooking"], preparing: ["ready", "Mark ready"], ready: ["served", "Served"] };
+const badge = () => B.badge("kitchen", view === "kitchen" ? 0 : orders.filter((o) => o.st === "new").length);
+function kitchen() {
+  const card = (o) => `<div class="card order-card st-${o.st}"><div class="row" style="justify-content:space-between"><b>#${o.no} · ${o.table}</b><span class="small muted">${mins(o.at)}</span></div><div class="list small">${o.lines.map((l) => `<div class="oi">${mark(l.i.type)}<b>${l.n} ×</b> ${l.i.name}${l.label ? ` <span class="muted">(${l.label})</span>` : ""}</div>`).join("")}</div>${o.note ? `<div class="note small">📝 ${esc(o.note)}</div>` : ""}
+    <div class="row" style="justify-content:space-between"><b class="num">${inr2(total(o.lines))}</b><button class="btn sm primary" data-next="${o.no}">${NEXT[o.st][1]}</button></div></div>`;
+  const col = (st, t) => { const l = orders.filter((o) => o.st === st); return `<div class="ocol"><h3>${t} <span class="pill ${st === "new" ? "acc" : ""}">${l.length}</span></h3>${l.map(card).join("") || '<div class="empty small">None</div>'}</div>`; };
+  $("#kit").innerHTML = `<h1>Orders</h1><p class="lead">Orders from table QR codes appear here, with the table number.</p><div class="oboard">${col("new", "🕒 Pending")}${col("preparing", "🔥 Cooking")}${col("ready", "✅ Ready · serving")}</div>`;
+}
+$("#kit").onclick = (e) => { const b = e.target.closest("[data-next]"); if (!b) return; const o = orders.find((x) => x.no === +b.dataset.next); o.st = NEXT[o.st][0]; kitchen(); if (o.me) toast(`${o.table} sees this on their phone`); };
+
+/* ---------- owner's menu ---------- */
+function own() {
+  $("#own").innerHTML = `<h1>QR menu</h1><p class="lead">Change a price or mark a dish sold out. Every table's QR shows it at once, with no reprinting.</p><div class="card" style="padding:4px 16px">${MENU.map((i) => `<div class="own ${i.on ? "" : "off"}"><span class="em" style="background:${i.bg}">${i.pic}</span><div class="grow"><b>${i.name}</b><span class="small muted">${i.on ? "Available" : "Sold out"}</span></div><input type="number" inputmode="numeric" min="1" max="9999" value="${i.price}" data-price="${i.id}" aria-label="Price of ${i.name} in rupees"><button class="btn sm ${i.on ? "" : "primary"}" data-on="${i.id}">${i.on ? "Sold out" : "Turn on"}</button></div>`).join("")}</div>`;
+}
+$("#own").onclick = (e) => { const b = e.target.closest("[data-on]"); if (!b) return; const i = item(b.dataset.on); i.on = !i.on; if (!i.on) Object.values(cart).filter((l) => l.i === i).forEach((l) => delete cart[l.k]); own(); toast(`${i.name} is ${i.on ? "back on the menu" : "marked sold out"}`); };
+$("#own").onchange = (e) => { const el = e.target.closest("[data-price]"); if (!el) return; const i = item(el.dataset.price), v = Math.round(+el.value); if (!(v > 0 && v < 1e4)) { el.value = i.price; return; } i.price = v; Object.values(cart).filter((l) => l.i === i).forEach((l) => (l.unit = v + (l.label ? 30 : 0))); toast(`${i.name} is now ${inr2(v)} on every table`); };
+
+const B = bar([["guest", "Guest"], ["kitchen", "Kitchen"], ["owner", "Owner"]], (v) => { view = v; document.querySelectorAll(".sheet").forEach((x) => x.remove()); ({ guest, kitchen, owner: own })[v](); if (B) badge(); });
+B.show("guest");
+</script>
+</body>
+</html>
