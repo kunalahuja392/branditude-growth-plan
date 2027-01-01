@@ -19,7 +19,7 @@ const PRI = { high: ["High", "bad"], normal: ["Normal", "info"], low: ["Low", ""
 const STATUS = { todo: "To do", doing: "Working on it", review: "Submitted", done: "Done" };
 const KIND = { pending: ["Pending", "warn"], in_progress: ["In progress", "info"], overdue: ["Delayed", "bad"], completed: ["Completed", "good"] };
 const RSTAT = { pending: ["Waiting for approval", "warn"], approved: ["Approved ✓", "good"], returned: ["Sent back", "bad"] };
-const CST = [["validated", "Validated", ""], ["demo_booked", "Demo booked", "info"], ["free_trial", "Free trial accepted", "info"], ["followed_up", "Followed up", "warn"],
+const CST = [["validated", "Validated", ""], ["demo_booked", "Demo booked", "info"], ["demo_given", "Demo given", "info"], ["free_trial", "Free trial accepted", "info"], ["followed_up", "Followed up", "warn"],
   ["quotation", "Quotation (pricing explained)", "warn"], ["continued", "Continued", "good"], ["dropped", "Dropped", "bad"]];
 const cst = (k) => CST.find((c) => c[0] === k) || [k, k, ""];
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -467,15 +467,20 @@ const dueOf = (c) => c.next_follow || (isOpen(c) ? addDays(new Date(c.status_at)
 const dueNow = (c) => { const d = dueOf(c); return !!d && d <= todayIST(); };
 const again = (c) => !!(c.enquiries > 0 && c.last_enquiry_at && new Date(c.last_enquiry_at) - new Date(c.created_at) > 6e4 && c.last_enquiry_at > c.status_at);
 const isNew = (c) => isOpen(c) && !c.followups && ["validated", "free_trial"].includes(c.status);
+// demo given: it runs until demo_ends, then the client comes up for a follow-up (the database sets that date). The option stays away until the database part is installed.
+const demoOk = () => !S.clients?.length || "demo_ends" in S.clients[0];
+const cstFor = (c) => CST.filter(([k]) => k !== "demo_given" || demoOk() || c?.status === k);
+const demoOn = (c) => !!c.demo_ends && !c.demo_done && isOpen(c);
+const demoOver = (c) => demoOn(c) && c.demo_ends <= todayIST();
 const CL_PAGE = 60;
 function dueLabel(c) {
   const d = dueOf(c); if (!d) return `<span class="muted">—</span>`;
   const n = Math.round((new Date(d + "T12:00") - new Date(todayIST() + "T12:00")) / 864e5);
   return `<span class="pill ${n < 0 ? "bad" : n === 0 ? "warn" : ""}">${n < 0 ? `${-n} day${n < -1 ? "s" : ""} late` : n === 0 ? "Today" : n === 1 ? "Tomorrow" : fmtShort(d)}</span>`;
 }
-const clTags = (c) => `${c.source && c.source !== "manual" ? `<span class="tag">${esc(SRC[c.source] || c.source)}</span>` : ""}${c.paid_at && c.status !== "continued" ? ` <span class="pill good">Paid on Scale</span>` : ""}${again(c) ? ` <span class="pill warn">Contacted us again</span>` : ""}`;
+const clTags = (c) => `${demoOn(c) ? `<span class="pill ${demoOver(c) ? "warn" : "info"}">${demoOver(c) ? "Demo ended" : `Demo ends ${fmtShort(c.demo_ends)}`}</span> ` : ""}${c.source && c.source !== "manual" ? `<span class="tag">${esc(SRC[c.source] || c.source)}</span>` : ""}${c.paid_at && c.status !== "continued" ? ` <span class="pill good">Paid on Scale</span>` : ""}${again(c) ? ` <span class="pill warn">Contacted us again</span>` : ""}`;
 const clHello = (c) => waLink(c.phone, `Hi ${c.name}, this is ${S.me.person?.name || "the Branditude team"} from Branditude.`);
-const stSelect = (c) => `<select data-cs="${c.id}" class="in-cs st-${c.status}" aria-label="Status of ${esc(c.name)}">${CST.map(([k, l]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+const stSelect = (c) => `<select data-cs="${c.id}" class="in-cs st-${c.status}" aria-label="Status of ${esc(c.name)}">${cstFor(c).map(([k, l]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
 // Latest leads: when each lead reached us, so new ones are contacted first. A website lead counts from when the form was filled, not from when it was taken;
 // a client added by hand counts from when it was added, or from the end of its "arrived on" day if that is earlier.
 const LATEST = [["", "All leads"], ["today", "Came today"], ["day", "Last 24 hours"]];
@@ -514,7 +519,7 @@ function drawClients() {
       <div class="seg" role="group" aria-label="Layout">${[["list", "List"], ["board", "Board"]].map(([k, l]) => `<button type="button" data-cv="${k}" aria-pressed="${board === (k === "board")}">${l}</button>`).join("")}</div>
       <span class="grow"></span><button class="btn" id="cl-quote">${ico("receipt")} Quotation</button><button class="btn primary" id="cl-new">${ico("plus")} Add client</button></div>
     ${latestSeg(base)}
-    ${board ? "" : `<div class="chips crm-chips"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${base.length}</button>${CST.map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${l} ${cnt(k)}</button>`).join("")}</div>`}
+    ${board ? "" : `<div class="chips crm-chips"><button type="button" class="chip" data-cf="" aria-pressed="${!f}">All ${base.length}</button>${cstFor().map(([k, l]) => `<button type="button" class="chip" data-cf="${k}" aria-pressed="${f === k}">${l} ${cnt(k)}</button>`).join("")}</div>`}
     ${mgr && !board ? `<div class="row crm-sel" ${sel.size ? "" : "hidden"}><b><span id="cl-n">${sel.size}</span> selected</b><select id="cl-to" aria-label="Give to"><option value="">Share equally in the sales team</option>${S.people.map((p) => `<option value="${p.id}">Give to ${esc(p.name)}</option>`).join("")}</select><button class="btn primary sm" id="cl-give">Assign</button><button class="btn ghost sm" id="cl-clear">Clear</button></div>` : ""}
     ${!shown.length ? empty(list.length && S.clate ? noLatest() : list.length ? "No clients match." : mgr ? "No clients yet. Add them here or let interns add their own." : "No clients yet. Add the clients you are working with.") : board ? clBoard(shown)
       : `<div class="table-wrap crm-wrap"><table class="in-cl"><thead><tr>${mgr ? `<th><input type="checkbox" id="cl-all" aria-label="Select all shown"></th>` : ""}<th>Client</th><th>Status</th><th>Next follow-up</th>${mgr ? "<th>Intern</th>" : ""}<th>Phone</th><th></th></tr></thead><tbody>
@@ -546,13 +551,14 @@ function drawClients() {
   wireClients(el);
 }
 function clBoard(rows) {
-  return `<div class="crm-board">${CST.map(([k, l]) => { const cs = rows.filter((c) => c.status === k);
+  return `<div class="crm-board">${cstFor().map(([k, l]) => { const cs = rows.filter((c) => c.status === k);
     return `<section aria-label="${esc(l)}"><h3>${l} <span class="muted">${cs.length}</span></h3>${cs.slice(0, 40).map((c) => `<article class="card"><button type="button" class="crm-name" data-cl="open" data-id="${c.id}">${esc(c.name)}</button>
       ${c.business && c.business !== c.name ? `<div class="small muted">${esc(c.business)}</div>` : ""}<div class="crm-tags">${isOpen(c) || c.next_follow ? dueLabel(c) : ""} ${clTags(c)}</div>${isMgr() ? `<div class="small muted">${c.person_id ? esc(nameOf(c.person_id)) : "Not assigned"}</div>` : ""}${stSelect(c)}</article>`).join("")}
       ${cs.length > 40 ? `<p class="small muted">${cs.length - 40} more in the list view</p>` : ""}</section>`; }).join("")}</div>`;
 }
 function wireClients(el) {
-  $$("[data-cs]", el).forEach((s) => (s.onchange = async () => { const was = S.clients.find((c) => c.id === s.dataset.cs).status;
+  $$("[data-cs]", el).forEach((s) => (s.onchange = async () => { const c0 = S.clients.find((c) => c.id === s.dataset.cs), was = c0.status;
+    if (s.value === "demo_given") { s.value = was; return demoForm(c0); }   // asks how long first
     try { await rpc("in_client_save", { p: { id: s.dataset.cs, status: s.value } }); toast(s.value === "continued" ? "🎉 Continued! Kunal gets a WhatsApp." : "Status updated"); vClients(); if (!isMgr()) chBanner().catch(() => {}); } catch (x) { s.value = was; toast(x.message, "error"); } }));
   $$("[data-cl]", el).forEach((b) => (b.onclick = () => { const c = S.clients.find((x) => x.id === b.dataset.id), a = b.dataset.cl;
     if (a === "open") return clientOpen(c);
@@ -561,17 +567,26 @@ function wireClients(el) {
 }
 function followForm(c) {
   formModal({ title: `Follow-up with ${c.name}`, submitLabel: "Save follow-up", fields: [{ key: "note", label: "What did you send or discuss? (optional)", type: "textarea", full: true },
-    ...("next_follow" in c ? [{ key: "next", label: "Call again on", type: "date", help: "Leave empty and it comes back in 2 days." }] : [])],
+    ...("next_follow" in c ? [{ key: "next", label: "Call again on", type: "date", help: demoOn(c) && !demoOver(c) ? `Leave empty and it comes back when the demo ends (${fmtShort(c.demo_ends)}) or earlier.` : "Leave empty and it comes back in 2 days." }] : [])],
     onSave: async (v) => { await rpc("in_client_followup", { p_client: c.id, p_note: v.note || "", ...(v.next ? { p_next: v.next } : {}) }); toast("Follow-up saved"); vClients(); } });
+}
+// demo given: how long it runs. On the day it ends the client is in "To call today" and in the intern's alerts.
+const DEMO_DAYS = [1, 2, 3, 5, 7, 10, 14, 21, 30];
+function demoForm(c) {
+  const gap = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 864e5), had = demoOn(c) ? gap(c.demo_from, c.demo_ends) : 7, listed = DEMO_DAYS.includes(had);
+  formModal({ title: `Demo given to ${c.name}`, submitLabel: "Save demo", values: { days: listed ? had : 7, from: demoOn(c) ? c.demo_from : todayIST(), end: listed ? "" : c.demo_ends },
+    fields: [{ key: "days", label: "How long is the demo?", type: "select", options: DEMO_DAYS.map((n) => [n, `${n} day${n > 1 ? "s" : ""}`]) }, { key: "from", label: "Demo given on", type: "date", required: true },
+      { key: "end", label: "Or choose the day it ends", type: "date", full: true, help: "Only if the length isn't in the list. The follow-up comes up by itself on the day the demo ends (on Monday if that is a Sunday)." }],
+    onSave: async (v) => { const r = await rpc("in_client_demo", { p_client: c.id, p_days: v.end ? gap(v.from, v.end) : +v.days, p_from: v.from }); toast(`Demo saved. Follow-up on ${fmtShort(r.next_follow)}`); if (S.tab === "clients") vClients(); else redraw(); } });
 }
 // one client: details, quick actions and everything that happened so far
 async function clientOpen(c) {
   const row = (l, v) => (v ? `<div><span class="small muted">${l}</span><div>${v}</div></div>` : "");
   const m = openModal(`<div class="modal-head"><h2>${esc(c.name)}</h2><button class="btn ghost" data-close>Close</button></div><div class="crm-tags">${clTags(c)}</div>
-    <div class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0 14px">${c.phone ? `<a class="btn primary" href="tel:${esc(c.phone)}">Call</a><a class="btn" href="${esc(clHello(c))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}${c.email ? `<a class="btn" href="mailto:${esc(c.email)}">Email</a>` : ""}<button class="btn" data-o="fu">Follow-up</button><button class="btn" data-o="quote">Quote</button><button class="btn ghost" data-o="edit">Edit</button></div>
-    <div class="crm-facts">${row("Status", esc(cst(c.status)[1]))}${row("Next follow-up", dueOf(c) ? dueLabel(c) : "")}${row("Phone", esc(c.phone))}${row("Email", esc(c.email))}${row("Business", esc(c.business))}${row("City", esc(c.city))}${row("Intern", c.person_id ? esc(nameOf(c.person_id)) : "Not assigned")}${row("Arrived on", fmtDate(c.arrive_date))}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0 14px">${c.phone ? `<a class="btn primary" href="tel:${esc(c.phone)}">Call</a><a class="btn" href="${esc(clHello(c))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}${c.email ? `<a class="btn" href="mailto:${esc(c.email)}">Email</a>` : ""}<button class="btn" data-o="fu">Follow-up</button>${demoOk() && c.status !== "continued" ? `<button class="btn" data-o="demo">${demoOn(c) ? "Change demo" : "Demo given"}</button>` : ""}<button class="btn" data-o="quote">Quote</button><button class="btn ghost" data-o="edit">Edit</button></div>
+    <div class="crm-facts">${row("Status", esc(cst(c.status)[1]))}${row("Next follow-up", dueOf(c) ? dueLabel(c) : "")}${row("Demo", c.demo_ends ? `${fmtShort(c.demo_from)} to ${fmtShort(c.demo_ends)}` : "")}${row("Phone", esc(c.phone))}${row("Email", esc(c.email))}${row("Business", esc(c.business))}${row("City", esc(c.city))}${row("Intern", c.person_id ? esc(nameOf(c.person_id)) : "Not assigned")}${row("Arrived on", fmtDate(c.arrive_date))}</div>
     ${c.notes ? `<h3 style="margin:16px 0 0">Notes</h3><p style="white-space:pre-wrap;margin:4px 0 0">${esc(c.notes)}</p>` : ""}<h3 style="margin:16px 0 0">History</h3><div id="cl-log"><span class="spinner"></span></div>`, { wide: true });
-  $$("[data-o]", m).forEach((b) => (b.onclick = () => ({ fu: followForm, quote: quoteForm, edit: clientForm })[b.dataset.o](c)));
+  $$("[data-o]", m).forEach((b) => (b.onclick = () => ({ fu: followForm, demo: demoForm, quote: quoteForm, edit: clientForm })[b.dataset.o](c)));
   const box = $("#cl-log", m);
   try { const log = await q(sb.from("in_client_log").select("*").eq("client_id", c.id).order("at", { ascending: false }).limit(100));
     box.innerHTML = log.length ? `<ol class="crm-log">${log.map((l) => `<li><span class="small muted">${new Date(l.at).toLocaleString("en-IN", { timeZone: IST, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${l.by_person ? " · " + esc(nameOf(l.by_person)) : ""}</span><div>${/^(note|followed_up)$/.test(l.status) && l.note ? "" : `<b>${esc(cst(l.status)[1])}</b>${l.note ? " · " : ""}`}${esc(l.note)}</div></li>`).join("")}</ol>` : `<p class="muted small">Nothing recorded yet.</p>`;
@@ -607,7 +622,7 @@ function clientForm(c) {
   formModal({ title: c ? c.name : "Add client", submitLabel: "Save", values: c || { arrive_date: todayIST(), status: "validated", person_id: myId() || "", source: "" },
     fields: [{ key: "name", label: "Client name", required: true }, { key: "business", label: "Business / company" }, { key: "phone", label: "Phone number", type: "tel" },
       ...(full ? [{ key: "email", label: "Email", type: "email" }, { key: "city", label: "City" }, { key: "source", label: "Came from", type: "select", options: [...(c ? [] : [["", "Choose"]]), ...Object.entries(SRC).filter(([k]) => !AUTO_SRC.includes(k) || c?.source === k)] }] : []),
-      { key: "status", label: "Current status", type: "select", options: CST.map(([k, l]) => [k, l]) }, ...(full ? [{ key: "next_follow", label: "Next follow-up", type: "date", help: "Empty: set by itself from the status." }] : []), { key: "arrive_date", label: "Client arrived on", type: "date" },
+      { key: "status", label: "Current status", type: "select", options: cstFor(c).map(([k, l]) => [k, l]), help: demoOk() ? "Demo given: you choose how long it runs in the next step." : "" }, ...(full ? [{ key: "next_follow", label: "Next follow-up", type: "date", help: "Empty: set by itself from the status." }] : []), { key: "arrive_date", label: "Client arrived on", type: "date" },
       ...(mgr ? [{ key: "person_id", label: "Assigned to intern", type: "select", options: [["", "Not assigned"], ...S.people.map((p) => [p.id, p.name])] },
         { key: "group_id", label: "Group", type: "select", options: [["", "No group"], ...S.groups.map((g) => [g.id, grpLabel(g.id)])] }] : []),
       { key: "notes", label: "Notes", type: "textarea", full: true }],
@@ -615,7 +630,9 @@ function clientForm(c) {
       const k = String(v.phone || "").replace(/\D/g, "").slice(-10), dup = !c && k.length === 10 && (S.clients || []).find((x) => x.phone.replace(/\D/g, "").slice(-10) === k);
       if (dup) throw new Error(`This number is already in the CRM: ${dup.name}`);
       if (c && v.next_follow === c.next_follow) delete v.next_follow;   // unchanged: let a new status move the date
-      await rpc("in_client_save", { p: { ...(c ? { id: c.id } : {}), ...v } }); toast(c ? "Saved" : "Client added"); if (S.tab === "clients") vClients(); else redraw(); } });
+      const demo = v.status === "demo_given" && c?.status !== "demo_given"; if (demo) delete v.status;
+      const r = await rpc("in_client_save", { p: { ...(c ? { id: c.id } : {}), ...v } }); if (demo) setTimeout(() => demoForm(r));   // after this form has closed
+      toast(c ? "Saved" : "Client added"); if (S.tab === "clients") vClients(); else redraw(); } });
 }
 
 /* ---------------------------------------------------------------- Quotation (live prices from scale.branditudeglobal.com) on the Branditude letterhead */
@@ -1179,8 +1196,8 @@ async function buildAlerts() {
   reps.filter((r) => r.status === "returned").forEach((r) => out.push(["bad", "📝", `Your report for ${fmtShort(r.day)} was sent back${r.comment ? ": " + r.comment : ""}`, "reports"]));
   if (!reps.some((r) => r.day === d) && new Date().toLocaleTimeString("en-GB", { timeZone: IST }) > "17:00") out.push(["warn", "📝", "Send today's daily report before you leave", "today"]);
   clients.filter((c) => AUTO_SRC.includes(c.source) && isNew(c)).forEach((c) => out.push(["bad", "🔔", `New lead: ${c.name}${c.business && c.business !== c.name ? ` (${c.business})` : ""}. Call within 15 minutes`, "clients"]));
-  const due = clients.filter((c) => dueNow(c) && !(AUTO_SRC.includes(c.source) && isNew(c))).sort((a, b) => again(b) - again(a) || (dueOf(a) < dueOf(b) ? -1 : 1));
-  due.slice(0, 5).forEach((c) => out.push(["warn", "📞", `Follow up with ${c.name}${again(c) ? ": they contacted us again" : ""}`, "clients"]));
+  const due = clients.filter((c) => dueNow(c) && !(AUTO_SRC.includes(c.source) && isNew(c))).sort((a, b) => again(b) - again(a) || demoOver(b) - demoOver(a) || (dueOf(a) < dueOf(b) ? -1 : 1));
+  due.slice(0, 5).forEach((c) => out.push(["warn", "📞", `${demoOver(c) ? `Demo ended for ${c.name}. Follow up today` : `Follow up with ${c.name}`}${again(c) ? ": they contacted us again" : ""}`, "clients"]));
   if (due.length > 5) out.push(["warn", "📞", `${due.length - 5} more clients to follow up today`, "clients"]);
   return out;
 }
