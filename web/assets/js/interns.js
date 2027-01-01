@@ -5,6 +5,7 @@
 // Attendance rules come from the Growth Plan staff-attendance module when it is linked (Rules tab).
 import { sb, q, friendly, logout } from "./sb.js";
 import { $, $$, esc, toast, openModal, closeModal, confirmBox, formModal, fmtDate, fmtShort, ico, inr, copy } from "./ui.js";
+import { makePoints } from "./in-points.js";
 
 const IST = "Asia/Kolkata";
 const tIST = (t) => (t ? new Date(t).toLocaleTimeString("en-IN", { timeZone: IST, hour: "numeric", minute: "2-digit" }) : "—");
@@ -76,16 +77,18 @@ async function boot() {
     return ($("#so").onclick = () => logout().then(() => signIn()));
   }
   [S.people, S.groups, S.leadsOk] = await Promise.all([rpc("in_people_public").catch(() => []), q(sb.from("in_groups").select("*").order("no")).catch(() => []), rpc("in_on_sales_team").catch(() => false)]);
+  await P.load();
   S.meetsOk = await rpc("in_meet_mine").then(() => true, () => false);   // hidden until the weekly meets setup has run
   const want = (location.hash || "").slice(1).split("?")[0]; S.tab = want || (isMgr() ? "dash" : "today");
   draw();
   if (S.me.person?.must_change_pw) forcePw();
 }
+const ptsTab = () => (S.pts ? [["points", "Points", "chart"]] : []);
 const TABS = () => isMgr()
-  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ["clients", "CRM", "store"], ["leads", "New leads", "bell"], ["interns", "Interns", "users"], ...(S.meetsOk ? [["meets", "Weekly meets", "book"]] : []),
+  ? [["dash", "Dashboard", "dash"], ["calendar", "My schedule & tasks", "book"], ["gpatt", "Attendance & stipend", "clock"], ...(myId() ? [["today", "Check in", "clock"]] : []), ["tasks", "Tasks", "check"], ...ptsTab(), ["clients", "CRM", "store"], ["leads", "New leads", "bell"], ["interns", "Interns", "users"], ...(S.meetsOk ? [["meets", "Weekly meets", "book"]] : []),
      ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"], ["mail", "Mail", "inbox"], ["rules", "Rules", "cog"]]
-  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ["clients", "CRM", "store"], ...(S.leadsOk ? [["leads", "New leads", "bell"]] : []), ...(S.meetsOk ? [["meets", "Weekly meet", "book"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
-const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt, leads: vLeads, meets: vMeets });
+  : [["today", "Check in", "clock"], ["mail", "Mail", "inbox"], ["tasks", "Tasks", "check"], ...ptsTab(), ["clients", "CRM", "store"], ...(S.leadsOk ? [["leads", "New leads", "bell"]] : []), ...(S.meetsOk ? [["meets", "Weekly meet", "book"]] : []), ["alerts", "Notifications", "bell"], ["myatt", "Attendance", "grid"], ["reports", "Daily reports", "receipt"], ["feedback", "Feedback", "star"]];
+const VIEWS = () => ({ dash: vDash, today: vToday, tasks: vTasks, clients: vClients, interns: vInterns, calendar: vCalendar, reports: vReports, mail: vMail, rules: vRules, alerts: vAlerts, myatt: vMyAtt, college: vCollege, feedback: vFeedback, gpatt: vGpAtt, leads: vLeads, meets: vMeets, points: P.vPoints });
 function draw() {
   const p = S.me.person;
   if (!TABS().some((t) => t[0] === S.tab) && S.tab !== "college") S.tab = TABS()[0][0];
@@ -93,6 +96,7 @@ function draw() {
       <div><b>Branditude Interns</b><div class="small muted">${esc(p ? `${p.name}${p.team ? " · " + p.team : ""}${p.group_id ? " · " + grpLabel(p.group_id) : ""}` : "Branditude team")}${isMgr() ? ` <span class="pill info">Admin</span>` : ""}</div></div></div>
       <div class="row" style="gap:4px"><button class="btn ghost sm" id="in-pw"><span class="long">Change </span>Password</button><button class="btn ghost sm" id="in-out">Sign out</button></div></header>
     <nav class="in-tabs" aria-label="Sections">${TABS().map(([k, l, i]) => `<a href="#${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>
+    <section id="in-offers"></section>
     <section id="in-pick"></section>
     <section id="in-ch"></section>
     <main class="in-body route-in" id="in-view"><div class="loading"><span class="spinner"></span></div></main>`;
@@ -101,6 +105,7 @@ function draw() {
     fields: [{ key: "pw", label: "New password (8+ characters)", type: "password", required: true }, { key: "pw2", label: "Type it again", type: "password", required: true }],
     onSave: async (v) => { if ((v.pw || "").length < 8) throw new Error("Use at least 8 characters"); if (v.pw !== v.pw2) throw new Error("The two passwords don't match");
       const { error } = await sb.auth.updateUser({ password: v.pw }); if (error) throw new Error(friendly(error)); toast("Password changed"); } });
+  P.badge(); if (!isMgr()) P.strip();
   if (!isMgr()) { chBanner().catch(() => {}); pickCard().catch(() => {}); }
   repBadge().catch(() => {}); mailBadge().catch(() => {}); reqBadge().catch(() => {}); alertBadge().catch(() => {});
   VIEWS()[S.tab]().catch((e) => (view().innerHTML = empty(esc(e.message))));
@@ -125,6 +130,7 @@ function forcePw() {
 
 addEventListener("hashchange", () => { const t = location.hash.slice(1).split("?")[0]; if (S.me && t && t !== S.tab) { S.tab = t; draw(); } });
 const go = (t) => { location.hash = t; };
+const P = makePoints({ S, rpc, isMgr, myId, nameOf, grpLabel, view, empty, todayIST, addDays, go });
 
 /* ---------------------------------------------------------------- My tasks (admin's own): Done / Not done → next working day */
 const myTasksQ = async (d) => {
@@ -170,12 +176,14 @@ async function vDash() {
     q(sb.from("in_attendance").select("person_id,check_in,late,late_min,mode").eq("day", d)),
     q(sb.from("in_meetings").select("*").gte("starts_at", d + "T00:00:00+05:30").lte("starts_at", d + "T23:59:59+05:30").neq("status", "cancelled").order("starts_at")),
     rpc("in_agenda_carry").then(() => myTasksQ(d)), q(sb.from("in_people").select("id").eq("status", "active").eq("role", "intern"))]);
+  if (S.pts) await P.load();
+  const top = S.pts?.on ? await P.board(d.slice(0, 7)) : null;
   const box = (k, l, n, cls = "") => `<button class="card in-kpi ${cls}" data-go-kind="${k}"><span class="small muted">${l}</span><b>${n}</b></button>`;
-  el.innerHTML = `<div id="dh-ch"></div><div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
+  el.innerHTML = `<div id="dh-ch"></div>${P.weekCard()}<div class="in-kpis">${box("", "Total tasks", sum.total)}${box("pending", "Pending", sum.pending, "warn")}${box("in_progress", "In progress", sum.in_progress, "info")}${box("completed", "Completed", sum.completed, "good")}${box("overdue", "Overdue", sum.overdue, "bad")}</div>
     <div class="in-dash">
       <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Top interns this month</h3><button class="btn sm ghost" data-go="interns?board">Full leaderboard</button></div>
-        <p class="small muted" style="margin:2px 0 8px">Ranked by clients who continued with Branditude</p>
-        ${board.length ? board.slice(0, 5).map((r, i) => `<div class="in-rank-s"><span class="in-pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="grow"><b>${esc(r.name)}</b><div class="small muted">${r.group_no ? "Group " + r.group_no + " · " : ""}${r.clients} clients${r.target ? ` · target ${r.target}` : ""}</div></div><b class="in-pts">${r.continued}</b></div>`).join("") : `<p class="muted small">No interns yet.</p>`}</div>
+        <p class="small muted" style="margin:2px 0 8px">${top ? "Ranked by points from approved tasks" : "Ranked by clients who continued with Branditude"}</p>
+        ${top ? top.slice(0, 5).map((r) => `<div class="in-rank-s"><span class="in-pos">${P.medal(r)}</span><div class="grow"><b>${esc(r.name)}</b><div class="small muted">${r.tasks} ${r.tasks === 1 ? "task" : "tasks"} approved${r.extra ? ` · ${r.extra} extra` : ""}</div></div><b class="in-pts">${r.points}</b></div>`).join("") : board.length ? board.slice(0, 5).map((r, i) => `<div class="in-rank-s"><span class="in-pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="grow"><b>${esc(r.name)}</b><div class="small muted">${r.group_no ? "Group " + r.group_no + " · " : ""}${r.clients} clients${r.target ? ` · target ${r.target}` : ""}</div></div><b class="in-pts">${r.continued}</b></div>`).join("") : `<p class="muted small">No interns yet.</p>`}</div>
       <div class="card"><h3 style="margin:0 0 8px">Today</h3>
         <div class="in-today"><div><b>${sum.today.given}</b><span>tasks given</span></div><div><b>${sum.today.completed}</b><span>completed</span></div><div><b>${sum.today.due}</b><span>due today</span></div>
           <div><b>${att.filter((a) => a.check_in).length}/${interns.length}</b><span>checked in</span></div><div><b>${att.filter((a) => a.late).length}</b><span>late</span></div></div>
@@ -185,7 +193,7 @@ async function vDash() {
       <div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Group</th><th class="num">Total</th><th class="num">Pending</th><th class="num">In progress</th><th class="num">Completed</th><th class="num">Overdue</th></tr></thead><tbody>
       ${sum.groups.map((g) => `<tr><td><b>${g.no ? "Group " + g.no : "No group"}</b>${g.name ? ` <span class="muted small">${esc(g.name)}</span>` : ""}</td><td class="num">${g.total}</td><td class="num">${g.pending}</td><td class="num">${g.in_progress}</td><td class="num">${g.completed}</td><td class="num" style="${g.overdue ? "color:var(--bad);font-weight:700" : ""}">${g.overdue}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No tasks yet.</td></tr>`}</tbody></table></div></div>`;
   $$("[data-go-kind]", el).forEach((b) => (b.onclick = () => { S.tasksView = "all"; S.taskKind = b.dataset.goKind; go("tasks"); }));
-  $$("[data-go]", el).forEach((b) => (b.onclick = () => { if (b.dataset.go.endsWith("?board")) S.iv = "board"; go(b.dataset.go.split("?")[0]); }));
+  $$("[data-go]", el).forEach((b) => (b.onclick = () => { if (b.dataset.go.endsWith("?board")) { if (top) return go("points"); S.iv = "board"; } go(b.dataset.go.split("?")[0]); }));
   chAdmin().catch(() => {});
   const myBox = $("#dh-my"), myAgain = async () => { myBox.innerHTML = myTasksHtml(await myTasksQ(d), d); wireMyTasks(myBox, d, myAgain); }; wireMyTasks(myBox, d, myAgain);
   $("#dh-new").onclick = () => newTask();
@@ -201,7 +209,7 @@ async function vToday() {
   S.me = me; const a = me.today, r = me.report || {};
   const by = rules.shift_start ? (() => { const [h, m] = rules.shift_start.split(":").map(Number), t = h * 60 + m + (+rules.grace || 0); return `${((Math.floor(t / 60) + 11) % 12) + 1}:${String(t % 60).padStart(2, "0")} ${t >= 720 ? "PM" : "AM"}`; })() : "";
   const state = !a ? "in" : !a.check_out ? "out" : "done";
-  el.innerHTML = `<div id="td-meet"></div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+  el.innerHTML = `<div id="td-meet"></div>${P.weekCard()}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
     <div class="card in-check ${state}"><div class="small muted">${new Date().toLocaleDateString("en-IN", { timeZone: IST, weekday: "long", day: "numeric", month: "long" })}</div>
       <h2 style="margin:6px 0">${state === "in" ? `Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(p.name.split(" ")[0])}` : state === "out" ? `Checked in at ${tIST(a.check_in)}` : `Done for today · ${hrs(a).toFixed(1)} h`}</h2>
       ${a ? `<p style="margin:0"><span class="pill ${a.late ? "bad" : "good"}">${a.late ? `Late by ${a.late_min} min` : "On time ✓"}</span></p>` : by ? `<p class="muted" style="margin:0">Check in by <b>${by}</b> to be on time${rules.geo_on ? " · office check-in uses your location" : ""}.</p>` : ""}
@@ -235,7 +243,7 @@ async function signed(path) { if (urlCache[path]) return urlCache[path]; const {
 function taskCard(t, view, subs = []) {
   const mine = t.person_id === myId(), sent = t.created_by === S.uid, k = kindOf(t), canReview = t.status === "review" && (isMgr() || sent);
   return `<article class="card in-task st-${t.status} k-${k}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start">
-      <div><b>${esc(t.title)}</b><div class="small muted">${view !== "mine" ? `For ${esc(nameOf(t.person_id))} · ` : ""}${t.group_id ? esc(grpLabel(t.group_id)) + " · " : ""}${t.start_date ? `start ${fmtShort(t.start_date)} · ` : ""}${t.due_date ? `due ${fmtShort(t.due_date)}` : "no deadline"}${t.delays > 0 && t.status !== "done" ? ` · <b style="color:#b42318">delayed ${t.delays} day${t.delays > 1 ? "s" : ""} (was due ${fmtShort(t.first_due)})</b>` : ""}${t.points ? ` · ${t.points} pts` : ""}</div></div>
+      <div><b>${esc(t.title)}</b><div class="small muted">${view !== "mine" ? `For ${esc(nameOf(t.person_id))} · ` : ""}${t.group_id ? esc(grpLabel(t.group_id)) + " · " : ""}${t.start_date ? `start ${fmtShort(t.start_date)} · ` : ""}${t.due_date ? `due ${fmtShort(t.due_date)}` : "no deadline"}${t.delays > 0 && t.status !== "done" ? ` · <b style="color:#b42318">delayed ${t.delays} day${t.delays > 1 ? "s" : ""} (was due ${fmtShort(t.first_due)})</b>` : ""}${P.label(t)}</div></div>
       <div class="row" style="gap:6px">${PRI[t.priority][1] && t.priority !== "normal" ? `<span class="pill ${PRI[t.priority][1]}">${PRI[t.priority][0]}</span>` : ""}${t.hidden && t.start_date > todayIST() ? `<span class="pill" title="Interns see this task only from ${fmtShort(t.start_date)}">🙈 Hidden till ${fmtShort(t.start_date)}</span>` : ""}<span class="pill ${KIND[k][1]}">${KIND[k][0]}</span></div></div>
     ${t.details ? `<p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(t.details)}</p>` : ""}
     ${t.transcript ? `<details class="small" style="margin-top:6px"><summary>Voice note transcript</summary><p style="white-space:pre-wrap;margin:4px 0 0">${esc(t.transcript)}</p></details>` : ""}
@@ -254,6 +262,7 @@ function taskCard(t, view, subs = []) {
       ${mine && t.status === "review" ? `<span class="small muted">Waiting for review</span>` : ""}
       ${canReview ? `<button class="btn sm primary" data-tk="approve" data-id="${t.id}">Approve</button><button class="btn sm" data-tk="redo" data-id="${t.id}">Send back</button>` : ""}
       ${isMgr() && !t.parent_id && t.status !== "done" ? `<button class="btn sm ghost" data-tk="sub" data-id="${t.id}">+ Subtask</button>` : ""}
+      ${isMgr() && S.pts && t.status !== "done" ? `<button class="btn sm ghost" data-tk="worth" data-id="${t.id}">Points</button>` : ""}
       ${isMgr() && t.status !== "done" ? `<button class="btn sm ghost" data-tk="del" data-id="${t.id}">Delete</button>` : ""}</div></article>`;
 }
 function taskCards(list, view, all = list) {
@@ -339,7 +348,7 @@ function newTask(pre = {}) {
         ${mgr ? `<label class="check" id="nt-hidw" style="grid-column:1/-1" hidden><input type="checkbox" id="nt-hid"> <span>🙈 Hide until the start date: interns see it (and get the WhatsApp) only on that day</span></label>` : ""}
         <div class="field"><label for="nt-pr">Priority</label><select id="nt-pr"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div>
         <div class="field"><label for="nt-proof">Screenshots needed to submit</label><input id="nt-proof" type="number" min="0" max="10" value="0"></div>
-        ${mgr ? `<div class="field"><label for="nt-pts">Points</label><input id="nt-pts" type="number" min="0" max="1000" value="10"></div>` : ""}
+        ${mgr ? `<div class="field"><label for="nt-pts">Points</label><input id="nt-pts" type="number" min="0" max="1000" value="${S.pts ? 1 : 10}">${S.pts ? `<span class="small muted">1 for a regular task, 20 to 30 for extra work</span>` : ""}</div>` : ""}
         <div class="field" style="grid-column:1/-1"><label for="nt-link">Link (optional)</label><input id="nt-link" placeholder="https://drive.google.com/…"></div>
         ${mgr ? `<div class="field"><label for="nt-ce">Login email / ID (optional)</label><input id="nt-ce" autocomplete="off"></div><div class="field"><label for="nt-cp">Login password (optional)</label><input id="nt-cp" autocomplete="off"></div>` : ""}</div>
       ${mgr ? `<p class="small muted" style="margin-top:-4px">Login details are shown only to the people this task goes to and to admins.</p>` : ""}
@@ -377,7 +386,7 @@ function newTask(pre = {}) {
         const { error } = await sb.storage.from("interns").upload(path, f.blob, { contentType: f.kind === "photo" ? "image/jpeg" : f.blob.type, upsert: false });
         if (error) throw new Error("Upload failed: " + error.message); files.push({ kind: f.kind, path, name: f.name }); }
       const n = await rpc("in_task_create", { p_people: to, p: { title: g("#nt-t").value, details: g("#nt-d").value, start_date: g("#nt-start").value, due_date: g("#nt-due").value, priority: g("#nt-pr").value, proof_needed: g("#nt-proof")?.value || 0,
-        points: g("#nt-pts")?.value, files, group_id: grp, parent_id: sub?.id || "", transcript: g("#nt-tr").value, hidden: !!g("#nt-hid")?.checked, ref_link: g("#nt-link").value.trim(), cred_email: g("#nt-ce")?.value.trim() || "", cred_password: g("#nt-cp")?.value || "" } });
+        points: g("#nt-pts")?.value, ...(S.pts ? { worth: g("#nt-pts")?.value } : {}), files, group_id: grp, parent_id: sub?.id || "", transcript: g("#nt-tr").value, hidden: !!g("#nt-hid")?.checked, ref_link: g("#nt-link").value.trim(), cred_email: g("#nt-ce")?.value.trim() || "", cred_password: g("#nt-cp")?.value || "" } });
       const hid = !!g("#nt-hid")?.checked, sd = g("#nt-start").value;
       closeModal(); toast(hid ? `Task saved for ${n} ${n === 1 ? "person" : "people"}, hidden till ${fmtShort(sd)}. They see it and get WhatsApp that morning.` : `Task sent to ${n} ${n === 1 ? "person" : "people"}. They get a WhatsApp message.`); redraw();
     } catch (x) { err(x.message); btn.disabled = false; btn.textContent = mgr ? "Assign task" : "Send task"; } };
@@ -435,6 +444,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-tk]"); if (!b) return; const id = b.dataset.id, a = b.dataset.tk;
   try {
     if (a === "sub") { const [t] = await q(sb.from("in_tasks").select("*").eq("id", id)); return newTask({ parent: t }); }
+    if (a === "worth") { const [t] = await q(sb.from("in_tasks").select("*").eq("id", id)); return P.setWorth(t, redraw); }
     if (a === "submit") { const [t] = await q(sb.from("in_tasks").select("id,proof_needed").eq("id", id)); if (t?.proof_needed) return submitProof(t, redraw); }
     if (a === "submit") return formModal({ title: "Submit your work", submitLabel: "Submit", fields: [{ key: "link", label: "Link to your work (Drive, Canva, Figma…)", placeholder: "https://" }, { key: "note", label: "Note", type: "textarea" }],
       onSave: async (v) => { await rpc("in_task_move", { p_task: id, p_status: "review", p_link: v.link || "", p_note: v.note || "" }); toast("Submitted for review"); redraw(); } });
@@ -902,7 +912,7 @@ async function vPicks(el) {
 /* ---------------------------------------------------------------- Interns (admin): list, attendance, progress & targets, leaderboard, college report */
 async function vInterns() {
   const el = view(), iv = S.iv;
-  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["picks", "Roles & day off"], ["board", "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
+  el.innerHTML = `<div class="seg" role="group" aria-label="Interns view" style="margin-bottom:12px">${[["people", "Interns"], ["req", `Leave & late requests${S.reqN ? ` (${S.reqN})` : ""}`], ["att", "Attendance"], ["progress", "Progress & targets"], ["picks", "Roles & day off"], ["board", S.pts ? "Client leaderboard" : "Leaderboard"], ["college", "College report"]].map(([k, l]) => `<button type="button" data-iv="${k}" aria-pressed="${iv === k}">${l}</button>`).join("")}</div><div id="iv"></div>`;
   $$("[data-iv]", el).forEach((b) => (b.onclick = () => { S.iv = b.dataset.iv; vInterns(); }));
   const box = $("#iv");
   if (iv === "att") return vAtt(box);
@@ -1158,7 +1168,7 @@ async function buildAlerts() {
   const d = todayIST(), wk = addDays(d, -7);
   const [tasks, reps, clients] = await Promise.all([q(sb.from("in_tasks").select("*").eq("person_id", me).order("created_at", { ascending: false }).limit(300)),
     q(sb.from("in_reports").select("day,status,comment").eq("person_id", me).gte("day", wk)), q(sb.from("in_clients").select("*").eq("person_id", me))]);
-  const out = [];
+  const out = (S.pts?.offers || []).map((o) => ["info", "⭐", `Extra task you can take: “${o.title}” (${o.worth} points)`, "points"]);
   const meets = S.meetsOk ? (await rpc("in_meet_mine").catch(() => ({ meets: [] }))).meets : [];
   meets.filter((m) => m.status === "scheduled" && new Date(m.starts_at) > new Date()).forEach((m) => { const md = dayIST(m.starts_at); out.push([md <= addDays(d, 1) ? "warn" : "info", "🤝", `Weekly meet with Kunal sir: ${md === d ? "today" : md === addDays(d, 1) ? "tomorrow" : meetDay(md)}, ${tIST(m.starts_at)} (${m.minutes} min)`, "meets"]); });
   tasks.filter((t) => t.status !== "done" && t.due_date && t.due_date < d).forEach((t) => out.push(["bad", "⏰", `Overdue: “${t.title}” was due ${fmtShort(t.due_date)}`, "tasks"]));
@@ -1541,10 +1551,11 @@ async function collegeReport(p, from, to, withLog) {
   if (!from || !to || to < from) throw new Error("Choose the dates");
   const [att, tasks, reps] = await Promise.all([
     q(sb.from("in_attendance").select("*").eq("person_id", p.id).gte("day", from).lte("day", to).order("day")),
-    q(sb.from("in_tasks").select("title,details,status,awarded,reviewed_at,link,feedback").eq("person_id", p.id).eq("status", "done").gte("reviewed_at", from).lte("reviewed_at", to + "T23:59:59+05:30").order("reviewed_at")),
+    q(sb.from("in_tasks").select("*").eq("person_id", p.id).eq("status", "done").gte("reviewed_at", from).lte("reviewed_at", to + "T23:59:59+05:30").order("reviewed_at")),
     q(sb.from("in_reports").select("*").eq("person_id", p.id).eq("status", "approved").gte("day", from).lte("day", to).order("day"))]);
   const days = att.filter((a) => a.check_in).length, h = att.reduce((s, a) => s + hrs(a), 0) || reps.reduce((s, r) => s + (+r.hours || 0), 0);
-  const work = Math.max(1, Math.round((new Date(to) - new Date(from)) / 864e5) + 1), pts = tasks.reduce((s, t) => s + (t.awarded || 0), 0);
+  const work = Math.max(1, Math.round((new Date(to) - new Date(from)) / 864e5) + 1), from1 = S.pts?.on && S.pts.from, counts = (t) => !from1 || new Date(t.reviewed_at).toLocaleDateString("en-CA", { timeZone: IST }) >= from1,   // older points used another scale
+    pts = !from1 || to >= from1 ? tasks.filter(counts).reduce((s, t) => s + (t.awarded || 0), 0) : 0, extra = tasks.filter((t) => counts(t) && t.worth > 1).length;
   const repBy = Object.fromEntries(reps.map((r) => [r.day, r]));
   const w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to download the report", "error");
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Internship report · ${esc(p.name)}</title><style>
@@ -1556,8 +1567,8 @@ async function collegeReport(p, from, to, withLog) {
     <table class="meta"><tr><td>Intern: <b>${esc(p.name)}</b></td><td>College: <b>${esc(p.college || "—")}</b></td></tr><tr><td>Team / role: <b>${esc(p.team || "Intern")}</b></td><td>Mentor: <b>${esc(p.mentor_name || "—")}</b></td></tr>
       <tr><td>Internship period: <b>${fmtDate(p.start_date)}${p.end_date ? " – " + fmtDate(p.end_date) : " – ongoing"}</b></td><td>This report: <b>${fmtDate(from)} – ${fmtDate(to)}</b></td></tr></table>
     <h2>Summary</h2><div class="kp"><div><b>${days}</b>${days === 1 ? "day" : "days"} present</div><div><b>${h.toFixed(1)}</b>hours worked</div><div><b>${tasks.length}</b>${tasks.length === 1 ? "task" : "tasks"} completed</div><div><b>${reps.length}</b>approved daily ${reps.length === 1 ? "report" : "reports"}</div></div>
-    <p>${esc(p.name)} worked with Branditude Global ${p.team ? "in the " + esc(p.team) + " team " : ""}from ${fmtDate(from)} to ${fmtDate(to)} (${work} ${work === 1 ? "day" : "days"}), was present on ${days} ${days === 1 ? "day" : "days"} for ${h.toFixed(1)} hours, completed ${tasks.length} assigned task${tasks.length === 1 ? "" : "s"} reviewed by a mentor${pts ? ` (${pts} points)` : ""}, and submitted ${reps.length} daily work report${reps.length === 1 ? "" : "s"} approved by the mentor.</p>
-    <h2>Tasks completed</h2>${tasks.length ? `<table><tr><th style="width:28px">#</th><th>Task</th><th style="width:90px">Approved</th><th>Mentor feedback</th></tr>${tasks.map((t, i) => `<tr><td>${i + 1}</td><td><b>${esc(t.title)}</b>${t.details ? `<br><span style="color:#555">${esc(t.details.slice(0, 220))}</span>` : ""}</td><td>${fmtShort(t.reviewed_at)}</td><td>${esc(t.feedback || "")}</td></tr>`).join("")}</table>` : "<p>No approved tasks in this period.</p>"}
+    <p>${esc(p.name)} worked with Branditude Global ${p.team ? "in the " + esc(p.team) + " team " : ""}from ${fmtDate(from)} to ${fmtDate(to)} (${work} ${work === 1 ? "day" : "days"}), was present on ${days} ${days === 1 ? "day" : "days"} for ${h.toFixed(1)} hours, completed ${tasks.length} assigned task${tasks.length === 1 ? "" : "s"} reviewed by a mentor${pts ? ` (${pts} performance ${pts === 1 ? "point" : "points"}${from1 && from1 > from ? ` since ${fmtDate(from1)}` : ""}${extra ? `, with ${extra} extra ${extra === 1 ? "task" : "tasks"}` : ""})` : ""}, and submitted ${reps.length} daily work report${reps.length === 1 ? "" : "s"} approved by the mentor.</p>
+    <h2>Tasks completed</h2>${tasks.length ? `<table><tr><th style="width:28px">#</th><th>Task</th><th style="width:90px">Approved</th>${from1 ? `<th style="width:50px">Points</th>` : ""}<th>Mentor feedback</th></tr>${tasks.map((t, i) => `<tr><td>${i + 1}</td><td><b>${esc(t.title)}</b>${t.details ? `<br><span style="color:#555">${esc(t.details.slice(0, 220))}</span>` : ""}</td><td>${fmtShort(t.reviewed_at)}</td>${from1 ? `<td>${counts(t) ? t.awarded : ""}</td>` : ""}<td>${esc(t.feedback || "")}</td></tr>`).join("")}</table>` : "<p>No approved tasks in this period.</p>"}
     <h2>Attendance</h2>${att.length ? `<table><tr><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Mode</th></tr>${att.map((a) => `<tr><td>${new Date(a.day).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</td><td>${tIST(a.check_in)}</td><td>${tIST(a.check_out)}</td><td>${hrs(a) ? hrs(a).toFixed(1) : "—"}</td><td>${a.mode === "remote" ? "Remote" : "Office"}</td></tr>`).join("")}</table>` : "<p>No attendance in this period.</p>"}
     ${withLog ? `<h2>Daily work log (approved by mentor)</h2>${reps.length ? `<table><tr><th style="width:95px">Date</th><th>Work done</th><th style="width:45px">Hours</th></tr>${reps.map((r) => `<tr><td>${fmtShort(r.day)}</td><td style="white-space:pre-wrap">${esc(r.done)}</td><td>${r.hours != null ? +r.hours : ""}</td></tr>`).join("")}</table>` : "<p>No daily reports in this period.</p>"}` : ""}
     <div class="sig"><span>Intern</span><span>Mentor</span><span>For Branditude Global</span></div>

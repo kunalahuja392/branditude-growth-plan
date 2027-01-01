@@ -1004,3 +1004,5 @@ body.pos-mode{background:#eef0f3}
   .crm-wrap td{display:block;padding:0;border:0}.crm-wrap .c-name{grid-column:2;grid-row:1}.crm-wrap .c-pick{grid-column:1;grid-row:1}.crm-wrap .c-due{grid-column:3;grid-row:1;text-align:right}
   .crm-wrap .c-st,.crm-wrap .c-ph{grid-column:1/3}.crm-wrap .c-who{grid-column:3;text-align:right}.crm-wrap .c-ph{grid-row:3}.crm-wrap .c-act{grid-column:1/-1;text-align:left}
 }
+/* Intern portal: points sit at the right end of a ranking row */
+.in-rank>.grow,.in-rank-s>.grow{flex:1;min-width:0}
