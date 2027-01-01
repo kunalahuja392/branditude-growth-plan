@@ -1,0 +1,24 @@
+/* Shared look of the no-login demo pages (attendance-demo, qr-menu-demo, pos-demo). The product screens themselves use app.css. */
+:root{--dm-h:52px}
+body{margin:0;height:auto;min-height:100dvh}
+main{padding:0;overflow:visible}
+.dm-bar{position:sticky;top:0;z-index:40;height:var(--dm-h);display:flex;align-items:center;gap:8px;padding:0 10px;background:#fff;border-bottom:1px solid var(--line);color:#16203a}
+.dm-tag{flex:none;font:800 11px/1 var(--body);letter-spacing:.06em;text-transform:uppercase;background:#16203a;color:#fff;border-radius:6px;padding:6px 7px}
+.dm-sw{flex:1;min-width:0;max-width:460px;margin:0 auto;display:flex;gap:3px;background:var(--soft);border-radius:11px;padding:3px}
+.dm-sw button{flex:1;min-width:0;border:0;background:transparent;border-radius:9px;padding:9px 4px;font:700 13.5px/1.1 var(--body);color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.dm-sw button[aria-pressed="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.dm-sw i{display:inline-block;min-width:18px;margin-left:5px;padding:2px 5px;border-radius:99px;background:var(--accent);color:#fff;font:800 11px/1.2 var(--body);text-align:center}
+.dm-re{flex:none;border:0;background:transparent;font-size:20px;line-height:1;width:36px;height:36px;border-radius:9px;color:var(--ink-2);cursor:pointer}
+.dm-re:hover{background:var(--soft)}
+.dm-view[hidden]{display:none}
+.dm-pad{max-width:1100px;margin:0 auto;padding:18px 14px 40px}
+.dm-foot{max-width:760px;margin:22px auto 0;padding:0 14px 22px;text-align:center;font-size:12.5px;color:var(--ink-3)}
+.dm-pad h1{margin-bottom:4px}
+.dm-pad .lead{color:var(--ink-2);margin-bottom:16px}
+@media (max-width:700px){
+  .dm-pad table{min-width:0}
+  .dm-pad .reg table{min-width:1180px}
+  .dm-pad .hide-s{display:none}
+  .dm-pad th,.dm-pad td{padding:11px 10px}
+  .dm-pad .kpi .value{font-size:24px}
+}

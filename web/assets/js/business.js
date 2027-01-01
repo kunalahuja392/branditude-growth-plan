@@ -24,6 +24,10 @@ import { bulkCardsModal } from "./bulk-cards.js";
 let C, D = {}, BID;
 const gstOn = () => +(D.settings?.gst?.rate ?? 0) > 0;
 const plusGst = () => (gstOn() ? " + GST" : "");
+// Shop's own WhatsApp rates (set from Admin, e.g. Glapss): show 4 decimals, "+ GST" and hide the standard packs
+const ownRates = () => !!D.waRates?.own;
+const rateFmt = (v) => (ownRates() ? "₹" + (+v).toFixed(4) : inr2(+v));
+const ratePlus = () => (ownRates() ? " + GST" : plusGst());
 const trialLeft = () => (D.biz?.status === "trial" && D.biz.subscription_ends ? Math.round((new Date(D.biz.subscription_ends + "T23:59:59") - Date.now()) / 864e5) : null);
 const trialOpen = () => D.biz?.status === "trial" && D.biz.subscription_ends >= todayISO();
 const GRACE = 3; // days a paid plan keeps working after its end date (same rule as the database)
@@ -814,9 +818,9 @@ const lyResults = (found, d) => !LQ.trim() ? "" : found.length ? `<div class="li
 async function lyMsgs() {
   const el = $("#ly-msgs"); if (!el) return;
   [D.autoRules, D.autoPrev, D.autoLog, D.waRates] = await Promise.all([q(sb.from("auto_msgs").select("*").eq("business_id", BID)).catch(() => []), q(sb.rpc("auto_msgs_preview", { p_business: BID })).catch(() => ({})),
-    q(sb.from("auto_msg_log").select("kind,status,created_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(200)).catch(() => []), D.waRates ? D.waRates : D.RES ? null : q(sb.rpc("wa_custom_rates")).catch(() => null)]);
+    q(sb.from("auto_msg_log").select("kind,status,created_at").eq("business_id", BID).order("created_at", { ascending: false }).limit(200)).catch(() => []), D.waRates ? D.waRates : D.RES ? null : q(sb.rpc("wa_custom_rates", { p_business: BID })).catch(() => null)]);
   const live = (D.coupons || []).filter((k) => k.active && couponStatus(k)[1] !== "bad"), holders = (D.customers || []).filter((c) => c.stamps > 0 || c.cards_completed).length;
-  const R = D.waRates, rate = (k) => (R && +R[k] ? inr2(+R[k]) : null);
+  const R = D.waRates, rate = (k) => (R && +R[k] ? rateFmt(+R[k]) + (ownRates() ? " + GST" : "") : null);
   el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Send messages</h2></div>
       <p class="muted small" style="margin-top:-6px">Send an offer or update to your card holders on WhatsApp, or send one customer their card from <b>Give & stamp</b> → <b>View card</b>.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-a="wa-compose" data-aud="holders">${ico("send")} Send a message to ${holders} card holders</button><button class="btn" data-lyt-go="coupons">${ico("tag")} Make an offer first</button></div></div>
@@ -886,15 +890,18 @@ const balOf = (t) => (kindOf(t) === "utility" ? D.walletU || 0 : D.wallet || 0);
 const balText = () => `<b class="num">${nfmt(D.wallet || 0)}</b> promotional · <b class="num">${nfmt(D.walletU || 0)}</b> utility credits`;
 /* Type your own quantity of each credit type */
 const customBuy = () => { const r = D.waRates; if (!r) return "";
-  const row = (k, id) => `<div class="field"><label for="${id}">${CREDIT[k].name} <span class="muted small num">${inr2(+r[k])} each</span></label><input id="${id}" type="number" min="0" step="1" inputmode="numeric" placeholder="0"><span class="small muted">${esc(CREDIT[k].for)}</span></div>`;
-  return `<div class="card" style="background:var(--surface-2, #f7f7f5);box-shadow:none;margin-top:10px"><h3 style="margin:0 0 4px">Buy exactly what you need</h3><p class="small muted" style="margin:0 0 12px">Type how many of each. Packs below cost less per message.</p>
+  const row = (k, id) => `<div class="field"><label for="${id}">${CREDIT[k].name} <span class="muted small num">${rateFmt(+r[k])} each${ownRates() ? " + GST" : ""}</span></label><input id="${id}" type="number" min="0" step="1" inputmode="numeric" placeholder="0"><span class="small muted">${esc(CREDIT[k].for)}</span></div>`;
+  return `<div class="card" style="background:var(--surface-2, #f7f7f5);box-shadow:none;margin-top:10px"><h3 style="margin:0 0 4px">Buy exactly what you need</h3><p class="small muted" style="margin:0 0 12px">${ownRates() ? "Type how many of each. Your rates are shown above." : "Type how many of each. Packs below cost less per message."}</p>
     <div class="fields">${row("marketing", "cb-m")}${row("utility", "cb-u")}</div>
-    <div class="row" style="justify-content:space-between;margin-top:12px;gap:10px;flex-wrap:wrap"><span id="cb-total" class="num">Total: <b>${inr2(0)}</b>${plusGst()}</span>
+    <div class="row" style="justify-content:space-between;margin-top:12px;gap:10px;flex-wrap:wrap"><span id="cb-total" class="num">${cbTotalTxt({ total: 0, gst: 0, pay: 0 })}</span>
     <button class="btn primary" data-a="buy-custom" ${D.biz.status === "active" ? "" : "disabled"}>Buy credits</button></div><p id="cb-err" class="small" style="color:var(--bad);margin:6px 0 0"></p></div>`; };
 const customTotal = () => { const r = D.waRates || {}, m = Math.max(0, Math.floor(+($("#cb-m")?.value || 0))), u = Math.max(0, Math.floor(+($("#cb-u")?.value || 0)));
-  return { m, u, total: Math.round((m * +r.marketing + u * +r.utility) * 100) / 100 }; };
-document.addEventListener("input", (e) => { if (e.target.id === "cb-m" || e.target.id === "cb-u") { const t = $("#cb-total"); if (t) t.innerHTML = `Total: <b>${inr2(customTotal().total)}</b>${plusGst()}`; } });
-const packGroups = (packs, compact = false) => ["marketing", "utility"].map((k) => { const list = packs.filter((p) => (p.kind || "marketing") === k); if (!list.length) return "";
+  const total = Math.round((m * +r.marketing + u * +r.utility) * 100) / 100, gst = ownRates() ? Math.round(total * +r.gst) / 100 : 0;
+  return { m, u, total, gst, pay: Math.round((total + gst) * 100) / 100 }; };
+// Own rates: credits, then GST on its own line, then the total to pay (the database works out the same when you buy)
+const cbTotalTxt = (t) => ownRates() ? `<span style="display:inline-grid;grid-template-columns:auto auto;gap:2px 14px"><span>Credits</span><b>${inr2(t.total)}</b><span>GST ${+D.waRates.gst}%</span><b>${inr2(t.gst)}</b><span>Total to pay</span><b>${inr2(t.pay)}</b></span>` : `Total: <b>${inr2(t.total)}</b>${plusGst()}`;
+document.addEventListener("input", (e) => { if (e.target.id === "cb-m" || e.target.id === "cb-u") { const t = $("#cb-total"); if (t) t.innerHTML = cbTotalTxt(customTotal()); } });
+const packGroups = (packs, compact = false) => ownRates() ? "" : ["marketing", "utility"].map((k) => { const list = packs.filter((p) => (p.kind || "marketing") === k); if (!list.length) return "";
   return `<div style="margin-top:${compact ? 10 : 16}px"><h3 style="margin:0 0 2px">${CREDIT[k].name}</h3><p class="small muted" style="margin:0 0 10px">For: ${esc(CREDIT[k].for)}</p>
     ${compact ? `<div class="list">${list.map((p) => `<div class="item"><div class="grow"><b>${esc(p.name)}</b><span class="muted small num">${nfmt(p.credits)} messages · ${inr2(p.price / p.credits)}/message</span></div><b class="num">${inr(p.price)}${plusGst()}</b><button class="btn sm primary" data-a="buy-pack" data-id="${p.id}">Buy</button></div>`).join("")}</div>`
       : `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${list.map((p) => `<div class="coupon" style="border-style:solid"><b style="font-size:16px">${esc(p.name)}</b><div class="num"><b style="font-size:22px">${nfmt(p.credits)}</b> messages</div><div class="muted small num">${inr(p.price)}${plusGst()} · ${inr2(p.price / p.credits)}/message</div><button class="btn sm primary" data-a="buy-pack" data-id="${p.id}" ${D.biz.status === "active" ? "" : "disabled"}>Buy</button></div>`).join("")}</div>`}</div>`; }).join("");
@@ -905,7 +912,7 @@ after.whatsapp = async () => {
     q(sb.from("broadcasts").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(20)), q(sb.from("wa_ledger").select("*").eq("business_id", BID).order("created_at", { ascending: false }).limit(15)),
   ]);
   D.tpls = tpls; D.packs = packs;
-  D.waRates = D.RES ? null : await q(sb.rpc("wa_custom_rates")).catch(() => null);
+  D.waRates = D.RES ? null : await q(sb.rpc("wa_custom_rates", { p_business: BID })).catch(() => null);
   const note = D.RES ? "" : D.settings.whatsapp?.price_note || "";
   const packsHtml = D.RES ? "" : customBuy() + packGroups(packs);
   const el = $("#wa-view"); if (!el) return;
@@ -974,7 +981,7 @@ function loyEx() {
 function remindersCard(only, title = "Automatic reminders", intro) {
   const rule = (k) => (D.autoRules || []).find((r) => r.kind === k) || { kind: k, enabled: false, days: AUTO[k].d, times: 1, gap_days: 3, offer: "", daily_cap: 50 };
   const sentMonth = (k) => (D.autoLog || []).filter((l) => l.kind === k && l.status === "sent" && l.created_at >= new Date(Date.now() - 30 * 864e5).toISOString()).length;
-  const pm = D.perMsg ? ` (about ${inr2(D.perMsg[0])}–${inr2(D.perMsg[1])})` : "";
+  const pm = ownRates() ? ` (${rateFmt(D.waRates.marketing)} + GST)` : D.perMsg ? ` (about ${inr2(D.perMsg[0])}–${inr2(D.perMsg[1])})` : "";
   return `<div class="card" style="margin-top:16px"><div class="card-head"><h2>${title}</h2><span class="pill">Optional</span></div>
     <p class="small muted" style="margin-top:-6px">${intro ? intro + " " : "Flip a switch to turn a reminder on or off. Reminders go out every morning around 10 am to the customers who are due. "}<b>Charges apply:</b> each message uses 1 credit of the type shown on the reminder. Nothing is sent while a reminder is off or you have no credits of that type.</p>
     <div class="auto-grid">${(only || Object.keys(AUTO)).map((k) => { const r = rule(k), a = AUTO[k], loyOff = (k === "loyalty" || a.instant) && !hasMod("loyalty");
@@ -984,7 +991,7 @@ function remindersCard(only, title = "Automatic reminders", intro) {
         .replace("{stamps}", L.stamps).replace("{next}", L.next).replace("{used}", L.used).replace("{after}", L.after);
       return `<div class="auto ${r.enabled ? "on" : ""}" data-auto="${k}">
         <div class="row" style="justify-content:space-between;align-items:center"><b>${a.t} <span class="pill ${a.util ? "info" : ""}" style="font-weight:500">${a.util ? "utility" : "promotional"}</span></b><label class="switch"><input type="checkbox" data-am="enabled" ${r.enabled ? "checked" : ""} ${loyOff ? "disabled" : ""} aria-label="Turn ${a.t} on"><span></span></label></div>
-        <p class="small am-rate">${r.enabled ? "<b>On</b>" : "Off"} · ${D.waRates && +D.waRates[a.util ? "utility" : "marketing"] ? `${inr2(+D.waRates[a.util ? "utility" : "marketing"])} per message, ` : ""}uses ${a.util ? "utility" : "promotional"} credits (<b class="num">${nfmt(a.util ? D.walletU || 0 : D.wallet || 0)}</b> left)</p>
+        <p class="small am-rate">${r.enabled ? "<b>On</b>" : "Off"} · ${D.waRates && +D.waRates[a.util ? "utility" : "marketing"] ? `${rateFmt(+D.waRates[a.util ? "utility" : "marketing"])}${ratePlus()} per message, ` : ""}uses ${a.util ? "utility" : "promotional"} credits (<b class="num">${nfmt(a.util ? D.walletU || 0 : D.wallet || 0)}</b> left)</p>
         <div class="bubble small">${esc(ex)}</div>
         ${a.instant ? "" : `<div class="auto-f"><label>Send <input type="number" min="0" max="365" data-am="days" value="${r.days}" aria-label="Days"> ${a.when}</label>
           ${a.times ? `<label>Up to <input type="number" min="1" max="5" data-am="times" value="${r.times}" aria-label="Times"> time(s), every <input type="number" min="1" max="60" data-am="gap_days" value="${r.gap_days}" aria-label="Gap days"> days</label>` : ""}
@@ -1850,7 +1857,7 @@ document.addEventListener("click", async (e) => {
       case "am-save": { const box = el.closest("[data-auto]"), v = (k) => box.querySelector(`[data-am="${k}"]`);
         const row = { business_id: BID, kind: id, enabled: v("enabled").checked, days: v("days") ? +v("days").value || 0 : 0, times: v("times") ? Math.min(5, Math.max(1, +v("times").value || 1)) : 1,
           gap_days: v("gap_days") ? Math.min(60, Math.max(1, +v("gap_days").value || 3)) : 3, offer: v("offer") ? v("offer").value.trim() : "", daily_cap: v("daily_cap") ? Math.min(1000, Math.max(1, +v("daily_cap").value || 50)) : 1000, updated_at: new Date().toISOString() };
-        if (row.enabled && !(await confirmBox("Turn this reminder on?", `Charges apply: each message uses 1 ${AUTO[id].util ? "utility" : "promotional"} credit${AUTO[id].util ? (D.waRates ? ` (about ${inr2(+D.waRates.utility)})` : "") : D.perMsg ? ` (about ${inr2(D.perMsg[0])}–${inr2(D.perMsg[1])})` : ""}. ${AUTO[id].instant ? "One message per visit, using a utility credit." : `Up to ${row.daily_cap} messages a day.`} You can turn it off any time.`, "Turn on")))
+        if (row.enabled && !(await confirmBox("Turn this reminder on?", `Charges apply: each message uses 1 ${AUTO[id].util ? "utility" : "promotional"} credit${ownRates() ? ` (${rateFmt(D.waRates[AUTO[id].util ? "utility" : "marketing"])} + GST)` : AUTO[id].util ? (D.waRates ? ` (about ${inr2(+D.waRates.utility)})` : "") : D.perMsg ? ` (about ${inr2(D.perMsg[0])}–${inr2(D.perMsg[1])})` : ""}. ${AUTO[id].instant ? "One message per visit, using a utility credit." : `Up to ${row.daily_cap} messages a day.`} You can turn it off any time.`, "Turn on")))
           { v("enabled").checked = false; box.classList.remove("on"); break; }
         await q(sb.from("auto_msgs").upsert(row, { onConflict: "business_id,kind" })); toast(row.enabled ? (AUTO[id].instant ? "On. Customers get it right after each visit." : "Reminder on. It runs every morning.") : "Reminder saved (off)"); if ($("#ly-msgs")) lyMsgs(); else after.whatsapp(); break; }
       case "tpl-submit": { const v = (x) => $("#" + x).value.trim(), t = tplBlanks(v("nt-body"));

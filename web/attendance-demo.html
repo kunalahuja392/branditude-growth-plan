@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="/assets/icons/favicon-64.png">
+<title>Staff Attendance & Salary: demo</title>
+<meta name="description" content="See staff check-in, attendance and salary on a made-up shop. No login needed.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="/assets/css/demo.css?v=2">
+<!-- Demo for creators' videos (31 Dec 2026). Made-up shop, staff and orders. Runs only in the visitor's browser:
+     no sign-in, no database, no messages, nothing saved. Same screens and styles as the real product (app.css). -->
+<style>
+  .kiosk{position:static;min-height:calc(100dvh - var(--dm-h) - 60px);padding:28px 20px 20px}
+  .punch{width:100%;max-width:380px;display:grid;gap:12px}
+  .punch input{font-size:20px;padding:14px;text-align:center;letter-spacing:.08em}
+  #pin{-webkit-text-security:disc;letter-spacing:.35em}
+  .clock{font:800 46px var(--display);letter-spacing:-.02em}
+  .res{font-size:64px;line-height:1}
+  .slip{width:100%;max-width:520px;text-align:left;display:grid;gap:12px}
+  .dayrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .dayrow:last-child{border:0}
+  tr.new td{animation:nw 2.4s ease-out}@keyframes nw{from{background:var(--good-soft)}}
+</style>
+</head>
+<body>
+<main>
+  <section class="dm-view" id="v-staff"><div class="kiosk"><div class="k-inner" id="k"></div></div></section>
+  <section class="dm-view" id="v-owner" hidden><div class="dm-pad" id="o"></div></section>
+</main>
+<p class="dm-foot">Staff Attendance &amp; Salary by Branditude. Demo with made-up people and salaries. Nothing you do here is saved or sent.</p>
+<script type="module">
+import { $, esc, inr, inr2, SHOP, toast, modal, bar } from "/assets/js/demo.js";
+import { computeStaffMonth, DEFAULT_SETTINGS, CODES, monthDates } from "/assets/js/payroll.js";   // the product's own salary engine
+
+const SHORT = { P: "P", H: "½", A: "A", L: "L", PL: "L", UL: "UL", WO: "WO", HO: "HO", NJ: "·", F: "" }, DOW = "SMTWTFS";
+const staff = [
+  ["s1", "Rahul", "Barista", 18000, "10:00", "19:00", 1], ["s2", "Sneha", "Cashier", 20000, "09:30", "18:30", 2], ["s3", "Imran", "Chef", 26000, "09:00", "18:00", 3],
+  ["s4", "Pooja", "Server", 15000, "10:00", "19:00", 4], ["s5", "Vikas", "Helper", 13000, "09:00", "18:00", 2],
+].map(([id, name, designation, pay_rate, shift_start, shift_end, off]) => ({ id, name, designation, pay_rate, pay_type: "monthly", shift_start, shift_end, break_minutes: 60, weekly_off: [off] }));
+const ME = staff[0], settings = { ...DEFAULT_SETTINGS, late_rule: "per_minute", late_rule_value: 1 };
+// The last finished month, so the register and salaries are always full
+const now = new Date(Date.now() + 330 * 6e4), Y = now.getUTCMonth() ? now.getUTCFullYear() : now.getUTCFullYear() - 1, M = now.getUTCMonth() || 12;
+const MONTH = new Date(Date.UTC(Y, M - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const mm = (t) => +t.slice(0, 2) * 60 + +t.slice(3), at = (day, min) => new Date(Date.parse(day + "T00:00:00Z") + (min - 330) * 6e4).toISOString();
+const LATE = { s1: { 5: 25, 12: 18, 19: 35, 24: 40 }, s2: { 9: 20 }, s3: {}, s4: { 3: 45, 8: 30, 16: 22, 20: 50, 25: 28 }, s5: { 11: 15, 22: 20 } }, GONE = { s1: [14], s2: [], s3: [20], s4: [10, 18], s5: [6, 7, 27] }, HALF = { s1: [], s2: [17], s3: [], s4: [], s5: [21] };
+const records = staff.flatMap((s, n) => monthDates(Y, M).flatMap((day) => {
+  const d = +day.slice(8); if (s.weekly_off.includes(new Date(day + "T00:00:00Z").getUTCDay()) || GONE[s.id].includes(d)) return [];
+  const a = mm(s.shift_start) + (LATE[s.id][d] ?? -((d * 7 + n * 3) % 9)), z = HALF[s.id].includes(d) ? a + 300 : mm(s.shift_end) + ((d * 5 + n) % 12);
+  return [{ staff_id: s.id, day, check_in: at(day, a), check_out: at(day, z) }];
+}));
+const adjustments = [{ id: 1, staff_id: "s1", kind: "advance", amount: 2000, note: "" }, { id: 2, staff_id: "s3", kind: "bonus", amount: 1500, note: "festival" }];
+const month = Object.fromEntries(staff.map((s) => [s.id, computeStaffMonth({ settings, staff: s, records, adjustments, year: Y, month: M })]));
+const paid = new Set(["s2"]);
+const hm = (m) => (m == null ? "—" : `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "AM" : "PM"}`);
+// Today's story, always on the same clock so every take of a video matches
+const IN = 598, OUT = 1144;   // 9:58 AM and 7:04 PM
+const today = { s1: { i: null, o: null }, s2: { i: 566, o: null }, s3: { i: 537, o: null }, s4: { i: null, o: null, off: true }, s5: { i: 558, o: null, late: 18 } };
+let tab = "today", fresh = false;
+
+/* ---------- staff phone ---------- */
+const k = $("#k");
+function form() {
+  const r = today.s1, t = r.i == null ? IN : OUT;
+  k.innerHTML = `<p class="k-biz">${SHOP}</p><div class="clock">${hm(t)}</div><p class="k-sub">${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</p>
+    <form class="punch" id="pf" autocomplete="off"><input value="Rahul's number" readonly aria-label="Mobile number">
+      <input id="pin" type="tel" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="PIN" aria-label="PIN">
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn primary k-btn" style="justify-content:center">Check in / Check out</button>
+      <button type="button" class="btn ghost" id="mine" style="justify-content:center">📅 My attendance &amp; salary</button></form>
+    <p class="k-quiet">Tap once when you arrive and once when you leave.<br><b>Demo:</b> type any 4 numbers as the PIN.</p>`;
+  $("#pf").onsubmit = (e) => { e.preventDefault(); if (!/^\d{4}$/.test($("#pin").value.trim())) { $("#err").textContent = "Type any 4 numbers"; $("#pin").focus(); return; } $("#pin").blur(); punch(); };
+  $("#mine").onclick = mine;
+}
+function punch() {
+  const r = today.s1, first = ME.name;
+  if (r.i != null && r.o != null) { toast("Rahul is done for today. Tap ↻ to start again."); return; }
+  const isIn = r.i == null; if (isIn) r.i = IN; else r.o = OUT;
+  fresh = true; B.badge("owner", 1);
+  k.innerHTML = (isIn ? `<div class="res">✅</div><h1 class="k-q">Good morning, ${first}!</h1><p class="k-sub">Checked in at <b>${hm(IN)}</b> · on time</p>`
+    : `<div class="res">👋</div><h1 class="k-q">Bye, ${first}!</h1><p class="k-sub">Checked out at <b>${hm(OUT)}</b>. See you tomorrow.</p>`)
+    + `<div class="k-actions"><button class="btn k-btn" id="mymonth">📅 My attendance &amp; salary</button><button class="btn k-btn" id="again">Done</button></div>`;
+  $("#mymonth").onclick = mine; $("#again").onclick = form;
+}
+function mine() {
+  const c = month.s1;
+  k.innerHTML = `<p class="k-biz">${SHOP}</p><h1 class="k-q">${ME.name}</h1><b>${MONTH}</b>
+    <div class="slip"><div class="card" style="padding:14px"><div class="row" style="justify-content:space-between"><span>Salary for the month</span><b style="font-size:24px">${inr(c.net)}</b></div>
+      <p class="small muted" style="margin-top:6px">Present ${c.counts.P} · Half days ${c.counts.H} · Absent ${c.counts.A + c.counts.UL} · Leave ${c.counts.L} · Late ${c.lateCount} (${c.lateAllowed} allowed)</p></div>
+      <details class="card" style="padding:14px" open><summary style="cursor:pointer;font-weight:600">How it's worked out</summary><div style="margin-top:8px">${lines(c)}</div></details>
+      <div class="card" style="padding:6px 14px">${c.days.slice().reverse().map((d) => `<div class="dayrow"><span>${new Date(d.date + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", timeZone: "UTC" })}</span><span>${CODES[d.code]}${d.late ? ` · <span style="color:var(--warn)">late ${d.late} min</span>` : ""}</span><span class="muted">${d.inTime != null ? `${hm(d.inTime)} – ${hm(d.outTime)}` : ""}</span></div>`).join("")}</div>
+      <button class="btn k-btn" id="back" style="justify-content:center">Done</button></div>`;
+  $("#back").onclick = () => { form(); window.scrollTo(0, 0); }; window.scrollTo(0, 0);
+}
+const lines = (c) => c.lines.map((l) => `<div class="dayrow"><span>${esc(l.label.replace(/× ([\d.]+)/g, (x, n) => "× ₹" + n))}</span><b class="num" style="white-space:nowrap;${l.amount < 0 ? "color:var(--bad)" : ""}">${l.amount < 0 ? "−" : ""}${inr2(Math.abs(l.amount))}</b></div>`).join("");
+
+/* ---------- owner ---------- */
+const kpi = (l, v, s) => `<div class="card kpi"><div class="label">${l}</div><div class="value num">${v}</div><div class="sub">${s}</div></div>`;
+const who = (s) => `<div class="who"><b>${s.name}</b><span>${s.designation}</span></div>`;
+function owner() {
+  const T = { today: tToday, register: tReg, salary: tSal };
+  $("#o").innerHTML = `<h1>${tab === "salary" ? "Salary" : "Staff & attendance"}</h1><p class="lead">${tab === "salary" ? "Worked out from attendance and your rules." : "Staff check in on their phone with their PIN."}</p>
+    <div class="tabs" role="tablist" style="margin-bottom:16px;max-width:620px">${[["today", "Today"], ["register", "Register"], ["salary", "Salary"]].map(([v, l]) => `<button role="tab" aria-selected="${tab === v}" data-tab="${v}">${l}</button>`).join("")}</div>${T[tab]()}`;
+  fresh = false;
+}
+function tToday() {
+  const L = staff.map((s) => [s, today[s.id]]), n = (f) => L.filter(([, r]) => f(r)).length;
+  return `<div class="grid g4" style="margin-bottom:16px">${kpi("In now", n((r) => r.i != null && r.o == null), `of ${staff.length} staff`)}${kpi("Late today", n((r) => r.late), "grace 10 min")}${kpi("Not in yet", n((r) => r.i == null && !r.off), "working today")}${kpi("Off / leave", n((r) => r.off), "today")}</div>
+    <div class="table-wrap"><table><thead><tr><th>Staff</th><th class="hide-s">Shift</th><th>In</th><th>Out</th><th>Status</th></tr></thead><tbody>${L.map(([s, r]) => `<tr class="${fresh && s.id === "s1" ? "new" : ""}"><td>${who(s)}</td><td class="small hide-s">${hm(mm(s.shift_start))} – ${hm(mm(s.shift_end))}</td><td class="num">${hm(r.i)}</td><td class="num">${hm(r.o)}</td>
+      <td><span class="pill ${r.off ? "" : r.i == null ? "warn" : "good"}">${r.off ? "Weekly off" : r.i == null ? "Not in yet" : r.o == null ? "Working" : "Present"}</span>${r.late ? ` <span class="pill warn">late ${r.late} min</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function tReg() {
+  const D = monthDates(Y, M);
+  return `<p style="margin-bottom:10px"><b>${MONTH}</b> <span class="small muted">P present · ½ half day · A absent · L paid leave · WO weekly off · <span style="color:var(--warn)">●</span> late</span></p>
+    <div class="table-wrap reg"><table><thead><tr><th class="reg-name">Staff</th>${D.map((d) => `<th class="c">${+d.slice(8)}<br><span>${DOW[new Date(d + "T00:00:00Z").getUTCDay()]}</span></th>`).join("")}<th>P</th><th>½</th><th>A</th><th>L</th><th>Late</th></tr></thead><tbody>
+    ${staff.map((s) => { const c = month[s.id]; return `<tr><td class="reg-name">${who(s)}</td>${c.days.map((d) => `<td class="c"><span class="cc cc-${d.code}">${SHORT[d.code]}</span>${d.late ? '<i class="late-dot"></i>' : ""}</td>`).join("")}<td class="num">${c.counts.P}</td><td class="num">${c.counts.H}</td><td class="num">${c.counts.A + c.counts.UL}</td><td class="num">${c.counts.L}</td><td class="num">${c.lateCount}</td></tr>`; }).join("")}</tbody></table></div>`;
+}
+function tSal() {
+  const total = staff.reduce((t, s) => t + month[s.id].net, 0), done = staff.filter((s) => paid.has(s.id)).reduce((t, s) => t + month[s.id].net, 0);
+  return `<p style="margin-bottom:10px"><b>${MONTH}</b></p><div class="grid g4" style="margin-bottom:16px">${kpi("Total salary", inr(total), `${staff.length} staff`)}${kpi("Paid", inr(done), `${paid.size} of ${staff.length}`)}${kpi("Still to pay", inr(total - done), "")}${kpi("Late marks", staff.reduce((t, s) => t + month[s.id].lateCount, 0), "in the month")}</div>
+    <div class="table-wrap"><table><thead><tr><th>Staff</th><th class="hide-s">Days</th><th class="hide-s">Late</th><th>Net pay</th><th></th></tr></thead><tbody>${staff.map((s) => { const c = month[s.id]; return `<tr><td>${who(s)}</td><td class="hide-s"><span class="cc cc-P">${c.counts.P}</span> <span class="cc cc-H">${c.counts.H}</span> <span class="cc cc-A">${c.counts.A + c.counts.UL}</span> <span class="cc cc-L">${c.counts.L}</span></td><td class="num hide-s">${c.lateCount}${c.latePenalty ? ` <span class="small" style="color:var(--bad)">−${inr(c.latePenalty)}</span>` : ""}</td>
+      <td class="num"><b>${inr(c.net)}</b><br>${paid.has(s.id) ? '<span class="pill good">Paid</span>' : '<span class="pill warn">Not paid</span>'}</td><td><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm" data-slip="${s.id}">Payslip</button>${paid.has(s.id) ? "" : `<button class="btn sm primary" data-paid="${s.id}">Mark paid</button>`}</div></td></tr>`; }).join("")}</tbody></table></div>`;
+}
+$("#o").onclick = (e) => {
+  const t = e.target.closest("[data-tab]"), sl = e.target.closest("[data-slip]"), p = e.target.closest("[data-paid]");
+  if (t) { tab = t.dataset.tab; owner(); }
+  if (p) { paid.add(p.dataset.paid); owner(); toast("Marked as paid"); }
+  if (sl) { const s = staff.find((x) => x.id === sl.dataset.slip), c = month[s.id];
+    modal(`<div class="modal-head"><h2>Payslip · ${s.name}</h2><button class="btn ghost" data-close>Close</button></div><p class="muted small" style="margin-bottom:8px">${SHOP} · ${MONTH}</p>${lines(c)}<div class="row" style="justify-content:space-between;margin-top:10px"><b>Net pay</b><b class="num" style="font-size:22px">${inr2(c.net)}</b></div>
+      <div class="reg-strip">${c.days.map((d) => `<span class="cc cc-${d.code}">${+d.date.slice(8)}<br>${SHORT[d.code] || "&nbsp;"}</span>`).join("")}</div>`); }
+};
+const B = bar([["staff", "Staff phone"], ["owner", "Owner"]], (v) => { if (v === "owner") { tab = fresh ? "today" : tab; owner(); B.badge("owner", 0); } });
+form(); B.show("staff");
+</script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="/assets/icons/favicon-64.png">
+<title>FoodieWoodie POS: demo</title>
+<meta name="description" content="Take an order, send the KOT and bill it on a sample café POS. No login needed.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="/assets/css/demo.css?v=2">
+<!-- Demo for creators' videos (31 Dec 2026). Made-up shop, staff and orders. Runs only in the visitor's browser:
+     no sign-in, no database, no messages, nothing saved. Same screens and styles as the real product (app.css). -->
+<style>
+  main{height:calc(100dvh - var(--dm-h))}
+  #v-pos{height:100%;min-height:0}
+  #v-kitchen{height:100%;overflow:auto}
+  .pos-inbox{flex:none}
+  .bill{max-width:300px;margin:0 auto;background:#fff;color:#111;border:1px solid var(--line);border-radius:6px;padding:16px 14px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+  .bill h3{font:800 16px ui-monospace,Menlo,Consolas,monospace;text-align:center}
+  .bill p{text-align:center}.bill hr{border:0;border-top:1px dashed #999;margin:8px 0}
+  .bill div{display:flex;justify-content:space-between;gap:10px}.bill .t{font-size:16px;font-weight:800}
+  .pos-note{text-align:center;font-size:12.5px;color:var(--ink-3);margin:26px 0 6px}
+  @media (max-width:900px){.pos-cart{z-index:45}.pos-inbox{order:-1}.pos-biz{display:none}.pos-exit{display:none}}
+</style>
+</head>
+<body class="pos-mode">
+<main>
+  <section class="dm-view" id="v-pos"><div id="pos-view"></div></section>
+  <section class="dm-view" id="v-kitchen" hidden><div class="dm-pad" id="kit"></div></section>
+</main>
+<script type="module">
+import { $, esc, inr, inr2, SHOP, mark, mins, toast, modal, bar, CATS, MENU, item } from "/assets/js/demo.js";
+const APPS = { zomato: "Zomato", swiggy: "Swiggy" }, GST = 5, ago = (m) => Date.now() - m * 6e4;
+const L = (...a) => a.map(([id, n, note = ""]) => ({ i: item(id), n, note }));
+let kotNo = 41, billNo = 118, view = "tables", cur = null, cat = "", find = "", sheet = false, pm = "upi", filter = "";
+const tables = [["T1", "Inside"], ["T2", "Inside"], ["T3", "Inside"], ["T4", "Inside"], ["T5", "Inside"], ["T6", "Inside"], ["G1", "Garden"], ["G2", "Garden"], ["G3", "Garden"]];
+// open tickets, by key. Each KOT also shows on the kitchen screen.
+const open = new Map(), kots = [];
+const ticket = (key, label, kind, channel) => { if (!open.has(key)) open.set(key, { key, label, kind, channel, kots: [], cart: [], printed: false }); return open.get(key); };
+const kot = (x, lines, at = Date.now(), st = "new") => { const k = { no: ++kotNo, x: { label: x.label, kind: x.kind, channel: x.channel }, lines, at, st }; x.kots.push(k); kots.push(k); return k; };
+kot(ticket("T1", "T1", "dine_in"), L(["capp", 2], ["sand", 1]), ago(24), "served");
+kot(ticket("T4", "T4", "dine_in"), L(["pizza", 1], ["cold", 3]), ago(8), "preparing");
+kot(ticket("T5", "T5", "dine_in"), L(["pasta", 2], ["brown", 1]), ago(47), "served"); open.get("T5").printed = true;
+kot(ticket("G2", "G2", "dine_in"), L(["momo", 2], ["lemon", 2]), ago(14), "ready");
+kot(ticket("p12", "Takeaway 12", "takeaway"), L(["burger", 2]), ago(5), "preparing");
+const inbox = [{ id: "4821", ch: "zomato", at: ago(1), lines: L(["pizza", 1], ["cold", 2]), note: "Send cutlery please" }, { id: "7390", ch: "swiggy", at: ago(0), lines: L(["burger", 1], ["fries", 1]), note: "" }];
+const bills = [["118", "T3", 556, "UPI"], ["117", "Takeaway 11", 326, "Cash"], ["116", "T2", 1071, "Card"], ["115", "T6", 420, "UPI"]].map(([no, label, total, mode]) => ({ no: +no, label, total, mode }));
+const before = { n: 27, UPI: 9840, Cash: 3260, Card: 2110, Zomato: 2480, Swiggy: 1730 };   // earlier today
+const lines = (x) => x.kots.flatMap((k) => k.lines), all = (x) => [...lines(x), ...x.cart], qty = (l) => l.reduce((t, y) => t + y.n, 0);
+const calc = (x, l = all(x)) => { const sub = l.reduce((t, y) => t + y.n * y.i.price, 0), tax = x.channel ? 0 : Math.round(sub * GST) / 100; return { sub, tax, total: Math.round(sub + tax) }; };
+const since = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 6e4)); return `${m} min`; };
+const app = (c) => (c ? `<span class="pos-app app-${c}">${APPS[c]}</span>` : "");
+
+function topBar() {
+  const tab = (id, l, on, extra = "") => `<button class="pos-tab" data-tab="${id}" ${extra} aria-pressed="${on}">${l}</button>`, is = (c) => view === "order" && (cur.channel || cur.kind) === c;
+  return `<header class="pos-top"><b class="pos-biz">${SHOP}</b><nav class="pos-tabs">${tab("tables", "Tables", view === "tables" || (view === "order" && cur.kind === "dine_in"))}${tab("takeaway", "+ Takeaway", is("takeaway"))}${tab("zomato", "+ Zomato", is("zomato"), 'data-kind="zomato"')}${tab("swiggy", "+ Swiggy", is("swiggy"), 'data-kind="swiggy"')}${tab("bills", `Bills ${before.n + bills.length}`, view === "bills")}${tab("report", "Day report", view === "report")}</nav>
+    <span class="pos-sum"></span><span class="pos-livedot">● Live</span>${inbox.length ? `<button class="btn sm pos-inbox" data-inbox>🔔 ${inbox.length} online order${inbox.length === 1 ? "" : "s"}</button>` : ""}</header>`;
+}
+function draw() {
+  const el = $("#pos-view"), sc = $("#pos-items")?.scrollTop || 0, tl = $(".pos-tabs", el)?.parentElement.scrollLeft || 0;
+  if (view === "order") {
+    el.innerHTML = topBar() + `<div class="pos-ord ${sheet ? "sheet-open" : ""}"><aside class="pos-cats">${[["", "All"], ...CATS].map(([id, n]) => `<button data-cat="${id}" aria-pressed="${cat === id}">${n}</button>`).join("")}</aside>
+      <section class="pos-mid"><div class="pos-find"><button class="btn sm" data-tab="tables">← Tables</button><b class="pos-lbl">${cur.label} ${app(cur.channel)}</b><input id="pos-q" type="search" placeholder="Search item" value="${esc(find)}" autocomplete="off" aria-label="Search items"></div><div id="pos-items" class="pos-items"></div></section>
+      <section class="pos-cart" id="pos-cart"></section><button class="pos-cbar" data-sheet id="pos-cbar"></button></div>`;
+    items(); cart(); $("#pos-items").scrollTop = sc; $("#pos-q").oninput = (e) => { find = e.target.value; items(); };
+  } else el.innerHTML = topBar() + `<div class="pos-body">${{ tables: tablesView, bills: billsView, report: reportView }[view]()}<p class="pos-note">FoodieWoodie POS by Branditude. Demo with a made-up café. Nothing is saved, sent or printed.</p></div>`;
+  $(".pos-top", el).scrollLeft = tl;
+}
+const tile = (key, label, x) => { const n = x ? qty(lines(x)) : 0, st = n ? (x.printed ? "printed" : "busy") : "free";
+  return `<div class="pos-ttw"><button class="pos-tt st-${st}" data-open="${key}" aria-label="${label}">${x?.channel ? `<i class="pos-app app-${x.channel}">${APPS[x.channel]}</i>` : ""}<b class="pos-tl" ${label.length > 5 ? 'style="font-size:15px;text-align:center"' : ""}>${label}</b>${n ? `<span class="pos-ta num">${inr(calc(x, lines(x)).total)}</span><span class="pos-tm">${since(x.kots[0].at)} · ${n} item${n === 1 ? "" : "s"}</span>${x.printed ? '<span class="pos-tm"><b>Bill printed</b></span>' : ""}` : '<span class="pos-tm">Free</span>'}</button></div>`; };
+function tablesView() {
+  const busy = (t) => open.get(t) && lines(open.get(t)).length, run = tables.filter(([t]) => busy(t)).length, others = [...open.values()].filter((x) => x.kind !== "dine_in" && x.kots.length), secs = ["Inside", "Garden"], ic = { Inside: "🪑", Garden: "🌳" };
+  return `<div class="pos-tbar"><div class="pos-secf">${[["", "All"], ...secs.map((s) => [s, `${ic[s]} ${s}`])].map(([k, l]) => `<button data-sec="${k}" aria-pressed="${filter === k}">${l} <span>${tables.filter((t) => !k || t[1] === k).length}</span></button>`).join("")}</div><div class="pos-leg"><span class="st-free">Free ${tables.length - run}</span><span class="st-busy">Running ${run}</span><span class="st-printed">Bill printed</span></div></div>
+    ${secs.filter((s) => !filter || s === filter).map((s) => { const l = tables.filter((t) => t[1] === s), r = l.filter(([t]) => busy(t)).length; return `<section class="pos-sec2"><div class="pos-sech"><span class="pos-seci">${ic[s]}</span><h3>${s}</h3><span class="pos-secs">${r ? `<b>${r} running</b> · ` : ""}${l.length - r} free</span></div><div class="pos-grid2">${l.map(([t]) => tile(t, t, open.get(t))).join("")}</div></section>`; }).join("")}
+    ${others.length ? `<section class="pos-sec2"><div class="pos-sech"><span class="pos-seci">🧾</span><h3>Takeaway &amp; delivery</h3><span class="pos-secs"><b>${others.length} open</b></span></div><div class="pos-grid2">${others.map((x) => tile(x.key, x.channel ? x.label.replace(/^\w+ /, "") : x.label, x)).join("")}</div></section>` : ""}`;
+}
+const billsView = () => `<div class="card"><div class="list">${bills.map((b) => `<div class="item"><div class="grow"><b>Bill ${b.no} · ${b.label}</b><span class="muted small">Today · ${b.mode}</span></div><span class="pill good">paid</span><b class="num">${inr(b.total)}</b></div>`).join("")}</div><p class="muted small" style="padding-top:10px">and ${before.n} earlier bills today</p></div>`;
+function reportView() {
+  const by = (m) => (before[m] || 0) + bills.filter((b) => b.mode === m).reduce((t, b) => t + b.total, 0), M = ["Cash", "UPI", "Card", "Zomato", "Swiggy"], tot = M.reduce((t, m) => t + by(m), 0), n = before.n + bills.length;
+  const kpi = (l, v, s) => `<div class="card kpi"><div class="label">${l}</div><div class="value num">${v}</div><div class="sub">${s}</div></div>`, hrs = [["9a", 20], ["10a", 35], ["11a", 48], ["12p", 74], ["1p", 100], ["2p", 82], ["3p", 45], ["4p", 58]];
+  return `<div class="grid g4" style="margin-bottom:14px">${kpi("Net sales", inr(tot), `${n} bills`)}${kpi("Average bill", inr(tot / n), "today")}</div><div class="grid g2"><div class="card"><div class="card-head"><h2>Payments</h2></div>${M.map((m) => `<div class="pos-rr"><span>${m}</span><span class="num">${inr2(by(m))}</span></div>`).join("")}<div class="pos-rr g"><span>Total</span><span class="num">${inr2(tot)}</span></div></div>
+    <div class="card"><div class="card-head"><h2>By hour</h2></div><div class="pos-hours">${hrs.map(([h, v]) => `<div><i style="height:${v}%"></i><span>${h}</span></div>`).join("")}</div></div></div>`;
+}
+function items() {
+  const s = find.trim().toLowerCase(), n = (id) => cur.cart.filter((l) => l.i.id === id).reduce((t, l) => t + l.n, 0);
+  $("#pos-items").innerHTML = MENU.filter((i) => (s ? i.name.toLowerCase().includes(s) : !cat || i.cat === cat)).map((i) => `<button class="pos-i ft-${i.type} ${n(i.id) ? "in" : ""}" data-add="${i.id}">${n(i.id) ? `<em class="pos-n">${n(i.id)}</em>` : ""}<span class="pos-in">${mark(i.type)} ${i.name}</span><b class="num">${inr(i.price)}</b></button>`).join("") || '<p class="muted small">No item matches.</p>';
+}
+function cart() {
+  const x = cur, sent = lines(x), c = calc(x), n = qty(all(x)), nw = qty(x.cart), dis = (b) => (b ? "" : "disabled"), row = (l) => `<div class="pos-l sent"><span>${l.i.name}</span><b class="num pos-q1">${l.n}</b><span class="num">${inr2(l.n * l.i.price)}</span></div>`;
+  $("#pos-cbar").innerHTML = n ? `<span>${n} item${n > 1 ? "s" : ""}${nw ? ` · ${nw} new` : ""}</span><b class="num">${inr(c.total)} ›</b>` : "<span>Tap items to add</span>";
+  $("#pos-cart").innerHTML = `<div class="pos-ch pp2"><div class="pos-kind2">${[["dine_in", "Dine In"], ["delivery", "Delivery"], ["takeaway", "Take Away"]].map(([k, l]) => `<button aria-selected="${!x.channel && x.kind === k}" disabled>${l}</button>`).join("")}${app(x.channel)}</div><button class="btn sm ghost pos-close" data-sheet aria-label="Close order">✕</button></div>
+    <div class="pos-tbl"><b>${x.label}</b>${x.kots.length ? `<span class="muted small">${since(x.kots[0].at)} · ${x.kots.length} KOT${x.kots.length > 1 ? "s" : ""}</span>` : ""}</div><div class="pos-lh"><span>Items</span><span>Qty.</span><span>Price</span></div>
+    <div class="pos-lines">${sent.length ? `<div class="pos-sec">Sent to kitchen</div>${sent.map(row).join("")}` : ""}${x.cart.length ? `<div class="pos-sec">New · not sent</div>${x.cart.map((l, k) => `<div class="pos-l new"><span>${l.i.name}<input data-note="${k}" value="${esc(l.note)}" placeholder="+ note" aria-label="Note for ${l.i.name}"></span><span class="pos-qty"><button data-q="${k}" data-d="-1" aria-label="One less">−</button><b class="num">${l.n}</b><button data-q="${k}" data-d="1" aria-label="One more">+</button></span><span class="num">${inr2(l.n * l.i.price)}</span></div>`).join("")}` : ""}${n ? "" : `<div class="pos-emptycart"><b>No item selected</b><span>Tap items from the menu</span></div>`}</div>
+    <div class="pos-tot">${c.tax ? `<div><span>Subtotal</span><span class="num">${inr2(c.sub)}</span></div><div><span>GST ${GST}%</span><span class="num">${inr2(c.tax)}</span></div>` : ""}<div class="g"><span>Total</span><span class="num">${inr(c.total)}</span></div></div>
+    ${x.channel ? "" : `<div class="pos-pm2" style="grid-template-columns:repeat(3,1fr)" role="radiogroup" aria-label="Payment">${[["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]].map(([k, l]) => `<button role="radio" data-pm="${k}" aria-checked="${pm === k}">${l}</button>`).join("")}</div>`}
+    <div class="pos-act2">${x.channel ? `<button class="btn pp-red" data-bill="0" style="grid-column:span 2" ${dis(sent.length && !nw)}>✓ Close ${APPS[x.channel]} order</button>` : `<button class="btn pp-red" data-bill="0" ${dis(n)}>Save</button><button class="btn pp-red" data-bill="1" ${dis(n)}>Print &amp; eBill</button>`}<button class="btn pp-navy" data-kot style="${x.channel ? "" : "grid-column:span 2"}" ${dis(nw)}>KOT &amp; Print${nw ? ` (${nw})` : ""}</button></div>`;
+}
+function sendKot(quiet) { const k = kot(cur, cur.cart); cur.cart = []; cur.printed = false; if (!quiet) toast(`KOT ${k.no} sent to the kitchen`); badge(); return k; }
+function bill(print) {
+  const x = cur; if (x.cart.length) sendKot(true);
+  const c = calc(x), l = lines(x), b = { no: ++billNo, label: x.label, total: c.total, mode: x.channel ? APPS[x.channel] : { cash: "Cash", upi: "UPI", card: "Card" }[pm] };
+  bills.unshift(b); open.delete(x.key); cur = null; sheet = false; view = "tables"; draw();
+  if (!print) return toast(`Bill ${b.no} saved · ${inr(b.total)} ${b.mode}`);
+  modal(`<div class="modal-head"><h2>Bill ${b.no} · ${b.label}</h2><button class="btn ghost" data-close>Close</button></div><div class="bill"><h3>${SHOP}</h3><p>Demo bill, not a real invoice</p><hr><div><span>Bill ${b.no}</span><span>${b.label}</span></div><hr>${l.map((y) => `<div><span>${y.n} x ${y.i.name}</span><span>${(y.n * y.i.price).toFixed(2)}</span></div>`).join("")}<hr><div><span>Subtotal</span><span>${c.sub.toFixed(2)}</span></div><div><span>CGST 2.5%</span><span>${(c.tax / 2).toFixed(2)}</span></div><div><span>SGST 2.5%</span><span>${(c.tax / 2).toFixed(2)}</span></div><hr><div class="t"><span>TOTAL</span><span>${inr(c.total)}</span></div><div><span>Paid by</span><span>${b.mode}</span></div><hr><p>Thank you. Visit again!</p></div>
+    <div class="modal-foot"><button class="btn primary" data-close>Done</button></div>`);
+}
+function showInbox() {
+  if (!inbox.length) return;
+  const m = modal(`<div class="modal-head"><h2>New online orders (${inbox.length})</h2><button class="btn ghost" data-close>Close</button></div>${inbox.map((o) => `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><b>${app(o.ch)} #${o.id}</b><span class="small muted">${mins(o.at)} · ${inr2(calc({ channel: o.ch }, o.lines).total)}</span></div>${o.lines.map((l) => `<p style="margin-top:6px">${l.n} × ${l.i.name}</p>`).join("")}${o.note ? `<p class="small" style="margin-top:6px">📝 ${o.note}</p>` : ""}<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-acc="${o.id}">Accept &amp; send KOT</button></div></div>`).join("")}`);
+  m.addEventListener("click", (e) => { const b = e.target.closest("[data-acc]"); if (!b) return; const o = inbox.splice(inbox.findIndex((x) => x.id === b.dataset.acc), 1)[0], x = ticket(o.ch + o.id, `${APPS[o.ch]} #${o.id}`, "delivery", o.ch);
+    kot(x, o.lines).note = o.note; m.remove(); if (view !== "order") view = "tables"; draw(); badge(); toast(`${APPS[o.ch]} #${o.id} accepted · KOT sent`); });
+}
+let tk = 12; const ref = { zomato: 4900, swiggy: 7450 };
+const go = (x) => { cur = x; view = "order"; cat = find = ""; sheet = false; draw(); };
+$("#pos-view").onclick = (e) => {
+  const d = (a) => e.target.closest(`[data-${a}]`)?.dataset[a], t = d("tab");
+  if (t !== undefined) { if (cur && !cur.kots.length && !cur.cart.length) open.delete(cur.key);
+    if (t === "takeaway") return go(ticket("p" + ++tk, `Takeaway ${tk}`, "takeaway")); if (APPS[t]) { const r = ++ref[t]; return go(ticket(t + r, `${APPS[t]} #${r}`, "delivery", t)); }
+    view = t; cur = null; $("#pos-items")?.remove(); return draw(); }
+  if (d("sec") !== undefined) { filter = d("sec"); return draw(); }
+  if (d("open")) { const k = d("open"); return go(open.get(k) || ticket(k, k, "dine_in")); }
+  if (d("inbox") !== undefined) return showInbox();
+  if (!cur) return;
+  if (d("cat") !== undefined) { cat = d("cat"); find = ""; $("#pos-q").value = ""; document.querySelectorAll("[data-cat]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cat === cat)); return items(); }
+  if (d("add")) { const l = cur.cart.find((y) => y.i.id === d("add") && !y.note); l ? l.n++ : cur.cart.push({ i: item(d("add")), n: 1, note: "" }); items(); return cart(); }
+  if (d("q")) { const l = cur.cart[+d("q")]; l.n += +d("d"); if (l.n <= 0) cur.cart.splice(+d("q"), 1); items(); return cart(); }
+  if (d("sheet") !== undefined) { sheet = !sheet; return $(".pos-ord").classList.toggle("sheet-open", sheet); }
+  if (d("pm")) { pm = d("pm"); return cart(); }
+  if (d("kot") !== undefined) { sendKot(); sheet = false; $(".pos-ord").classList.remove("sheet-open"); items(); return cart(); }
+  if (d("bill")) return bill(d("bill") === "1");
+};
+$("#pos-view").addEventListener("input", (e) => { if (e.target.dataset.note) cur.cart[+e.target.dataset.note].note = e.target.value.slice(0, 60); });
+
+/* ---------- kitchen ---------- */
+const NEXT = { new: ["preparing", "Start cooking"], preparing: ["ready", "Mark ready"], ready: ["served", "Served"] };
+let screen = "pos";
+const badge = () => B.badge("kitchen", screen === "kitchen" ? 0 : kots.filter((k) => k.st === "new").length);
+function kitchen() {
+  const card = (k) => `<div class="card order-card st-${k.st}"><div class="row" style="justify-content:space-between"><b>KOT ${k.no} · ${k.x.label} ${app(k.x.channel)}</b><span class="small muted">${mins(k.at)}</span></div><div class="list">${k.lines.map((l) => `<div class="oi">${mark(l.i.type)}<b>${l.n} ×</b> ${l.i.name}${l.note ? ` <span class="muted">(${esc(l.note)})</span>` : ""}</div>`).join("")}</div>${k.note ? `<div class="note small">📝 ${k.note}</div>` : ""}<div class="row" style="justify-content:flex-end"><button class="btn sm primary" data-next="${k.no}">${NEXT[k.st][1]}</button></div></div>`;
+  const col = (st, t) => { const l = kots.filter((k) => k.st === st).sort((a, b) => b.at - a.at); return `<div class="ocol"><h3>${t} <span class="pill ${st === "new" ? "acc" : ""}">${l.length}</span></h3>${l.map(card).join("") || '<div class="empty small">None</div>'}</div>`; };
+  $("#kit").innerHTML = `<h1>Kitchen</h1><p class="lead">Every KOT lands here: tables, takeaway, Zomato and Swiggy.</p><div class="oboard">${col("new", "🕒 Pending")}${col("preparing", "🔥 Cooking")}${col("ready", "✅ Ready · serving")}</div>`;
+}
+$("#kit").onclick = (e) => { const b = e.target.closest("[data-next]"); if (!b) return; const k = kots.find((x) => x.no === +b.dataset.next); k.st = NEXT[k.st][0]; kitchen(); };
+const B = bar([["pos", "Billing"], ["kitchen", "Kitchen"]], (v) => { screen = v; document.querySelectorAll(".modal-back").forEach((m) => m.remove()); v === "pos" ? draw() : kitchen(); badge(); });
+B.show("pos");
+</script>
+</body>
+</html>
