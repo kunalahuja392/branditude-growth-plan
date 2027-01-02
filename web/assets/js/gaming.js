@@ -14,6 +14,8 @@ const ctx = () => A.ctx();
 const BID = () => ctx().BID;
 const biz = () => ctx().D.biz;
 const owner = () => A.can("settings");
+// Part payments on unpaid bills: only for clubs Branditude switches on (early access "part_pay")
+const partOn = () => (biz()?.early_access || []).includes("part_pay");
 // Business day: a club can end its day at e.g. 2 am, so 1:30 am still counts as the day before
 const dayEnd = () => String(G.board?.settings?.day_end || "00:00").slice(0, 5);
 const bizToday = () => { const [h, m] = dayEnd().split(":").map(Number); return new Date(Date.now() + 5.5 * 36e5 - (h * 60 + m) * 6e4).toISOString().slice(0, 10); };
@@ -132,7 +134,7 @@ function duesHtml(rows) {
     ${w && rows.length > 1 ? `<div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap;align-items:center"><label class="check" style="margin:0"><input type="checkbox" data-duesall ${ns === rows.length ? "checked" : ""}> Select all</label>
       <button class="btn sm primary" data-duepaysel ${ns ? "" : "disabled"}>✓ Mark ${ns ? `${ns} selected (${inr(st)})` : "selected"} paid</button></div>` : ""}
     <div class="table-wrap" style="margin-top:8px"><table style="min-width:0"><tbody>${rows.map((b) => `<tr>${w && rows.length > 1 ? `<td style="width:34px;vertical-align:middle"><input type="checkbox" data-duesel="${b.id}" ${G.dueSel.has(b.id) ? "checked" : ""} style="width:22px;height:22px" aria-label="Select ${esc(b.number)}"></td>` : ""}<td><b>${esc(b.customer_name || "Walk-in")}</b> <span class="pill info">${esc(b.station_name || "Counter")}</span> ${dueSplit(b)} <span class="muted small">${esc(prettyPhone(b.customer_phone || ""))}</span><div class="muted small">${esc(b.number)} · ${Date.now() - Date.parse(b.created_at) < 864e5 ? tm(b.created_at) : fmtDT(b.created_at)} · ${ago(b.created_at)}${b.unpaid_at ? ` · <span class="pill warn">↩ marked unpaid ${ago(b.unpaid_at)}</span>` : ""}${+b.paid ? ` · paid ${inr(b.paid)} of ${inr(b.total)}` : ""}</div></td>
-      <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
+      <td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td><td style="text-align:right;white-space:nowrap">${w && b.customer_phone ? `<button class="btn sm wa" data-duewa="${b.id}" title="Send payment reminder on WhatsApp">💬</button> ` : ""}<button class="btn sm" data-dueopen="${b.id}">View</button> <button class="btn sm" data-dueadd="${b.id}" title="Add snacks to this bill">＋ 🍿</button>${w && partOn() ? ` <button class="btn sm" data-duepart="${b.id}" title="Someone paid part of this bill">＋ Part payment</button>` : ""}${w ? ` <button class="btn sm primary" data-duepay="${b.id}">✓ Mark paid</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 // fix how a bill was paid (e.g. entered as cash, was UPI); the amount paid stays the same
 function payModeModal(b, pays) {
@@ -204,6 +206,29 @@ function payModal(b, after) {
     for (const [mode, a] of parts) await rpc("gc_bill_pay", { p_bill: b.id, p_mode: mode, p_amount: a });
     closeModal(); toast(t >= due - 0.001 ? `${b.number} paid ✓ (${parts.map(([k, a]) => `${k === "upi" ? "UPI" : k} ${inr(a)}`).join(" + ")})` : "Payment saved"); after && after(); });
 }
+// record part of an unpaid bill (e.g. one player paid ₹120 and left): amount, how, who (optional) and when
+function partPayModal(b, after) {
+  const due = +b.due; let mode = "cash";
+  const loc = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const m = openModal(`<div class="modal-head"><h2>＋ Part payment · ${esc(b.number)}</h2><button class="btn ghost" data-close>Close</button></div>
+    <p style="margin-top:-4px">Total <b>${inr2(b.total)}</b> · paid so far <b>${inr2(b.paid)}</b> · left <b style="color:var(--bad)">${inr2(due)}</b></p>
+    <div class="fields"><div class="field"><label for="pp-amt">Amount paid now (₹)</label><input id="pp-amt" type="number" inputmode="decimal" min="1" max="${due}" step="1" placeholder="e.g. 120" autofocus></div>
+      <div class="field"><label>Paid by</label><div class="row" style="gap:6px">${[["cash", "💵 Cash"], ["upi", "📱 UPI"], ["card", "💳 Card"]].map(([k, l]) => `<button type="button" class="chip" data-pm="${k}" aria-pressed="${k === "cash"}">${l}</button>`).join("")}</div></div>
+      <div class="field"><label for="pp-who">Who paid (optional)</label><input id="pp-who" maxlength="60" placeholder="e.g. Rahul"></div>
+      <div class="field"><label for="pp-at">Time</label><input id="pp-at" type="datetime-local" value="${loc(new Date())}" max="${loc(new Date())}"></div></div>
+    <p id="pp-sum" style="margin:10px 0 0"></p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="pp-go">✓ Save part payment</button></div>`);
+  const amt = () => Math.max(0, +$("#pp-amt", m).value || 0);
+  const draw = () => { const a = amt(), left = Math.round((due - a) * 100) / 100;
+    $("#pp-sum", m).innerHTML = !a ? "" : left < 0 ? `<span style="color:var(--bad)">${inr2(-left)} more than what's left</span>` : left === 0 ? '<span style="color:var(--good)">✓ Bill fully paid</span>' : `Still left after this: <b style="color:var(--bad)">${inr2(left)}</b>`; };
+  $("#pp-amt", m).addEventListener("input", draw);
+  m.querySelectorAll("[data-pm]").forEach((x) => (x.onclick = () => { mode = x.dataset.pm; m.querySelectorAll("[data-pm]").forEach((y) => y.setAttribute("aria-pressed", String(y === x))); }));
+  $("#pp-go", m).onclick = () => guard($("#pp-go", m), async () => {
+    const a = amt(); if (!a) throw new Error("Enter the amount paid"); if (a > due + 0.001) throw new Error(`That's more than what's left (${inr2(due)})`);
+    const at = $("#pp-at", m).value ? new Date($("#pp-at", m).value).toISOString() : null;
+    const nb = await rpc("gc_bill_part_pay", { p_bill: b.id, p_mode: mode, p_amount: a, p_paid_by: $("#pp-who", m).value.trim() || null, p_at: at });
+    closeModal(); toast(+nb.due > 0 ? `Saved ${inr(a)} · ${inr(nb.due)} still left on ${b.number}` : `${b.number} paid ✓`); after && after(); });
+}
 // redraw the pinned list wherever it is on screen (live board, dashboard)
 async function refreshDues() { G.dues = await loadDues().catch(() => G.dues); ["#gb-due", "#gd-due"].forEach((id) => { const el = $(id); if (el) el.innerHTML = duesHtml(G.dues); }); }
 // mark many pending bills paid at once (same mode for all)
@@ -248,6 +273,7 @@ function wireDues(el) {
   el.addEventListener("click", (e) => {
     if (e.target.closest("[data-duepaysel]")) { const list = (G.dues || []).filter((b) => G.dueSel?.has(b.id)); if (list.length) payManyModal(list); return; }
     const add = e.target.closest("[data-dueadd]"); if (add) return snackModal(null, null, refreshDues, add.dataset.dueadd);
+    const pp = e.target.closest("[data-duepart]"); if (pp) { const b = (G.dues || []).find((x) => x.id === pp.dataset.duepart); if (b) partPayModal(b, refreshDues); return; }
     const pay = e.target.closest("[data-duepay]"), op = e.target.closest("[data-dueopen]"), wa = e.target.closest("[data-duewa]"); if (!pay && !op && !wa) return;
     const b = (G.dues || []).find((x) => x.id === (pay || op || wa).dataset[pay ? "duepay" : op ? "dueopen" : "duewa"]); if (!b) return;
     if (op) return guard(op, async () => billModal((await q(sb.from("gc_bills").select("*").eq("id", b.id)))[0]));
@@ -1121,6 +1147,7 @@ async function drawBills() {
 }
 async function billModal(b) {
   const pays = await q(sb.from("gc_payments").select("*").eq("bill_id", b.id).order("created_at")).catch(() => []);
+  const undos = partOn() ? await q(sb.from("gc_payment_undos").select("*").eq("bill_id", b.id).order("undone_at")).catch(() => []) : [];
   const url = `${await site()}/g.html?t=${b.token}`;
   const m = openModal(`<div class="modal-head"><h2>${esc(b.number)} <span class="pill ${{ paid: "good", partial: "warn", unpaid: "warn", void: "bad" }[b.status]}">${b.status}</span></h2><button class="btn ghost" data-close>← Back</button></div>
     <p class="muted" style="margin-top:0">${fmtDT(b.created_at)} · ${esc(b.customer_name || "Walk-in")} ${esc(prettyPhone(b.customer_phone || ""))}</p>
@@ -1128,12 +1155,17 @@ async function billModal(b) {
     <table class="gc-tot" style="width:100%;min-width:0"><tbody><tr><td>Subtotal</td><td class="num">${inr2(b.subtotal)}</td></tr>${+b.discount ? `<tr><td>Discount</td><td class="num">−${inr2(b.discount)}</td></tr>` : ""}<tr><td>GST</td><td class="num">${inr2(b.tax)}</td></tr><tr class="g"><td>Total</td><td class="num">${inr(b.total)}</td></tr>
       <tr><td>Paid</td><td class="num">${inr2(b.paid)}</td></tr>${b.due > 0 ? `<tr><td style="color:var(--bad)">Pending</td><td class="num" style="color:var(--bad)"><b>${inr2(b.due)}</b></td></tr>` : ""}</tbody></table>
     ${b.lp ? `<h3>🏆 LP split</h3><div class="table-wrap"><table><tbody>${b.lp.players.map((p) => `<tr><td>${esc(p.player)}</td><td>${p.wins} win${p.wins === 1 ? "" : "s"}</td><td class="num"><b>${inr(p.payable)}</b></td></tr>`).join("")}</tbody></table></div>` : ""}
-    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button>${bdayOf(b.created_at) === bizToday() ? ` <button class="btn sm" id="g-unp">↩ Mark unpaid</button>` : ""}` : ""}</p>` : ""}
+    ${undos.length ? `<p class="small muted" style="margin-bottom:0">${undos.map((u) => `<s>${fmtDT(u.paid_at)} · ${u.mode.toUpperCase()} ${inr2(u.amount)}${u.paid_by ? " by " + esc(u.paid_by) : ""}</s> · undone ${fmtDT(u.undone_at)}: ${esc(u.reason)}`).join("<br>")}</p>` : ""}
+    ${pays.length ? `<p class="small muted">${pays.map((p) => `${fmtDT(p.created_at)} · ${p.mode.toUpperCase()} ${inr2(p.amount)}${p.paid_by ? " by " + esc(p.paid_by) : ""}${partOn() && owner() && b.status !== "void" ? ` <button class="btn sm ghost" data-undo="${p.id}" title="Undo this payment">↩ Undo</button>` : ""}`).join("<br>")}${b.status !== "void" && ctx().canWrite ? ` <button class="btn sm" id="g-pm">✎ Change cash / UPI</button>${bdayOf(b.created_at) === bizToday() ? ` <button class="btn sm" id="g-unp">↩ Mark unpaid</button>` : ""}` : ""}</p>` : ""}
     <div class="modal-foot" style="justify-content:flex-start;flex-wrap:wrap"><a class="btn" target="_blank" href="${url}">📄 Open</a><a class="btn" target="_blank" href="${url}&print=thermal">🖨️ Thermal</a>
       ${b.customer_phone ? `<button class="btn wa" id="g-wb">💬 Send bill</button>` : ""}${b.due > 0 && b.status !== "void" && b.customer_phone ? `<button class="btn wa" id="g-wd">💬 Payment reminder</button>` : ""}
-      ${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>${canDisc() ? `<button class="btn" id="g-dsc">％ ${+b.discount > 0 ? "Change discount" : "Discount"}</button>` : ""}` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
+      ${b.due > 0 && b.status !== "void" && ctx().canWrite && partOn() ? `<button class="btn" id="g-part">＋ Part payment</button>` : ""}${b.due > 0 && b.status !== "void" && ctx().canWrite ? `<button class="btn primary" id="g-pay">Collect ${inr(b.due)}</button>${canDisc() ? `<button class="btn" id="g-dsc">％ ${+b.discount > 0 ? "Change discount" : "Discount"}</button>` : ""}` : ""}${owner() && b.status !== "void" ? `<button class="btn danger" id="g-void">Cancel bill</button>` : ""}</div>`, { wide: true });
   const on = (id, fn) => { const x = $(id, m); if (x) x.onclick = () => guard(x, fn); };
   on("#g-pm", async () => payModeModal(b, pays));
+  m.querySelectorAll("[data-undo]").forEach((x) => (x.onclick = () => { const p = pays.find((y) => String(y.id) === x.dataset.undo);
+    formModal({ title: `Undo ${p.mode.toUpperCase()} ${inr2(p.amount)}?`, submitLabel: "↩ Undo payment", values: { reason: "" }, fields: [{ key: "reason", label: "Why? (kept on the bill)", required: true, full: true }],
+      onSave: async (v) => { const nb = await rpc("gc_payment_undo", { p_payment: p.id, p_reason: v.reason }); toast(`Undone · ${inr(nb.due)} left on ${b.number}`); if (A.isRoute("gbills")) drawBills(); refreshDues(); billModal({ ...b, ...nb }); } }); }));
+  on("#g-part", async () => partPayModal(b, async () => { if (A.isRoute("gbills")) drawBills(); refreshDues(); billModal((await q(sb.from("gc_bills").select("*").eq("id", b.id)))[0]); }));
   on("#g-unp", async () => {
     if (!(await confirmBox(`Mark ${b.number} unpaid?`, `The ${inr(b.paid)} received (${pays.map((p) => p.mode.toUpperCase() + " " + inr(p.amount)).join(" + ")}) will be removed and the bill goes back to Unpaid bills to collect later. A note is kept on the bill.`, "↩ Mark unpaid", { danger: true }))) return;
     await rpc("gc_bill_mark_unpaid", { p_bill: b.id }); toast(`${b.number} is unpaid again · ${inr(b.total)} to collect`);
