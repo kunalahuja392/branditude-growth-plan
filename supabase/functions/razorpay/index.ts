@@ -6,6 +6,11 @@
 //   { action:"verify", payment_id, razorpay_order_id, razorpay_payment_id, razorpay_signature } → { ok }
 // Razorpay webhook (events payment.captured / order.paid), header X-Razorpay-Signature. Also confirms food-delivery orders (notes.fd_order → fd_mark_paid).
 // Secrets: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (webhook only).
+// Partners (2 Jan 2027, e.g. MOS): a client whose business has partner_id ALWAYS pays into that partner's Razorpay.
+// The account is chosen here from the client's record (businesses.partner_id), never from the page. Partner keys come
+// from Vault via partner_rzp_keys (service role only). No fallback to Branditude's account: if the partner's Razorpay
+// isn't switched on, the client is asked to contact the partner and the order waits.
+// Partner webhook URL: …/functions/v1/razorpay?partner=<partner uuid>, checked with that partner's webhook secret.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
@@ -31,23 +36,31 @@ Deno.serve(async (req: Request) => {
   // 1. Webhook from Razorpay
   const whSig = req.headers.get("x-razorpay-signature");
   if (whSig && !req.headers.get("authorization")?.startsWith("Bearer ey")) {
-    const whSecret = env("RAZORPAY_WEBHOOK_SECRET");
+    const partnerQ = new URL(req.url).searchParams.get("partner");
+    let whSecret = env("RAZORPAY_WEBHOOK_SECRET"), account = "branditude";
+    if (partnerQ) { const { data: pk } = await admin.rpc("partner_rzp_keys", { p_partner: partnerQ }); whSecret = pk?.webhook_secret || undefined; account = partnerQ; }
     if (!whSecret || !same(await hmacHex(whSecret, raw), whSig)) return json({ error: "Bad signature" }, 401);
     const ev = JSON.parse(raw);
+    // Refunds on a partner's account go into the partner ledger
+    if (["refund.processed", "payment.refunded"].includes(ev.event)) {
+      const rp = ev.payload?.payment?.entity, bgpR = rp?.notes?.payment_id;
+      if (bgpR) await admin.rpc("partner_refund", { p_payment: bgpR, p_amount: Number(rp.amount_refunded ?? 0) / 100, p_account: account });
+      return json({ ok: true, refund: true });
+    }
     if (!["payment.captured", "order.paid"].includes(ev.event)) return json({ ok: true, ignored: ev.event });
     const p = ev.payload?.payment?.entity; const o = ev.payload?.order?.entity;
     const orderId = p?.order_id ?? o?.id, payId = p?.id, paise = p?.amount ?? o?.amount_paid;
     // Food-delivery orders paid through Branditude's Razorpay (same webhook, so no second webhook is needed)
     const fd = p?.notes?.fd_order ?? o?.notes?.fd_order;
-    if (fd) {
+    if (fd && account === "branditude") {
       const { error: fe } = await admin.rpc("fd_mark_paid", { p_order: fd, p_gw_order: orderId, p_gw_payment: payId, p_paise: paise });
       if (fe && !/Order does not match/.test(fe.message)) return json({ error: fe.message }, 400);
       return json({ ok: true, food: true });
     }
     const bgp = p?.notes?.payment_id ?? o?.notes?.payment_id;
     if (!orderId || !payId || !bgp) return json({ ok: true, skipped: "no notes" });
-    const { error } = await admin.rpc("razorpay_paid", { p_payment: bgp, p_order: orderId, p_rzp_payment: payId, p_paise: paise });
-    if (error && !/not pending/.test(error.message)) return json({ error: error.message }, 400);
+    const { error } = await admin.rpc("razorpay_paid_acct", { p_payment: bgp, p_order: orderId, p_rzp_payment: payId, p_paise: paise, p_account: account });
+    if (error && !/not pending|Account does not match/.test(error.message)) return json({ error: error.message }, 400);
     return json({ ok: true });
   }
 
@@ -63,7 +76,6 @@ Deno.serve(async (req: Request) => {
   } } catch { /* not JSON */ }
 
   // 2. Signed-in user
-  if (!keyId || !keySecret) return json({ error: "Online payment isn't switched on yet.", setup: true }, 503);
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data: u } = await admin.auth.getUser(jwt);
   if (!u?.user) return json({ error: "Please sign in again." }, 401);
@@ -76,30 +88,43 @@ Deno.serve(async (req: Request) => {
   const { data: okPerm } = await admin.rpc("member_has_perm", { b: pay.business_id, u: u.user.id, area: "settings" });
   if (!okPerm) return json({ error: "Only the owner or an admin can make payments." }, 403);
 
+  // Which Razorpay account takes this client's money: the partner's if the client belongs to one, else Branditude's
+  const { data: bz } = await admin.from("businesses").select("partner_id").eq("id", pay.business_id).maybeSingle();
+  let acct = { account: "branditude", key_id: keyId, secret: keySecret, name: "Branditude" };
+  if (bz?.partner_id) {
+    const { data: pk } = await admin.rpc("partner_rzp_keys", { p_partner: bz.partner_id });
+    if (!pk?.enabled || !pk?.key_id || !pk?.secret) {
+      return json({ error: `Please contact ${pk?.name || "your partner"} to pay.`, partner_contact: { name: pk?.name || "", phone: pk?.phone || "", upi_id: pk?.upi_id || "" } }, 409);
+    }
+    acct = { account: bz.partner_id, key_id: pk.key_id, secret: pk.secret, name: pk.name };
+  } else if (!keyId || !keySecret) return json({ error: "Online payment isn't switched on yet.", setup: true }, 503);
+
   if (body.action === "order") {
     if (pay.status !== "pending") return json({ error: "This payment is already " + pay.status + "." }, 400);
     const paise = Math.round(Number(pay.total) * 100);
     if (paise < 100) return json({ error: "Amount too small for online payment." }, 400);
     let orderId = pay.meta?.rzp_order as string | undefined;
-    if (!orderId || pay.meta?.rzp_paise !== paise) {
+    if (!orderId || pay.meta?.rzp_paise !== paise || (pay.meta?.rzp_account || "branditude") !== acct.account) {
       const r = await fetch("https://api.razorpay.com/v1/orders", {
-        method: "POST", headers: { Authorization: "Basic " + btoa(`${keyId}:${keySecret}`), "Content-Type": "application/json" },
+        method: "POST", headers: { Authorization: "Basic " + btoa(`${acct.key_id}:${acct.secret}`), "Content-Type": "application/json" },
         body: JSON.stringify({ amount: paise, currency: "INR", receipt: "BGP-" + pay.id.slice(0, 8).toUpperCase(), notes: { payment_id: pay.id, business_id: pay.business_id } }),
       });
       const o = await r.json();
       if (!r.ok) return json({ error: o?.error?.description || "Couldn't start the payment. Try again." }, 502);
       orderId = o.id;
-      await admin.from("payments").update({ meta: { ...pay.meta, rzp_order: orderId, rzp_paise: paise } }).eq("id", pay.id);
+      await admin.from("payments").update({ meta: { ...pay.meta, rzp_order: orderId, rzp_paise: paise, rzp_account: acct.account },
+        partner_id: bz?.partner_id ?? null, pay_account: acct.account === "branditude" ? "branditude" : "partner" }).eq("id", pay.id);
     }
     const b = pay.businesses ?? {};
-    return json({ key_id: keyId, order_id: orderId, amount: paise, currency: "INR", name: "Branditude", description: pay.description,
+    return json({ key_id: acct.key_id, order_id: orderId, amount: paise, currency: "INR", name: acct.name, description: pay.description,
       prefill: { name: b.name ?? "", email: b.email ?? u.user.email ?? "", contact: b.phone ? "+" + b.phone : "" } });
   }
 
   if (body.action === "verify") {
-    const ok = same(await hmacHex(keySecret, `${body.razorpay_order_id}|${body.razorpay_payment_id}`), String(body.razorpay_signature ?? ""));
+    if ((pay.meta?.rzp_account || "branditude") !== acct.account) return json({ error: "This payment was started on another account. Please try again." }, 400);
+    const ok = same(await hmacHex(acct.secret!, `${body.razorpay_order_id}|${body.razorpay_payment_id}`), String(body.razorpay_signature ?? ""));
     if (!ok) return json({ error: "We couldn't verify this payment. If money was taken, it will be confirmed automatically or refunded." }, 400);
-    const { data, error } = await admin.rpc("razorpay_paid", { p_payment: pay.id, p_order: body.razorpay_order_id, p_rzp_payment: body.razorpay_payment_id, p_paise: Math.round(Number(pay.total) * 100) });
+    const { data, error } = await admin.rpc("razorpay_paid_acct", { p_payment: pay.id, p_order: body.razorpay_order_id, p_rzp_payment: body.razorpay_payment_id, p_paise: Math.round(Number(pay.total) * 100), p_account: acct.account });
     if (error) return json({ error: error.message }, 400);
     return json(data);
   }

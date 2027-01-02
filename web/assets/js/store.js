@@ -205,6 +205,7 @@ document.addEventListener("click", async (e) => {
 async function register() {
   const { data, error } = await sb.rpc("register_business", { p: regPayload() });
   if (error) { err(friendly(error)); const b = $("[data-co=next1],[data-co=next2]"); if (b) b.disabled = false; return; }
+  try { const pc = localStorage.getItem("bgp_partner"); if (pc) { const { data: cl } = await sb.rpc("partner_claim", { p_code: pc }); if (cl) localStorage.removeItem("bgp_partner"); } } catch {}
   co.result = data; co.payment_id = data.payment_id; co.step = 3; draw();
 }
 document.addEventListener("change", (e) => { if (co?.step === 1 && e.target.id === "b-cat") { readStep1(); co.quote = null; refreshQuote(); } });
@@ -223,6 +224,8 @@ const onScroll = () => { bar?.classList.toggle("solid", scrollY > 10);
 addEventListener("scroll", onScroll, { passive: true }); onScroll();
 sb.auth.getSession().then(({ data }) => { if (!data?.session) return; $$("[data-signin]").forEach((b) => { b.textContent = "My dashboard"; b.href = "/app"; }); }).catch(() => {});
 try { const r = new URLSearchParams(location.search).get("ref"); if (r) localStorage.setItem("bgp_ref", r.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20)); } catch {}
+// Partner link (e.g. ?partner=mos from MY OWN SERVICES' page): remembered until the new account is made
+try { const pt = new URLSearchParams(location.search).get("partner"); if (pt) localStorage.setItem("bgp_partner", pt.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)); } catch {}
 // install as app (pwa.js sets window.bgpInstall)
 $$("[data-install]").forEach((b) => b.addEventListener("click", async () => { if (!window.bgpInstall) return (location.href = "/login");
   const r = await bgpInstall.prompt(); toast(r === "accepted" ? "Installed. Open Branditude from your home screen." : "On iPhone: Share → Add to Home Screen. On Android: ⋮ → Install app."); }));

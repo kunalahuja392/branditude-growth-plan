@@ -1,13 +1,14 @@
 // Agency portal: super admin + team
 import { logoField } from "./logo.js";
 import { sb, q } from "./sb.js";
+import { SUPABASE_URL } from "./config.js";
 import { phoneLinkHTML, bindPhoneLink } from "./phone-link.js";
 import { $, $$, esc, inr, inr2, nfmt, fmtDate, fmtDT, ago, daysSince, toast, openModal, closeModal, confirmBox, formModal, ico, shell, barChart, hbars, statusPill, prettyPhone, copy, todayISO } from "./ui.js";
 
 let C, D = {};
 const isSuper = () => C.profile.role === "super_admin";
 const ROUTES = () => [
-  { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["resellers", "Resellers", "users"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""], ["food", "Food delivery", "food"]] },
+  { label: "", items: [["overview", "Overview", "dash"], ["leads", "Leads", "inbox", D.stats?.leads_open || ""], ["businesses", "Businesses", "store"], ["resellers", "Resellers", "users"], ["partners", "Partners", "users"], ["payments", "Payments", "rupee", D.stats?.payments_pending || ""], ["food", "Food delivery", "food"]] },
   { label: "Back of House Co", items: [["supply", "Supply orders", "receipt", D.supNew || ""], ["supcat", "Supply catalogue", "box"]] },
   { label: "Catalogue", items: [["packages", "Packages", "box"], ["promos", "Package discounts", "tag"], ["categories", "Categories", "grid"], ["products", "Category services", "spark"], ["keywords", "Keyword suggestions", "star"], ["whatsapp", "WhatsApp", "wa"]] },
   { label: "Agency", items: [...(isSuper() ? [["agents", "Agents & referrals", "users"], ["team", "Team", "shield"], ["settings", "Settings", "cog"]] : []), ["signout", "Sign out", "out"]] },
@@ -26,6 +27,7 @@ async function loadStats() { try { D.stats = await q(sb.rpc("admin_stats"));
 const cats = async (force) => (D.cats && !force ? D.cats : (D.cats = await q(sb.from("categories").select("*").order("sort"))));
 const mods = async (force) => (D.mods && !force ? D.mods : (D.mods = await q(sb.from("modules").select("*").order("sort"))));
 const modName = (k) => (D.mods || []).find((m) => m.key === k)?.name || k;
+const partners = async (force) => (D.prt && !force ? D.prt : (D.prt = await q(sb.from("partners").select("id,code,name,phone,email,upi_id,share_pct,settle_weekday,pay_enabled,rzp_key_id,rzp_secret_vault,rzp_webhook_vault,active,note").order("name")).catch(() => [])));
 const resellers = async (force) => (D.res && !force ? D.res : (D.res = await q(sb.from("resellers").select("*").order("name")).catch(() => [])));
 const resOpts = (cur) => `<option value="">Direct (came to Branditude)</option>${(D.res || []).map((r) => `<option value="${r.id}" ${cur === r.id ? "selected" : ""}>${esc(r.name)}${r.active ? "" : " (not active)"}</option>`).join("")}`;
 const pkgs = async (force) => (D.pkgs && !force ? D.pkgs : (D.pkgs = await q(sb.from("packages").select("*").order("sort"))));
@@ -120,7 +122,7 @@ async function openLead(id) {
 
 /* ---------------- Businesses ---------------- */
 VIEWS.businesses = async () => {
-  await cats(); await pkgs(); await resellers(true);
+  await cats(); await pkgs(); await resellers(true); if (isSuper()) await partners(true);
   D.biz = await q(sb.from("businesses").select("*, categories(name), packages(name), wa_wallets(balance,utility_balance)").order("created_at", { ascending: false }));
   return head("Businesses", "All client accounts. Open one to see its report, change its plan, or switch WhatsApp on.", `<button class="btn" id="biz-convert">Turn a login into a business</button>`) + `
   <div class="row" style="margin-bottom:12px"><input id="bf-q" type="search" placeholder="Search name, city or phone" style="flex:2;min-width:200px" aria-label="Search businesses">
@@ -198,6 +200,7 @@ async function openBiz(id) {
       <div class="field"><label for="bz-ends">Paid / trial until</label><input id="bz-ends" type="date" value="${esc(b.subscription_ends || "")}"></div>
       <div class="field"><label for="bz-cat">Category</label><select id="bz-cat">${D.cats.map((c) => `<option value="${c.id}" ${b.category_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
       <div class="field"><label for="bz-res">Sold by (reseller)</label><select id="bz-res">${resOpts(b.reseller_id)}</select><span class="hint">Reseller shops see "Connect to your reseller" instead of any price.</span></div>
+      ${isSuper() && D.prt?.length ? `<div class="field"><label for="bz-prt">Partner (client pays into the partner's Razorpay)</label><select id="bz-prt"><option value="">None: pays Branditude</option>${D.prt.map((x) => `<option value="${x.id}" ${b.partner_id === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select><span class="hint">Only Kunal can change this. Every change is logged.</span></div>` : ""}
       <div class="field"><label for="bz-waid">WhatsApp sender id (optional)</label><input id="bz-waid" value="${esc(b.wa_phone_number_id || "")}" placeholder="Uses agency number if empty"></div>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" id="bz-wa" ${b.wa_enabled ? "checked" : ""}> WhatsApp add-on on</label>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" id="bz-life" ${b.lifetime ? "checked" : ""}> <span><b>Lifetime access</b>: every feature on, never expires, no prices or payments shown to the business</span></label>
@@ -220,6 +223,13 @@ async function openBiz(id) {
     try { await q(sb.rpc("admin_update_business", { p_business: id, p: { status: $("#bz-status").value, package_id: $("#bz-pkg").value, billing: $("#bz-bill").value, subscription_ends: $("#bz-ends").value, category_id: $("#bz-cat").value, wa_enabled: $("#bz-wa").checked, lifetime: $("#bz-life").checked, wa_phone_number_id: $("#bz-waid").value.trim(),
       addon_modules: [...m.querySelectorAll("[data-addon]:checked")].map((x) => x.dataset.addon) } }));
       if (($("#bz-res").value || null) !== (b.reseller_id || null)) await q(sb.rpc("admin_set_business_reseller", { p_business: id, p_reseller: $("#bz-res").value || null }));
+      const prtSel = $("#bz-prt");
+      if (prtSel && (prtSel.value || null) !== (b.partner_id || null)) {
+        const pv = await q(sb.rpc("partner_preview", { p_business: id }));
+        const nm = prtSel.value ? D.prt.find((x) => x.id === prtSel.value)?.name : "Branditude (no partner)";
+        const msg = `From now on ${pv.name} pays into ${nm}'s account for every purchase and renewal. Now: ${pv.partner_now || "no partner"} · status ${pv.status}${pv.paid_until ? ", paid until " + pv.paid_until : ""} · Pending payments: ${pv.pending_payments} (${pv.pending_with_our_order} already opened on the old account; they will be re-opened on the new one) · Paid before: ${pv.confirmed_payments} (stay where they were paid) · Autopay: none in this app, so nothing running is moved.`;
+        if (await confirmBox("Change partner?", msg, "Change partner")) await q(sb.rpc("admin_set_partner", { p_business: id, p_partner: prtSel.value || null, p_note: "admin" }));
+      }
       toast("Business updated"); closeModal(); render(); } catch (e) { toast(e.message, "error"); }
   };
   m.querySelector("#bz-rts").onclick = async () => {
@@ -255,6 +265,52 @@ function resForm(r = {}) {
     fields: [{ key: "name", label: "Name shops will see", required: true, full: true }, { key: "phone", label: "Phone or WhatsApp number", type: "tel", required: true, help: "Shops see this number and a WhatsApp button." },
       { key: "note", label: "Note for the team (not shown to shops)", full: true }, { key: "active", label: "Active", type: "checkbox", full: true }],
     onSave: async (v) => { await q(sb.rpc("admin_save_reseller", { p: { id: r.id || null, ...v } })); toast("Reseller saved"); render(); } });
+}
+
+/* ---------------- Partners (clients pay into the partner's own Razorpay, e.g. MY OWN SERVICES) ---------------- */
+const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+VIEWS.partners = async () => {
+  await partners(true);
+  if (!isSuper()) return head("Partners", "Only Kunal can see partners.") + "";
+  const shops = await q(sb.from("businesses").select("id,name,status,partner_id").not("partner_id", "is", null).order("name")).catch(() => []);
+  const led = await q(sb.from("partner_ledger").select("*").order("paid_on", { ascending: false }).limit(300)).catch(() => []);
+  const dues = {}; for (const pr of D.prt) dues[pr.id] = await q(sb.rpc("partner_dues", { p_partner: pr.id })).catch(() => null);
+  return head("Partners", "A partner's clients always pay into the partner's own Razorpay, for every purchase and renewal, wherever they buy. Everyone else pays into Branditude's account.", `<button class="btn primary" data-a="prt-new">${ico("plus")} Add partner</button>`) +
+  (D.prt.length ? D.prt.map((pr) => { const n = shops.filter((x) => x.partner_id === pr.id), d = dues[pr.id] || {}, rows = led.filter((x) => x.partner_id === pr.id);
+    const keysOk = pr.rzp_key_id && pr.rzp_secret_vault;
+    return `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>${esc(pr.name)} <span class="muted small">(${esc(pr.code)})</span></h2>
+      <div class="row" style="gap:6px">${pr.pay_enabled && keysOk ? '<span class="pill good">Online payment on</span>' : '<span class="pill warn">Online payment off: clients are asked to contact the partner</span>'}<button class="btn sm" data-a="prt-edit" data-id="${pr.id}">Edit</button><button class="btn sm" data-a="prt-keys" data-id="${pr.id}">Razorpay keys</button></div></div>
+      <p class="small muted" style="margin-top:0">${esc(prettyPhone(pr.phone || ""))}${pr.upi_id ? " · UPI " + esc(pr.upi_id) : ""} · Share: partner ${+pr.share_pct}% / Branditude ${100 - +pr.share_pct}% · settles every ${WD[pr.settle_weekday]}
+      · Keys: ${pr.rzp_key_id ? esc(pr.rzp_key_id.replace(/^(rzp_(test|live)_).*/, "$1…")) : "not set"}${pr.rzp_secret_vault ? ", secret saved" : ""}${pr.rzp_webhook_vault ? ", webhook secret saved" : ""}</p>
+      <p class="small">Webhook URL for ${esc(pr.name)}'s Razorpay: <code>${esc(SUPABASE_URL)}/functions/v1/razorpay?partner=${pr.id}</code> (events: payment.captured, order.paid, refund.processed)</p>
+      <p class="small">Partner's link for new clients: <code>${location.origin}/?partner=${esc(pr.code)}</code> or <code>${location.origin}/login.html?partner=${esc(pr.code)}</code></p>
+      <div class="kpis" style="margin:10px 0"><div class="kpi"><span>Owed up to ${d.upto ? fmtDate(d.upto) : "—"}</span><b>${inr2(d.balance || 0)}</b><small class="muted">partner owes Branditude ${inr2(d.partner_owes || 0)} · Branditude owes ${inr2(d.branditude_owes || 0)} · settled ${inr2(d.settled || 0)}</small></div>
+        <div class="kpi"><span>Clients</span><b>${n.length}</b></div></div>
+      <div class="row" style="gap:6px;margin-bottom:8px"><button class="btn sm" data-a="prt-settle" data-id="${pr.id}" data-amt="${d.balance || 0}" data-upto="${d.upto || ""}">Record a settlement</button><button class="btn sm" data-a="prt-csv" data-id="${pr.id}">Download ledger (CSV)</button></div>
+      ${n.length ? `<p class="small">${n.map((x) => `<a href="javascript:void 0" data-a="biz-open-res" data-id="${x.id}">${esc(x.name)}</a>`).join(" · ")}</p>` : `<p class="muted small">No clients yet.</p>`}
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Product</th><th class="num">Amount</th><th class="num">Refund</th><th class="num">${esc(pr.name)}</th><th class="num">Branditude</th><th>Paid into</th><th>Payment id</th></tr></thead><tbody>
+        ${rows.map((x) => `<tr><td>${fmtDate(x.paid_on)}</td><td>${esc(x.client)}</td><td>${esc(x.product)}</td><td class="num">${inr2(x.amount)}</td><td class="num">${+x.refund_amount ? inr2(x.refund_amount) : ""}</td><td class="num">${inr2(x.partner_share)}</td><td class="num">${inr2(x.branditude_share)}</td><td>${{ partner: "Partner Razorpay", partner_upi: "Partner UPI", branditude: "Branditude" }[x.pay_account] || "—"}</td><td class="small">${esc(x.gateway_payment || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </div>`; }).join("") : `<div class="card"><p class="muted">No partners yet. Add MY OWN SERVICES, enter its Razorpay keys, then mark its clients in Businesses.</p></div>`);
+};
+function prtForm(pr = {}) {
+  formModal({ title: pr.id ? `Edit ${pr.name}` : "Add partner", submitLabel: "Save",
+    values: { code: pr.code || "", name: pr.name || "", phone: pr.phone || "", email: pr.email || "", upi_id: pr.upi_id || "", share_pct: pr.share_pct ?? 35, settle_weekday: String(pr.settle_weekday ?? 3), note: pr.note || "", active: pr.id ? !!pr.active : true, pay_enabled: !!pr.pay_enabled },
+    fields: [...(pr.id ? [] : [{ key: "code", label: "Short code for links (e.g. mos)", required: true, help: "Used in the partner's link: ?partner=code" }]),
+      { key: "name", label: "Name clients see", required: true, full: true }, { key: "phone", label: "Phone or WhatsApp number", type: "tel" }, { key: "email", label: "Email" },
+      { key: "upi_id", label: "UPI id (shown to clients when online payment is off)" },
+      { key: "share_pct", label: "Partner's share %", type: "number", help: "Agreed: 35% partner, 65% Branditude, also on renewals. Check with Kunal before switching on." },
+      { key: "settle_weekday", label: "Settlement day", type: "select", options: WD.map((w, i) => [String(i), w]) },
+      { key: "note", label: "Note for the team", full: true }, { key: "active", label: "Active", type: "checkbox" },
+      { key: "pay_enabled", label: "Take clients' payments online in this partner's Razorpay (needs the keys)", type: "checkbox", full: true }],
+    onSave: async (v) => { await q(sb.rpc("admin_partner_save", { p: { id: pr.id || null, ...v, share_pct: +v.share_pct, settle_weekday: +v.settle_weekday } })); toast("Partner saved"); render(); } });
+}
+// Keys go straight to the database (Vault) and are never shown again; an empty box keeps the saved value.
+function prtKeys(pr) {
+  formModal({ title: `${pr.name}: Razorpay keys`, submitLabel: "Save keys", values: { key_id: pr.rzp_key_id || "", secret: "", webhook: "" },
+    fields: [{ key: "key_id", label: "Key id (rzp_test_… or rzp_live_…)", full: true },
+      { key: "secret", label: pr.rzp_secret_vault ? "Key secret (saved; leave empty to keep it)" : "Key secret", type: "password", full: true },
+      { key: "webhook", label: pr.rzp_webhook_vault ? "Webhook secret (saved; leave empty to keep it)" : "Webhook secret", type: "password", full: true, help: "Kunal or the partner types these here. They are stored encrypted and never shown again." }],
+    onSave: async (v) => { await q(sb.rpc("admin_partner_set_keys", { p_partner: pr.id, p_key_id: v.key_id.trim(), p_secret: v.secret, p_webhook_secret: v.webhook })); toast("Keys saved"); render(); } });
 }
 
 /* ---------------- Payments ---------------- */
@@ -755,6 +811,18 @@ document.addEventListener("click", async (e) => {
       case "biz-open": openBiz(id); break;
       case "res-new": resForm(); break;
       case "res-edit": resForm((D.res || []).find((r) => r.id === id)); break;
+      case "prt-new": prtForm(); break;
+      case "prt-edit": prtForm((D.prt || []).find((r) => r.id === id)); break;
+      case "prt-keys": prtKeys((D.prt || []).find((r) => r.id === id)); break;
+      case "prt-settle": { const pr = (D.prt || []).find((r) => r.id === id);
+        formModal({ title: `${pr.name}: record a settlement`, submitLabel: "Save", values: { amount: Math.max(0, +el.dataset.amt || 0), upto: el.dataset.upto || todayISO(), note: "" },
+          fields: [{ key: "amount", label: "Amount received (₹)", type: "number", required: true }, { key: "upto", label: "Covers sales up to", type: "date", required: true }, { key: "note", label: "Note (UTR etc.)", full: true }],
+          onSave: async (v) => { await q(sb.rpc("admin_partner_settle", { p_partner: id, p_amount: +v.amount, p_upto: v.upto, p_note: v.note })); toast("Settlement saved"); render(); } }); break; }
+      case "prt-csv": { const rows = await q(sb.from("partner_ledger").select("*").eq("partner_id", id).order("paid_on"));
+        const head = ["date", "client", "product", "amount", "gst", "refund", "partner share", "branditude share", "paid into", "payment id", "settles on"];
+        const cell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+        const csv = [head, ...rows.map((x) => [x.paid_on, x.client, x.product, x.amount, x.gst, x.refund_amount, x.partner_share, x.branditude_share, x.pay_account, x.gateway_payment, x.settle_on])].map((r) => r.map(cell).join(",")).join("\n");
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = `partner-ledger-${todayISO()}.csv`; a.click(); break; }
       case "biz-open-res": { if (!D.biz || !Array.isArray(D.biz)) { await cats(); await pkgs(); D.biz = await q(sb.from("businesses").select("*, categories(name), packages(name), wa_wallets(balance,utility_balance)").order("created_at", { ascending: false })); } openBiz(id); break; }
       case "pay-ok": if (await confirmBox("Confirm this payment?", "Only confirm after you've seen the money in your bank account.", "Confirm payment")) { await q(sb.rpc("admin_confirm_payment", { p_payment: id, p_approve: true })); toast("Payment confirmed"); await loadStats(); render(); } break;
       case "pay-no": if (await confirmBox("Reject this payment?", "The business will see it as rejected and can pay again.", "Reject", { danger: true })) { await q(sb.rpc("admin_confirm_payment", { p_payment: id, p_approve: false })); toast("Payment rejected"); await loadStats(); render(); } break;

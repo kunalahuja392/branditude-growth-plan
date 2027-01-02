@@ -86,6 +86,8 @@ export async function mount(ctx) {
   C = ctx;
   const m = await q(sb.from("business_members").select("business_id,role,perms").eq("user_id", C.user.id).order("created_at").limit(1));
   if (!m.length) { $("#main").innerHTML = `<div class="auth-wrap"><div class="auth"><h2>No business yet</h2><p>Choose a plan to set up your business.</p><a class="btn primary" href="/#products">See plans</a></div></div>`; return; }
+  // A new account that came from a partner's link (?partner=…): attach it to that partner (server checks it's new and unpaid)
+  try { const pc = localStorage.getItem("bgp_partner"); if (pc) { await sb.rpc("partner_claim", { p_code: pc }); localStorage.removeItem("bgp_partner"); } } catch {}
   BID = m[0].business_id; D.me = { role: m[0].role, perms: m[0].perms || [] };
   const pre = await q(sb.from("businesses").select("needs_setup,email,reseller_id").eq("id", BID).single()).catch(() => ({}));
   D.RES = !!pre.reseller_id;
@@ -191,6 +193,7 @@ async function loadAll() {
     q(sb.from("wa_wallets").select("balance,utility_balance").eq("business_id", BID).maybeSingle()),
     q(sb.from("settings").select("key,value").in("key", D.RES ? ["gst"] : ["payment", "whatsapp", "agency", "gst", "razorpay"])),
   ]);
+  D.partner = await q(sb.rpc("my_partner", { p_business: BID })).catch(() => null);
   D.mods = D.RES ? await q(sb.rpc("my_modules")).catch(() => []) : await q(sb.from("modules").select("*").eq("active", true).order("sort")).catch(() => []);
   D.payWaiting = D.RES ? false : (await q(sb.from("payments").select("id").eq("business_id", BID).eq("kind", "subscription").eq("status", "pending").not("utr", "is", null).limit(1))).length > 0;
   Object.assign(D, { biz, customers, coupons, feedback, reminders, visits, prog: prog || { enabled: false, name: "Loyalty card", stamps: 10, theme: "saffron" }, rewards, wallet: wallet?.balance ?? 0, walletU: wallet?.utility_balance ?? 0 });
@@ -1177,6 +1180,7 @@ async function payModal(paymentId) {
   const p = D.pays?.find((x) => x.id === paymentId) || (await q(sb.from("payments").select("*").eq("id", paymentId).single()));
   const m = openModal(`<div class="modal-head"><h2>Pay ${inr2(p.total)}</h2><button class="btn ghost" data-close>Close</button></div>
     <p class="muted small">${esc(p.description)}${+p.gst ? ` · ${inr2(p.amount)} + GST ${inr2(p.gst)}` : ""}</p>
+    ${D.partner ? `<p class="small">Paid to <b>${esc(D.partner.name)}</b>, who looks after your account.</p>` : ""}
     <div class="rzp-box"><button class="btn primary" id="rzp-go" style="width:100%;justify-content:center">Pay ${inr2(p.total)}</button>
     <p class="small muted" style="margin-top:8px;text-align:center">UPI, cards, netbanking or wallets. It switches on as soon as you pay.</p></div>
     ${p.kind === "subscription" && !p.meta?.promo_code ? `<details style="margin-top:12px"><summary class="muted small">Have a coupon code?</summary><div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="pay-promo" placeholder="Coupon code" style="flex:1;text-transform:uppercase"><button class="btn" id="pay-apply">Apply</button></div><p class="err small" id="pay-perr"></p></details>`
