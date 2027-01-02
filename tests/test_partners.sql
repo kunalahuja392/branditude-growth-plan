@@ -1,4 +1,4 @@
--- Payment partners (migration 122). Rolls back.
+-- Payment partners (migration 124). Rolls back.
 begin;
 create temp table res(n serial, k text, v text); grant all on res to anon, authenticated; grant usage on sequence res_n_seq to anon, authenticated;
 select set_config('t.admin', (select id::text from profiles where role='super_admin' limit 1), false);
