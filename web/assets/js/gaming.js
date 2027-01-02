@@ -1033,13 +1033,16 @@ async function drawBookings() {
   const el = $("#gk-view"); if (!el) return;
   const from = $("#gk-f")?.value || todayISO(), to = $("#gk-t")?.value || new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   const rows = await q(sb.from("gc_bookings").select("*, gc_stations(name)").eq("business_id", BID()).gte("start_at", from + "T00:00:00+05:30").lte("start_at", to + "T23:59:59+05:30").order("start_at"));
+  // Cancelled bookings are hidden from the list (the slot is already free); a small button shows them when needed
+  const cx = rows.filter((k) => k.status === "cancelled").length, list = G.showCx ? rows : rows.filter((k) => k.status !== "cancelled");
   const link = `${await site()}/play.html?b=${biz().slug}`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><div class="row" style="flex-wrap:nowrap;gap:6px"><span class="muted small">List</span><input type="date" id="gk-f" value="${from}" style="width:auto"><span class="muted">to</span><input type="date" id="gk-t" value="${to}" style="width:auto"></div>
       <div class="row"><button class="btn" id="gk-link">🔗 Online booking link</button>${ctx().canWrite ? `<button class="btn primary" id="gk-new">＋ New booking</button>` : ""}</div></div>
     <div id="gk-av"></div>
     ${bkSummary(rows)}
-    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Customer</th><th>Station</th><th>Time</th><th>Status</th><th></th></tr></thead><tbody>
-    ${rows.map((k, i) => `${i === 0 || new Date(rows[i - 1].start_at).toDateString() !== new Date(k.start_at).toDateString() ? `<tr><td colspan="6" style="background:var(--soft,#f5f3ef);font-weight:700">${new Date(k.start_at).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })} · ${rows.filter((x) => new Date(x.start_at).toDateString() === new Date(k.start_at).toDateString() && !["cancelled", "no_show"].includes(x.status)).length} booking(s)</td></tr>` : ""}<tr><td><b>${tm(k.start_at)}</b><div class="muted small">to ${tm(new Date(Date.parse(k.start_at) + k.minutes * 60000).toISOString())}</div></td><td><a href="javascript:void 0" data-kv="${k.id}"><b>${esc(k.customer_name)}</b></a><div class="muted small">${esc(prettyPhone(k.customer_phone || ""))}${k.source === "online" ? " · 🌐 online" : ""}${k.notes ? " · " + esc(k.notes) : ""}</div></td>
+    ${cx ? `<div style="text-align:right;margin:6px 0"><button class="btn sm ghost" id="gk-cx">${G.showCx ? "Hide cancelled" : `Show cancelled (${cx})`}</button></div>` : ""}
+    ${list.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Customer</th><th>Station</th><th>Time</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.map((k, i) => `${i === 0 || new Date(list[i - 1].start_at).toDateString() !== new Date(k.start_at).toDateString() ? `<tr><td colspan="6" style="background:var(--soft,#f5f3ef);font-weight:700">${new Date(k.start_at).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })} · ${rows.filter((x) => new Date(x.start_at).toDateString() === new Date(k.start_at).toDateString() && !["cancelled", "no_show"].includes(x.status)).length} booking(s)</td></tr>` : ""}<tr><td><b>${tm(k.start_at)}</b><div class="muted small">to ${tm(new Date(Date.parse(k.start_at) + k.minutes * 60000).toISOString())}</div></td><td><a href="javascript:void 0" data-kv="${k.id}"><b>${esc(k.customer_name)}</b></a><div class="muted small">${esc(prettyPhone(k.customer_phone || ""))}${k.source === "online" ? " · 🌐 online" : ""}${k.notes ? " · " + esc(k.notes) : ""}</div></td>
       <td>${esc(k.gc_stations?.name || k.station_type || "Any")}</td><td>${mins(k.minutes)} · ${k.players}p</td><td><span class="pill ${BK[k.status]}">${k.status.replace("_", "-")}</span></td>
       <td style="text-align:right;white-space:nowrap">${ctx().canWrite && ["pending", "confirmed"].includes(k.status) ? `${k.status === "pending" ? `<button class="btn sm primary" data-k="confirmed" data-id="${k.id}">✓ Approve</button>` : ""}
         <button class="btn sm" data-ks="${k.id}">▶ Start</button><button class="btn sm" data-k="cancelled" data-id="${k.id}">Cancel</button><button class="btn sm" data-k="no_show" data-id="${k.id}">No-show</button><button class="btn sm" data-ke="${k.id}" title="Change date, time, station or minutes">✎ Edit</button>` : ""}
@@ -1049,6 +1052,7 @@ async function drawBookings() {
   drawAvail();
   $("#gk-link").onclick = () => copy(link, "Booking link copied");
   const nb = $("#gk-new"); if (nb) nb.onclick = () => bookingModal(drawBookings);
+  const cb = $("#gk-cx"); if (cb) cb.onclick = () => { G.showCx = !G.showCx; drawBookings(); };
   el.onclick = async (e) => {
     const a = e.target.closest("[data-k]"), st = e.target.closest("[data-ks]");
     if (a) guard(a, async () => { await rpc("gc_booking_save", { p_business: BID(), p: { id: a.dataset.id, status: a.dataset.k } });
